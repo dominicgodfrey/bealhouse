@@ -394,7 +394,7 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 	// A cancelled booking cannot be revived by a late payment either: the room
 	// has already gone back on sale and somebody may be standing in it.
 	if !secured || found.Status == booking.StatusCancelled {
-		return refundDue(ctx, tx, q, found, in.AmountCents)
+		return refundDue(ctx, tx, q, found, in.StripeID, in.AmountCents)
 	}
 
 	// Read before anything in this transaction changed it, which is what makes
@@ -801,6 +801,7 @@ func refundDue(
 	tx pgx.Tx,
 	q *db.Queries,
 	b db.GetBookingForPaymentRow,
+	intentID string,
 	justPaid int64,
 ) (Result, error) {
 	if _, err := q.ReleaseBookingOccupancy(ctx, &b.ID); err != nil {
@@ -829,11 +830,17 @@ func refundDue(
 	// keeps. The balance landing now is owed back whole, and only it: the
 	// cancellation's refund is already queued and the policy's share of the
 	// deposit is not this payment's to return.
+	//
+	// It goes back from the payment that just landed, as a duplicate does
+	// (decision #30). Filled in ledger order instead it would come partly off
+	// the deposit — the share the cancellation kept — refunding the deposit
+	// whole and leaving the card that paid the balance short.
+	from := ""
 	if b.Status == booking.StatusCancelled {
-		owed, target = justPaid, justPaid
+		owed, target, from = justPaid, justPaid, intentID
 	}
 
-	if err := QueueRefund(ctx, q, b.Code, target); err != nil {
+	if err := queueRefund(ctx, q, b.Code, target, from); err != nil {
 		return Result{}, err
 	}
 
