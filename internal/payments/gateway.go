@@ -26,8 +26,9 @@ type Gateway interface {
 	// present to approve it — decision #6's T-7 balance charge.
 	//
 	// A card that says no comes back as *Declined, which is an ordinary outcome
-	// with an email attached rather than a failure to retry. Anything else is a
-	// problem with the request or the network and should be retried.
+	// with an email attached rather than a failure to retry. A payment that has
+	// not settled yet comes back as ErrProcessing. Anything else is a problem
+	// with the request or the network and should be retried.
 	ChargeOffSession(ctx context.Context, in OffSessionRequest) (Intent, error)
 
 	// Refund returns money against a payment that already succeeded, and gives
@@ -154,6 +155,14 @@ func IsDeclined(err error) (*Declined, bool) {
 	}
 	return nil, false
 }
+
+// ErrProcessing is an off-session charge the processor accepted and has not
+// finished taking: a saved bank debit, which settles days later or not at all.
+//
+// Neither money nor a refusal, so it must not be recorded as either. The
+// payment_intent.succeeded webhook records it when it lands, and a failure
+// arrives the same way; until one does, the stay is still owed its balance.
+var ErrProcessing = errors.New("payments: the processor has not finished taking this payment")
 
 // ErrGatewayDisabled is what every operation returns when no processor is
 // configured. The endpoints that move money answer 503 on it, which is the

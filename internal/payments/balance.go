@@ -164,6 +164,13 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due, ownerE
 		}
 		return false, nil
 	}
+	if errors.Is(err, ErrProcessing) {
+		// Accepted and not yet taken. Nothing is recorded either way: the
+		// webhook reports the money when it settles, or the failure when it does
+		// not, and the stay stays owed its balance until then.
+		slog.Warn("balance charge is still settling", "booking", d.Code, "err", err)
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("payments: charging the balance for %s: %w", d.Code, err)
 	}
