@@ -64,6 +64,13 @@ WHERE id = sqlc.arg(id);
 -- name: DeletePasskey :execrows
 DELETE FROM user_passkeys WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
 
+-- Hold the account while its phones are counted and one removed.
+--
+-- Without it two removals at once, one from each of the last two phones, each
+-- count two, each remove one, and leave a console nobody can open.
+-- name: LockUser :one
+SELECT id FROM users WHERE id = sqlc.arg(id) FOR UPDATE;
+
 -- name: CountPasskeys :one
 SELECT count(*) FROM user_passkeys WHERE user_id = sqlc.arg(user_id);
 

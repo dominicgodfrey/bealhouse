@@ -584,6 +584,21 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context) ([]PushSubscription
 	return items, nil
 }
 
+const lockUser = `-- name: LockUser :one
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+// Hold the account while its phones are counted and one removed.
+//
+// Without it two removals at once, one from each of the last two phones, each
+// count two, each remove one, and leave a console nobody can open.
+func (q *Queries) LockUser(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
+	var id_2 int64
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const releaseEnrollment = `-- name: ReleaseEnrollment :exec
 UPDATE user_enrollments SET used_at = NULL WHERE token_hash = $1
 `
