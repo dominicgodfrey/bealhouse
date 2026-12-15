@@ -71,7 +71,7 @@ func manageBooking(q *db.Queries, links *booking.Links) http.HandlerFunc {
 		}
 
 		out := manageResponse{
-			Booking: found,
+			Booking: guestView(found),
 			Refund: refundPreview{
 				PaidCents:     quote.PaidCents,
 				RetainedCents: quote.RetainedCents,
@@ -159,7 +159,8 @@ func forbidden(w http.ResponseWriter) {
 func cancellable(b booking.Booking, today time.Time) (bool, string) {
 	switch b.Status {
 	case booking.StatusCancelled:
-		return false, "This booking has been cancelled."
+		return false, "This booking has been cancelled and nothing more will be charged. " +
+			"Any refund due goes back to the card you paid with."
 	case booking.StatusExpired:
 		return false, "This booking expired before it was paid for."
 	case booking.StatusPending:
@@ -171,4 +172,17 @@ func cancellable(b booking.Booking, today time.Time) (bool, string) {
 		return false, "This stay has already begun. Please speak to the inn directly."
 	}
 	return true, ""
+}
+
+// guestView is a booking as the guest's own pages show it.
+//
+// A balance date is a promise that money comes off the card that day, and a
+// booking that was cancelled or ran out makes no such promise. Left in the
+// answer, the manage page went on announcing a charge under the very note
+// saying the stay was cancelled (UX-2).
+func guestView(b booking.Booking) booking.Booking {
+	if b.Status != booking.StatusConfirmed && b.Status != booking.StatusPending {
+		b.BalanceChargeOn = ""
+	}
+	return b
 }

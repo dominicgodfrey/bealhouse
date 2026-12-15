@@ -169,3 +169,23 @@ func TestTheBalanceNoteMatchesTheChargePolicy(t *testing.T) {
 		t.Error("the document still promises a day-before email")
 	}
 }
+
+// A cancelled booking's document is a cancellation record and says nothing
+// about a balance coming off the card (UX-2).
+func TestACancelledBookingIsARecordNotAPromise(t *testing.T) {
+	in := stay()
+	in.Cancelled = true
+	text := pageText(t, in)
+
+	if !strings.Contains(text, "Cancellation record") {
+		t.Error("the document is not titled as a cancellation record")
+	}
+	if strings.Contains(text, "Booking confirmation") {
+		t.Error("a cancelled booking is still titled a confirmation")
+	}
+	for _, bad := range []string{"charged automatically", "12pm Eastern", "Balance"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("a cancelled booking's document says %q", bad)
+		}
+	}
+}

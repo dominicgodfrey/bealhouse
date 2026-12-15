@@ -237,3 +237,55 @@ func TestCancelThroughTheEndpointReleasesTheRoom(t *testing.T) {
 		t.Errorf("cancelling twice answered %d, want 409", repeat.Code)
 	}
 }
+
+// Once cancelled, nothing a guest can reach says the balance will be charged:
+// not the manage answer, not the public one, not the PDF (UX-2).
+func TestACancelledBookingPromisesNoCharge(t *testing.T) {
+	ctx, tx, q, made, token := manageable(t)
+	links := booking.NewLinks(linkSecret)
+
+	// A deposit booking this far out has a charge date until it is cancelled.
+	var before manageResponse
+	if err := json.Unmarshal(call(t, manageBooking(q, links), http.MethodGet, made.Code, token).Body.Bytes(), &before); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	if before.Booking.BalanceChargeOn == "" {
+		t.Fatal("the confirmed booking has no charge date to begin with")
+	}
+
+	if rec := call(t, cancelBooking(tx, q, links), http.MethodPost, made.Code, token); rec.Code != http.StatusOK {
+		t.Fatalf("cancelling answered %d: %s", rec.Code, rec.Body)
+	}
+
+	var managed manageResponse
+	if err := json.Unmarshal(call(t, manageBooking(q, links), http.MethodGet, made.Code, token).Body.Bytes(), &managed); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	if managed.Booking.BalanceChargeOn != "" {
+		t.Errorf("the manage answer still carries a charge date, %s", managed.Booking.BalanceChargeOn)
+	}
+	if !strings.Contains(managed.Reason, "nothing more will be charged") {
+		t.Errorf("reason = %q", managed.Reason)
+	}
+
+	var public booking.Booking
+	if err := json.Unmarshal(call(t, getBooking(q), http.MethodGet, made.Code, "").Body.Bytes(), &public); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	if public.BalanceChargeOn != "" {
+		t.Errorf("the public answer still carries a charge date, %s", public.BalanceChargeOn)
+	}
+
+	found, err := booking.Get(ctx, q, made.Code)
+	if err != nil {
+		t.Fatalf("reading back: %v", err)
+	}
+	paid, err := q.GetBookingForPayment(ctx, made.Code)
+	if err != nil {
+		t.Fatalf("reading back: %v", err)
+	}
+	doc := confirmationFor(found, paid)
+	if !doc.Cancelled || doc.BalanceCents != 0 || !doc.BalanceChargeOn.IsZero() {
+		t.Errorf("the PDF for a cancelled booking is %+v, want a cancellation with no balance", doc)
+	}
+}

@@ -101,7 +101,8 @@ export function Held() {
 
         {held.status === 'cancelled' && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            This booking was cancelled. Any refund due is settled separately.
+            This booking was cancelled and nothing more will be charged. Any refund due goes
+            back to the card you paid with.
           </p>
         )}
 
@@ -121,10 +122,13 @@ export function Held() {
             quote={held.quote}
             nightlyCents={room?.nightlyCents ?? []}
             checkin={held.checkin}
-            payment={{
-              chargeNowCents: held.chargeNowCents,
-              balanceChargeOn: held.balanceChargeOn,
-            }}
+            // Only a stay still going ahead has a schedule; a cancelled or
+            // expired one must not say a charge is coming.
+            payment={
+              held.status === 'confirmed' || held.status === 'pending'
+                ? { chargeNowCents: held.chargeNowCents, balanceChargeOn: held.balanceChargeOn }
+                : undefined
+            }
           />
         </section>
 

@@ -52,6 +52,12 @@ type Confirmation struct {
 	PaidCents       int64
 	BalanceCents    int64
 	BalanceChargeOn time.Time
+
+	// Cancelled turns the document into a record of a stay that will not
+	// happen: titled as one, and saying nothing about a balance, because a
+	// cancelled booking has none to take and a sentence promising a charge on
+	// it is the one thing this document must never print.
+	Cancelled bool
 }
 
 // Page geometry, in millimetres. A4 because the inn is more likely to email this
@@ -93,7 +99,11 @@ func Render(in Confirmation) ([]byte, error) {
 
 	d := &render{doc: doc}
 
-	doc.SetTitle(in.InnName+" booking "+in.Code, true)
+	title := in.InnName + " booking " + in.Code
+	if in.Cancelled {
+		title = in.InnName + " cancelled booking " + in.Code
+	}
+	doc.SetTitle(title, true)
 
 	d.letterhead(in)
 	d.summary(in)
@@ -137,11 +147,19 @@ func (d *render) letterhead(in Confirmation) {
 	d.doc.SetFont("Helvetica", "", 9)
 	d.doc.SetTextColor(faint[0], faint[1], faint[2])
 	d.doc.SetX(marginX)
-	d.text(contentWide, 5, "Booking confirmation", 1, "L")
+	d.text(contentWide, 5, kindOf(in), 1, "L")
 
 	d.doc.Ln(4)
 	d.line()
 	d.doc.Ln(6)
+}
+
+// kindOf is the line under the inn's name that says what this document is.
+func kindOf(in Confirmation) string {
+	if in.Cancelled {
+		return "Cancellation record: this booking was cancelled"
+	}
+	return "Booking confirmation"
 }
 
 // markOutline is the inn's mark: three connected buildings, as one closed ring
@@ -187,14 +205,18 @@ func mark(doc *fpdf.Fpdf, x, y, width float64) {
 
 // summary is who the stay is for and when.
 func (d *render) summary(in Confirmation) {
-	pairs := [][2]string{
+	var pairs [][2]string
+	if in.Cancelled {
+		pairs = append(pairs, [2]string{"Status", "Cancelled"})
+	}
+	pairs = append(pairs, [][2]string{
 		{"Guest", in.Guest},
 		{"Room", in.RoomName},
 		{"Arriving", day(in.Checkin)},
 		{"Departing", day(in.Checkout)},
 		{"Nights", strconv.Itoa(len(in.Nights))},
 		{"Party", plural(in.Guests, "guest", "guests")},
-	}
+	}...)
 
 	d.doc.SetFont("Helvetica", "", 10)
 	for _, p := range pairs {
@@ -249,6 +271,15 @@ func (d *render) payment(in Confirmation) {
 	d.heading("Payment")
 
 	d.doc.SetFont("Helvetica", "", 10)
+
+	if in.Cancelled {
+		d.row("Paid before cancelling", money(in.PaidCents), true)
+		d.doc.Ln(2)
+		d.note("This booking was cancelled and nothing more will be charged. Any refund due " +
+			"goes back to the card you paid with; the cancellation email gives the amount.")
+		return
+	}
+
 	d.row("Paid", money(in.PaidCents), false)
 
 	if in.BalanceCents <= 0 {

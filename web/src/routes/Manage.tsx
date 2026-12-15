@@ -38,6 +38,12 @@ export function Manage() {
   const { booking, refund } = managed.data
   const room = booking.rooms[0]
 
+  // Only a stay that is still going ahead has a payment schedule to show. A
+  // cancelled one, whether just now on this page or earlier, would otherwise
+  // go on announcing a charge under the note saying it was cancelled.
+  const isCancelled = cancelled !== null || booking.status === 'cancelled'
+  const live = !isCancelled && (booking.status === 'confirmed' || booking.status === 'pending')
+
   return (
     <Layout>
       <div className="flex max-w-2xl flex-col gap-6">
@@ -74,10 +80,11 @@ export function Manage() {
             quote={booking.quote}
             nightlyCents={room?.nightlyCents ?? []}
             checkin={booking.checkin}
-            payment={{
-              chargeNowCents: booking.chargeNowCents,
-              balanceChargeOn: booking.balanceChargeOn,
-            }}
+            payment={
+              live
+                ? { chargeNowCents: booking.chargeNowCents, balanceChargeOn: booking.balanceChargeOn }
+                : undefined
+            }
           />
         </section>
 
@@ -90,7 +97,7 @@ export function Manage() {
           href={confirmationPdfUrl(code, token)}
           className="self-start text-sm text-neutral-600 underline underline-offset-4"
         >
-          Download confirmation (PDF)
+          {isCancelled ? 'Download cancellation record (PDF)' : 'Download confirmation (PDF)'}
         </a>
 
         {managed.data.cancellable && !cancelled && (
