@@ -188,6 +188,57 @@ func TestIgnoredEventIsAnswered200(t *testing.T) {
 	}
 }
 
+// A charge taken in the dashboard, or by anything else on the same Stripe
+// account, is not this site's to record. Anything but 200 would have Stripe
+// redeliver it for days, so it is answered and logged and nothing is touched.
+func TestAPaymentThisSiteDidNotOpenIsAnswered200(t *testing.T) {
+	for _, metadata := range []map[string]string{
+		nil,
+		{"booking_code": "BH-ABC123"}, // no kind
+	} {
+		intent := map[string]any{
+			"id":              "pi_dashboard",
+			"object":          "payment_intent",
+			"amount":          5000,
+			"amount_received": 5000,
+		}
+		if metadata != nil {
+			intent["metadata"] = metadata
+		}
+
+		rec := httptest.NewRecorder()
+		stripeWebhook(forbiddenBeginner{t}, hookSecret, letterhead{})(rec,
+			signedEvent(t, "evt_dashboard", "payment_intent.succeeded", intent))
+
+		if rec.Code != http.StatusOK {
+			t.Errorf("metadata %v: answered %d, want 200", metadata, rec.Code)
+		}
+	}
+}
+
+// A payment naming a booking that is not in the database cannot be recorded
+// however often it arrives. It is logged as an error and answered 200, for a
+// success and a decline alike.
+func TestAPaymentForAnUnknownBookingIsAnswered200(t *testing.T) {
+	pool := testdb.Connect(t)
+	tx := testdb.Tx(t, pool)
+
+	for _, kind := range []string{"payment_intent.succeeded", "payment_intent.payment_failed"} {
+		rec := httptest.NewRecorder()
+		stripeWebhook(tx, hookSecret, letterhead{})(rec, signedEvent(t, "evt_"+kind, kind, map[string]any{
+			"id":              "pi_gone",
+			"object":          "payment_intent",
+			"amount":          5000,
+			"amount_received": 5000,
+			"metadata":        map[string]string{"booking_code": "BH-NOSUCH", "kind": payments.KindDeposit},
+		}))
+
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: answered %d, want 200", kind, rec.Code)
+		}
+	}
+}
+
 // The half of the contract that keeps a payment from being lost: if this server
 // could not record the money, it must not tell Stripe the event is done.
 func TestAFailureToRecordAsksStripeToRetry(t *testing.T) {
