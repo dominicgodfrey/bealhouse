@@ -4,7 +4,22 @@ import { fetchSettings, saveSettings, type Settings } from '../../lib/console'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
-import { Aside, Button, Card, Field, Input, Saved, Screen, Section, Textarea, useSaving } from './ui'
+import {
+  Aside,
+  Button,
+  Card,
+  Field,
+  Input,
+  NumberText,
+  Saved,
+  Screen,
+  Section,
+  Textarea,
+  useSaving,
+} from './ui'
+
+/** As far ahead as the date picker reaches; console.MaxAdvanceMonths on the server. */
+const MAX_ADVANCE_MONTHS = 12
 
 /**
  * The numbers the whole system runs on.
@@ -70,11 +85,12 @@ export function SettingsScreen() {
                 </Field>
                 <Field
                   label="Book up to (months ahead)"
-                  hint="The latest arrival a guest can book online. Bookings you take by hand in the console are not limited."
+                  hint={`The latest arrival a guest can book online, up to ${MAX_ADVANCE_MONTHS}. Bookings you take by hand in the console are not limited.`}
                 >
                   <Input
                     type="number"
                     min={1}
+                    max={MAX_ADVANCE_MONTHS}
                     value={draft.maxAdvanceMonths}
                     onChange={(e) => set('maxAdvanceMonths', Number(e.target.value))}
                   />
@@ -105,22 +121,24 @@ export function SettingsScreen() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field
                   label="Tax rate (%)"
-                  hint="NH Meals & Rooms. Every booking keeps the rate in force when it was made."
+                  hint="NH Meals & Rooms, 0 to 25. Every booking keeps the rate in force when it was made."
                 >
-                  <Input
-                    inputMode="decimal"
-                    value={percent(draft.taxRateScaled)}
-                    onChange={(e) => set('taxRateScaled', scaled(e.target.value))}
+                  <NumberText
+                    value={draft.taxRateScaled}
+                    format={percent}
+                    parse={scaled}
+                    onValue={(value) => set('taxRateScaled', value)}
                   />
                 </Field>
                 <Field
                   label="Refund retention (%)"
                   hint="What the card processor keeps on the way in and does not return. Every refund keeps at least this much, so a cancellation never leaves the inn out of pocket."
                 >
-                  <Input
-                    inputMode="decimal"
-                    value={percent(draft.refundProcessingRateScaled)}
-                    onChange={(e) => set('refundProcessingRateScaled', scaled(e.target.value))}
+                  <NumberText
+                    value={draft.refundProcessingRateScaled}
+                    format={percent}
+                    parse={scaled}
+                    onValue={(value) => set('refundProcessingRateScaled', value)}
                   />
                 </Field>
               </div>

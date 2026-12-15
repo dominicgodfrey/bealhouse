@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -83,7 +84,7 @@ func searchProblem(err error) (string, bool) {
 	case errors.Is(err, availability.ErrCheckinInPast):
 		return "check-in cannot be in the past", true
 	case errors.Is(err, availability.ErrGuestsOutOfRange):
-		return "at least one guest is required", true
+		return fmt.Sprintf("a booking is for between 1 and %d guests", availability.MaxGuests), true
 	// The one refusal with somewhere to send the guest. Everything else here is
 	// a correctable mistake; this is an invitation to get in touch.
 	case errors.Is(err, availability.ErrStayTooLong):

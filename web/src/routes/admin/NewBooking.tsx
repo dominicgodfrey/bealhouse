@@ -2,11 +2,42 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { createStay, fetchRates, type ManualBooking, type Settlement } from '../../lib/console'
-import { addDays, today } from '../../lib/dates'
+import { addDays, isValidDate, nights, today } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote } from '../../components/Layout'
 import { useConsole } from './Console'
 import { Aside, Button, Card, Field, Input, Screen, Select, report } from './ui'
+
+/**
+ * The console's own bounds on a phone booking, the same numbers as
+ * availability.MaxGuests and availability.OwnerMaxStayNights. The server
+ * enforces them; these only let the form say so before "Book it".
+ */
+const MAX_GUESTS = 20
+const MAX_NIGHTS = 365
+
+/**
+ * What is wrong with the form, in a sentence, or null when it can be sent.
+ *
+ * The same checks the server makes, run first so an ordinary slip — a check-out
+ * left behind when check-in moved — is caught beside the button rather than as
+ * a refusal from the server.
+ */
+function problem(form: ManualBooking): string | null {
+  if (!form.roomSlug) return 'Choose a room.'
+  if (!isValidDate(form.checkin) || !isValidDate(form.checkout)) return 'Enter both dates.'
+  if (form.checkin < today()) return 'Check-in is in the past.'
+  const stay = nights(form.checkin, form.checkout)
+  if (stay < 1) return 'Check-out has to be at least the day after check-in.'
+  if (stay > MAX_NIGHTS) return `A booking taken here can be at most ${MAX_NIGHTS} nights.`
+  if (!Number.isInteger(form.guests) || form.guests < 1 || form.guests > MAX_GUESTS) {
+    return `The number of guests has to be between 1 and ${MAX_GUESTS}.`
+  }
+  if (!form.name.trim()) return 'The booking needs a name.'
+  if (!form.email.includes('@')) return 'The booking needs an email address.'
+  if (form.phone.replace(/\D/g, '').length < 7) return 'The booking needs a phone number.'
+  return null
+}
 
 /**
  * A reservation the owner took on the phone.
@@ -44,9 +75,33 @@ export function NewBooking() {
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }))
+    setError(null)
   }
 
+  /**
+   * A new check-in that lands on or past check-out carries check-out with it,
+   * keeping the length of stay. The form opens on two nights from tomorrow, so
+   * without this every booking arriving more than a couple of days out was sent
+   * with check-out before check-in unless the owner remembered to change both.
+   */
+  function setCheckin(checkin: string) {
+    setError(null)
+    setForm((f) => {
+      if (!isValidDate(checkin)) return { ...f, checkin }
+      const stay = isValidDate(f.checkout) ? nights(f.checkin, f.checkout) : 0
+      const checkout =
+        isValidDate(f.checkout) && f.checkout > checkin
+          ? f.checkout
+          : addDays(checkin, stay >= 1 ? stay : 1)
+      return { ...f, checkin, checkout }
+    })
+  }
+
+  const wrong = problem(form)
+  const stay = isValidDate(form.checkin) && isValidDate(form.checkout) ? nights(form.checkin, form.checkout) : 0
+
   async function submit() {
+    if (wrong) return
     setWorking(true)
     setError(null)
     try {
@@ -73,7 +128,6 @@ export function NewBooking() {
       </Aside>
 
       <Card>
-        {error && <ErrorNote error={error} />}
         {rates.error && <ErrorNote error={rates.error} />}
 
         <Field label="Room">
@@ -91,13 +145,15 @@ export function NewBooking() {
           <Field label="Check-in">
             <Input
               type="date"
+              min={today()}
               value={form.checkin}
-              onChange={(e) => set('checkin', e.target.value)}
+              onChange={(e) => setCheckin(e.target.value)}
             />
           </Field>
           <Field label="Check-out" hint="Not a night, the morning they leave.">
             <Input
               type="date"
+              min={isValidDate(form.checkin) ? addDays(form.checkin, 1) : undefined}
               value={form.checkout}
               onChange={(e) => set('checkout', e.target.value)}
             />
@@ -109,7 +165,8 @@ export function NewBooking() {
             <Input
               type="number"
               min={1}
-              value={form.guests}
+              max={MAX_GUESTS}
+              value={form.guests || ''}
               onChange={(e) => set('guests', Number(e.target.value))}
             />
           </Field>
@@ -133,13 +190,21 @@ export function NewBooking() {
 
         <Payment chosen={form.payment} onChoose={(payment) => set('payment', payment)} />
 
-        <Button kind="primary" onClick={submit} disabled={working || !form.roomSlug}>
+        {/* Beside the button rather than at the top of the card, which on a
+            phone is a screen away from where the owner just tapped. */}
+        {error && <ErrorNote error={error} />}
+        <p className="text-sm text-neutral-600">
+          {wrong ?? `${stay} ${stay === 1 ? 'night' : 'nights'}.`}
+        </p>
+
+        <Button kind="primary" onClick={submit} disabled={working || wrong !== null}>
           {working ? 'Taking the room…' : 'Book it'}
         </Button>
 
         <p className="text-sm text-neutral-600">
           If the room is not actually free, this is refused, by the same check the website runs.
-          The minimum stay and the booking-ahead limit do not apply here: a single night is fine.
+          The website's minimum stay, longest stay and booking-ahead limit do not apply here: a
+          single night is fine, and so is a stay of a month or more.
         </p>
       </Card>
     </Screen>

@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"bealhouse/internal/availability"
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
@@ -282,6 +283,13 @@ func (o *Ops) Settings(ctx context.Context) (Settings, error) {
 	}, nil
 }
 
+// MaxAdvanceMonths is the furthest ahead the owner can let guests book, in
+// months: as far as the public calendar, and so the date picker, reaches.
+const MaxAdvanceMonths = availability.DefaultCalendarMonths
+
+// maxTaxRateScaled is 25%, in pricing.Rate's hundred-thousandths.
+const maxTaxRateScaled = 25000
+
 // SaveSettings writes the configuration back.
 //
 // The CHECK constraints on the table are what refuse a nonsense value — a tax
@@ -306,11 +314,22 @@ func (o *Ops) SaveSettings(ctx context.Context, in Settings) error {
 	if in.MaxAdvanceMonths < 1 {
 		return badf("guests have to be able to book at least a month ahead")
 	}
+	// The date picker shows twelve months and the public calendar describes
+	// twelve (availability.DefaultCalendarMonths), so a longer limit would be
+	// promised on the policies page and unreachable in the picker (audit
+	// BOOK-6). Not a CHECK constraint, because the test suites raise the local
+	// database's limit to 24 to book their far-off windows.
+	if in.MaxAdvanceMonths > MaxAdvanceMonths {
+		return badf("guests can be offered at most %d months ahead", MaxAdvanceMonths)
+	}
 	if in.HoldTTLMinutes < 1 {
 		return badf("a hold has to last at least a minute or nobody could finish paying")
 	}
-	if in.TaxRateScaled < 0 || in.TaxRateScaled >= 100000 {
-		return badf("the tax rate has to be between 0 and 100 percent")
+	// A sanity bound rather than the law: NH Meals & Rooms is 8.5%, and 25 is
+	// far enough above any real rate that only a typing slip reaches it — the
+	// kind the old percent box made by turning "8.5" into 85 (audit UX-1).
+	if in.TaxRateScaled < 0 || in.TaxRateScaled > maxTaxRateScaled {
+		return badf("the tax rate has to be between 0 and 25 percent")
 	}
 	if in.RefundProcessingRateScaled < 0 || in.RefundProcessingRateScaled >= 100000 {
 		return badf("the processing retention has to be between 0 and 100 percent")

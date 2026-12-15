@@ -77,10 +77,7 @@ func Spans(ctx context.Context, q *db.Queries, req CalendarRequest) (Calendar, e
 	today := civil.Today()
 	from, to := clamp(req.From, req.To, today)
 
-	guests := req.Guests
-	if guests < 1 {
-		guests = 1
-	}
+	guests := min(max(req.Guests, 1), MaxGuests)
 
 	settings, err := q.GetSettings(ctx)
 	if err != nil {

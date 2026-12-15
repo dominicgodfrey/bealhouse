@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
-import { ApiError } from '../../lib/api'
-
 import {
+  blockAllRooms,
   createBlock,
   fetchGrid,
   removeBlock,
+  type BlockedAll,
   type CalendarRoom,
   type Occupancy,
 } from '../../lib/console'
@@ -14,7 +14,7 @@ import { addDays, addMonths, dayOfMonth, formatMonth, nights, startOfMonth, toda
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
-import { Aside, Button, Card, Field, Input, Screen, Select, report, useReload } from './ui'
+import { Aside, Button, Card, Field, Input, Saved, Screen, Select, report, useReload } from './ui'
 
 /**
  * The seven-row grid, and the place rooms are taken off sale.
@@ -168,6 +168,9 @@ function Cell({ span }: { span: Occupancy }) {
   )
 }
 
+/** The room choice that blocks every room at once. No room has this id. */
+const ALL_ROOMS = -1
+
 /**
  * Taking a room off sale, and putting it back.
  *
@@ -175,9 +178,6 @@ function Cell({ span }: { span: Occupancy }) {
  * morning it frees up, not the last night blocked — and the form says so rather
  * than leaving the owner to discover it by blocking one night too few.
  */
-/** The room choice that blocks every room at once. No room has this id. */
-const ALL_ROOMS = -1
-
 function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => void }) {
   const { refresh } = useConsole()
 
@@ -189,6 +189,7 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
   })
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
+  const [outcome, setOutcome] = useState<BlockedAll | null>(null)
 
   const blocks = rooms.flatMap((room) =>
     room.occupancy.filter((o) => o.kind === 'block').map((o) => ({ room, block: o })),
@@ -197,29 +198,24 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
   async function add() {
     setWorking(true)
     setError(null)
-    // "Every room" is one ordinary block per room, so each still goes through
-    // the server's check; a room something already holds is skipped and named.
-    const targets = form.roomId === ALL_ROOMS ? rooms : rooms.filter((r) => r.id === form.roomId)
-    const skipped: string[] = []
+    setOutcome(null)
     try {
-      for (const room of targets) {
-        try {
-          await createBlock({ ...form, roomId: room.id })
-        } catch (err) {
-          // Only a refusal (a 4xx other than signed-out) is a room to skip.
-          const refused = err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 401
-          if (targets.length === 1 || !refused) throw err
-          skipped.push(room.name)
-        }
-      }
-      if (skipped.length > 0) {
-        setError(new Error(`Not blocked, because something already has them for part of those dates: ${skipped.join(', ')}.`))
+      // Every room is one request and one transaction on the server, which
+      // blocks the free rooms, names the rest and what has them, and either
+      // all of that commits or none of it does. It used to be a loop of single
+      // blocks here, which left half the inn blocked and unseen when a request
+      // failed partway, and called any refusal at all "already taken".
+      if (form.roomId === ALL_ROOMS) {
+        setOutcome(await blockAllRooms(form))
+      } else {
+        await createBlock(form)
       }
       setForm((f) => ({ ...f, reason: '' }))
-      onChanged()
     } catch (err) {
       report(err, refresh, setError)
     } finally {
+      // Whatever happened, the grid shows what is true now.
+      onChanged()
       setWorking(false)
     }
   }
@@ -244,11 +240,15 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
 
       <Card>
         {error && <ErrorNote error={error} />}
+        {outcome && <BlockAllOutcome outcome={outcome} />}
 
         <Field label="Room">
           <Select
             value={form.roomId}
-            onChange={(e) => setForm((f) => ({ ...f, roomId: Number(e.target.value) }))}
+            onChange={(e) => {
+              setForm((f) => ({ ...f, roomId: Number(e.target.value) }))
+              setOutcome(null)
+            }}
           >
             <option value={0}>Choose a room…</option>
             <option value={ALL_ROOMS}>Every room</option>
@@ -285,18 +285,23 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
         </Field>
 
         <p className="text-sm text-neutral-600">
-          {span > 0
+          {span >= 1
             ? `${span} ${span === 1 ? 'night' : 'nights'} off sale.`
             : 'A block has to cover at least one night.'}
         </p>
 
-        <Button kind="primary" onClick={add} disabled={working || !form.roomId || span < 1}>
+        {/* Not `span < 1`: a cleared date field makes span NaN, and NaN < 1 is
+            false, which left the button live for a request that could only
+            be refused. */}
+        <Button kind="primary" onClick={add} disabled={working || !form.roomId || !(span >= 1)}>
           {working ? 'Blocking…' : 'Take it off sale'}
         </Button>
 
         <Aside>
-          If a guest is halfway through paying for those nights, this is refused rather than
-          overriding them; the same exclusion constraint decides for you as for them.
+          A room that is booked, or that a guest is partway through paying for, is not blocked:
+          you are told which, and nobody's stay is overridden. A guest who is paying holds the room
+          for a few minutes only, so if they do not finish it comes back on sale, and you can block
+          it then.
         </Aside>
       </Card>
 
@@ -312,6 +317,35 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
           <Button onClick={() => drop(block.id)}>Put it back on sale</Button>
         </Card>
       ))}
+    </div>
+  )
+}
+
+/**
+ * What blocking every room did: one line when it blocked them all, and
+ * otherwise how many, then each room left on sale with what has it. Not a red
+ * error, because a room with a guest in it is the expected answer, not a fault.
+ */
+function BlockAllOutcome({ outcome }: { outcome: BlockedAll }) {
+  const { blocked, skipped } = outcome
+  const total = blocked.length + skipped.length
+
+  if (skipped.length === 0) {
+    return <Saved>Blocked every room.</Saved>
+  }
+
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+      <p className="font-medium">
+        {blocked.length === 0
+          ? 'No room was blocked:'
+          : `Blocked ${blocked.length} of ${total} rooms. ${skipped.length === 1 ? 'This one was not:' : 'These were not:'}`}
+      </p>
+      <ul className="mt-1 list-disc pl-5">
+        {skipped.map((room) => (
+          <li key={room.roomId}>{room.why}</li>
+        ))}
+      </ul>
     </div>
   )
 }

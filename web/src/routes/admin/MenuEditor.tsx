@@ -12,11 +12,10 @@ import {
   Empty,
   Field,
   Input,
+  MoneyInput,
   Saved,
   Screen,
   Textarea,
-  centsToInput,
-  inputToCents,
   useSaving,
 } from './ui'
 
@@ -149,11 +148,10 @@ function Section({
             onChange={(e) => setItem(i, { ...item, description: e.target.value })}
           />
           <div className="flex flex-wrap items-center gap-3">
-            <Input
-              inputMode="decimal"
-              value={centsToInput(item.priceCents)}
+            <MoneyInput
+              cents={item.priceCents}
               placeholder="-"
-              onChange={(e) => setItem(i, { ...item, priceCents: inputToCents(e.target.value) })}
+              onCents={(priceCents) => setItem(i, { ...item, priceCents })}
               className="w-28"
             />
             <label className="flex items-center gap-2 text-sm">

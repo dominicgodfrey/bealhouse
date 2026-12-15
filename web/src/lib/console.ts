@@ -292,6 +292,22 @@ export function createBlock(block: {
   })
 }
 
+/**
+ * What blocking every room did, room by room. One transaction on the server:
+ * either all of this happened or none of it did.
+ */
+export type BlockedAll = {
+  blocked: { roomId: number; name: string; id: number }[]
+  skipped: { roomId: number; name: string; kind: 'booking' | 'hold' | 'block' | ''; why: string }[]
+}
+
+export function blockAllRooms(block: { from: string; to: string; reason: string }): Promise<BlockedAll> {
+  return request<BlockedAll>('/api/admin/blocks/all', {
+    method: 'POST',
+    body: JSON.stringify(block),
+  })
+}
+
 export function removeBlock(id: number): Promise<void> {
   return request<void>(`/api/admin/blocks/${id}`, { method: 'DELETE' })
 }

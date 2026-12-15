@@ -1,9 +1,11 @@
 package console
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,16 +156,9 @@ type NewBlock struct {
 // The dates are half-open like every other span in this system: To is the day
 // the room comes back on sale, not the last night blocked. The screen says so.
 func (o *Ops) Block(ctx context.Context, in NewBlock) (int64, error) {
-	from, err := parseDay(in.From)
+	from, to, err := blockSpan(in)
 	if err != nil {
 		return 0, err
-	}
-	to, err := parseDay(in.To)
-	if err != nil {
-		return 0, err
-	}
-	if !to.After(from) {
-		return 0, badf("a block has to cover at least one night")
 	}
 	if in.RoomID == 0 {
 		return 0, badf("which room?")
@@ -189,6 +184,168 @@ func (o *Ops) Block(ctx context.Context, in NewBlock) (int64, error) {
 		return 0, fmt.Errorf("console: blocking room %d: %w", in.RoomID, err)
 	}
 	return id, nil
+}
+
+// blockSpan reads and checks a block's dates.
+func blockSpan(in NewBlock) (time.Time, time.Time, error) {
+	from, err := parseDay(in.From)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	to, err := parseDay(in.To)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if !to.After(from) {
+		return time.Time{}, time.Time{}, badf("a block has to cover at least one night")
+	}
+	return from, to, nil
+}
+
+// BlockedAll is what blocking every room did, room by room, in the grid's
+// order.
+type BlockedAll struct {
+	Blocked []BlockedRoom `json:"blocked"`
+	Skipped []SkippedRoom `json:"skipped"`
+}
+
+// BlockedRoom is a room the block was written for.
+type BlockedRoom struct {
+	RoomID int64  `json:"roomId"`
+	Name   string `json:"name"`
+	ID     int64  `json:"id"`
+}
+
+// SkippedRoom is a room something else already has for part of the span.
+type SkippedRoom struct {
+	RoomID int64  `json:"roomId"`
+	Name   string `json:"name"`
+
+	// Kind is what is in the way: booking, hold or block, or empty when it was
+	// gone again by the time it was looked for. A hold is the one that needs
+	// the owner's attention, because it lapses: that room comes back on sale
+	// by itself unless the guest finishes paying.
+	Kind string `json:"kind"`
+
+	// Why is the sentence the screen shows.
+	Why string `json:"why"`
+}
+
+// BlockAll takes every room off sale for a span, in one transaction (audit
+// BOOK-3).
+//
+// It used to be the browser calling Block once per room, which had no answer
+// to a failure partway: the rooms before it stayed blocked, the screen showed
+// only the error, and a retry reported the owner's own new blocks as somebody
+// else's. Now either the whole result commits or none of it does.
+//
+// A room something already has is skipped and named, not a reason to block
+// nothing: the owner closing the inn for a week still wants the six empty
+// rooms closed when the seventh has a guest in it. Each room's claim runs in
+// its own savepoint, so a room taken in the instant between the screen and
+// this request is skipped like any other rather than aborting the rest.
+//
+// **This is the one place that claims several rooms in a transaction**, and it
+// claims them in id order. occupancy.Create's per-room advisory lock is held to
+// the end of the transaction, and every other caller claims exactly one room,
+// so a fixed order is what keeps two of these, or one of these and a guest's
+// checkout, from waiting on each other in a cycle.
+func (o *Ops) BlockAll(ctx context.Context, in NewBlock) (BlockedAll, error) {
+	from, to, err := blockSpan(in)
+	if err != nil {
+		return BlockedAll{}, err
+	}
+	reason := strings.TrimSpace(in.Reason)
+
+	t, err := o.store.Begin(ctx)
+	if err != nil {
+		return BlockedAll{}, fmt.Errorf("console: beginning transaction: %w", err)
+	}
+	defer func() { _ = t.Rollback(context.WithoutCancel(ctx)) }()
+	q := db.New(t)
+
+	rooms, err := q.ListRooms(ctx)
+	if err != nil {
+		return BlockedAll{}, fmt.Errorf("console: loading rooms: %w", err)
+	}
+	order := make([]int, len(rooms))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int { return cmp.Compare(rooms[a].ID, rooms[b].ID) })
+
+	ids := make([]int64, len(rooms)) // a block's id, or 0 for a room skipped
+	for _, i := range order {
+		room := rooms[i]
+		sp, err := t.Begin(ctx)
+		if err != nil {
+			return BlockedAll{}, fmt.Errorf("console: savepoint for room %d: %w", room.ID, err)
+		}
+		id, err := occupancy.Create(ctx, db.New(sp), db.CreateOccupancyParams{
+			RoomID:    room.ID,
+			Checkin:   dateOf(from),
+			Checkout:  dateOf(to),
+			Kind:      "block",
+			Source:    "direct",
+			Reason:    reason,
+			ExpiresAt: pgtype.Timestamptz{},
+		})
+		if errors.Is(err, occupancy.ErrRoomTaken) {
+			if err := sp.Rollback(ctx); err != nil {
+				return BlockedAll{}, fmt.Errorf("console: rolling back room %d: %w", room.ID, err)
+			}
+			continue
+		}
+		if err != nil {
+			return BlockedAll{}, fmt.Errorf("console: blocking room %d: %w", room.ID, err)
+		}
+		if err := sp.Commit(ctx); err != nil {
+			return BlockedAll{}, fmt.Errorf("console: releasing the savepoint for room %d: %w", room.ID, err)
+		}
+		ids[i] = id
+	}
+
+	// What is in the way of each skipped room, read inside the same
+	// transaction once the claims are done.
+	spans, err := q.ListOccupancyBetween(ctx, db.ListOccupancyBetweenParams{
+		FromDate: dateOf(from),
+		ToDate:   dateOf(to),
+	})
+	if err != nil {
+		return BlockedAll{}, fmt.Errorf("console: loading occupancy: %w", err)
+	}
+	inTheWay := make(map[int64]db.ListOccupancyBetweenRow, len(spans))
+	for _, span := range spans {
+		if _, seen := inTheWay[span.RoomID]; !seen {
+			inTheWay[span.RoomID] = span
+		}
+	}
+
+	out := BlockedAll{Blocked: []BlockedRoom{}, Skipped: []SkippedRoom{}}
+	for i, room := range rooms {
+		if ids[i] != 0 {
+			out.Blocked = append(out.Blocked, BlockedRoom{RoomID: room.ID, Name: room.Name, ID: ids[i]})
+			continue
+		}
+		skipped := SkippedRoom{
+			RoomID: room.ID,
+			Name:   room.Name,
+			Why:    room.Name + " had something in it a moment ago that has since gone; try it again.",
+		}
+		if span, ok := inTheWay[room.ID]; ok {
+			skipped.Kind = span.Kind
+			skipped.Why = room.Name + " " + occupant(span) + "."
+			if span.Kind == "hold" {
+				skipped.Why += " Try blocking it again then."
+			}
+		}
+		out.Skipped = append(out.Skipped, skipped)
+	}
+
+	if err := t.Commit(ctx); err != nil {
+		return BlockedAll{}, fmt.Errorf("console: committing the blocks: %w", occupancy.Translate(err))
+	}
+	return out, nil
 }
 
 // Unblock puts a blocked room back on sale.

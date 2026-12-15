@@ -694,16 +694,10 @@ func (o *Ops) CreateBooking(ctx context.Context, in ManualBooking) (booking.Book
 			return o.queuePaymentRequest(ctx, q, code)
 		},
 	})
-	switch {
-	case booking.IsUnavailable(err):
-		return booking.Booking{}, badf("that room is not free for those dates")
-	case errors.Is(err, booking.ErrGuestNameRequired):
-		return booking.Booking{}, badf("the booking needs a name")
-	case errors.Is(err, booking.ErrGuestEmailRequired):
-		return booking.Booking{}, badf("the booking needs an email address")
-	case errors.Is(err, booking.ErrGuestPhoneRequired):
-		return booking.Booking{}, badf("the booking needs a phone number")
-	case err != nil:
+	if err != nil {
+		if problem := o.manualBookingProblem(ctx, in, checkin, checkout, err); problem != nil {
+			return booking.Booking{}, problem
+		}
 		return booking.Booking{}, err
 	}
 	return made, nil

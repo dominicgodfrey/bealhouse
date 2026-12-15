@@ -105,9 +105,15 @@ it the server still boots and reports `db: not_configured`.
   so the owner can take a one-night stay by phone. **The test suites book out
   to today+660**, so `testdb.Connect` and the e2e cleanup raise the local
   database's limit to 24 months; never point them at the live database.
+  `testdb` gives it back when the last test still running finishes (a shared
+  advisory lock, and the old value recorded in the `settings` table's comment
+  so a killed run is restored by the next one). The e2e cleanup does not yet,
+  so after `npx playwright test` set it back by hand if it matters.
 - **Stays are capped at `settings.max_stay_nights`** (decision #27, 31 nights).
   Enforced in `availability.Search`, so `booking.Create` inherits it by re-running
   that query. The picker greys past it and says why.
+  Manual bookings are capped at `availability.OwnerMaxStayNights` (365) instead,
+  since the website sends a longer stay to the owner by phone.
 - **Two different date conventions, deliberately.** `room_occupancy.during` is
   half-open `[check-in, check-out)`, so the checkout date is not a night and
   same-day turnovers do not collide. Rate seasons use **inclusive** `ends_on`,
@@ -229,9 +235,11 @@ them in parallel against one shared database, so:
   transaction, so two packages claiming rooms in different orders is an AB-BA
   deadlock — the suite failed about one full parallel run in four, in whichever
   package lost, reporting `25P02` ("current transaction is aborted") rather than
-  a deadlock. `availability` and `console` are the two. **Nothing in the
-  application does this**: a booking claims exactly one room, which is what
-  makes the advisory lock sufficient there.
+  a deadlock. `availability` and `console` are the two. **One thing in the
+  application does this, and always in room-id order**: blocking every room
+  (`console.BlockAll`, one transaction). Everything else claims exactly one
+  room, which is what makes the advisory lock sufficient; a second multi-room
+  claim has to take the same order or it can deadlock against that one.
 
   **The today+30 window is the soft spot.** The date picker opens on the current
   month, so clicking through the booking flow by hand lands a real hold right in

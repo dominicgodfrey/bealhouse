@@ -158,6 +158,74 @@ export function inputToCents(value: string): number {
   return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0
 }
 
+/**
+ * A number the owner types as text: a price, a percentage.
+ *
+ * The box keeps exactly what was typed while it is being edited, and only the
+ * parsed number goes up to the screen. It used to be the other way round — the
+ * number re-formatted into the box on every keystroke — which made these boxes
+ * impossible to type into: "150" stuck at "1.00", backspace on "200.00" put the
+ * zeros straight back, and "8.5" in a percent box came out as 85 (audit UX-1).
+ * Pasting a whole value worked, which is why it looked fine in a quick test.
+ *
+ * A change from outside — the screen loading, a row being reset — still
+ * replaces the text, and leaving the box tidies it into its canonical form.
+ */
+export function NumberText({
+  value,
+  format,
+  parse,
+  onValue,
+  onBlur,
+  ...rest
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
+  value: number
+  format: (value: number) => string
+  parse: (text: string) => number
+  onValue: (value: number) => void
+}) {
+  const [text, setText] = useState(() => format(value))
+  // The last number this box produced or was given. A value arriving that is
+  // not this one came from outside, and only that is allowed to overwrite what
+  // the owner is typing.
+  const [held, setHeld] = useState(value)
+  if (value !== held) {
+    setHeld(value)
+    if (parse(text) !== value) setText(format(value))
+  }
+
+  return (
+    <Input
+      inputMode="decimal"
+      {...rest}
+      value={text}
+      onChange={(e) => {
+        const next = parse(e.target.value)
+        setText(e.target.value)
+        setHeld(next)
+        onValue(next)
+      }}
+      onBlur={(e) => {
+        setText(format(value))
+        onBlur?.(e)
+      }}
+    />
+  )
+}
+
+/** Integer cents, typed as dollars. */
+export function MoneyInput(
+  props: Omit<React.ComponentProps<typeof NumberText>, 'value' | 'format' | 'parse' | 'onValue'> & {
+    cents: number
+    onCents: (cents: number) => void
+  },
+) {
+  const { cents, onCents, ...rest } = props
+  return (
+    <NumberText {...rest} value={cents} format={centsToInput} parse={inputToCents} onValue={onCents} />
+  )
+}
+
 const statusStyles: Record<BookingStatus, string> = {
   confirmed: 'bg-emerald-100 text-emerald-900',
   pending: 'bg-amber-100 text-amber-900',

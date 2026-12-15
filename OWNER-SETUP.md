@@ -218,8 +218,8 @@ Already set, and worth confirming rather than changing:
 | Check-in from | 3pm |
 | Check-out by | 11am |
 | Shortest stay | 2 nights |
-| Longest stay | 31 nights |
-| Book up to (months ahead) | 6 months; the latest arrival a guest can book online. Your own bookings in the console are not limited |
+| Longest stay | 31 nights online; a stay you take by phone in the console can be up to a year |
+| Book up to (months ahead) | 6 months, and at most 12; the latest arrival a guest can book online. Your own bookings in the console are not limited |
 | Hold | 15 minutes |
 | Payment grace | 30 minutes |
 | Refund retention | 3% |
