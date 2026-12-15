@@ -144,3 +144,28 @@ func TestPlural(t *testing.T) {
 		t.Errorf("plural(2) = %q", got)
 	}
 }
+
+// pageText renders uncompressed, so the words on the page can be searched for.
+// MultiCell wraps long sentences, so assert on fragments shorter than a line.
+func pageText(t *testing.T, in Confirmation) string {
+	t.Helper()
+	compress = false
+	t.Cleanup(func() { compress = true })
+	return string(rendered(t, in))
+}
+
+// The balance sentence says what the email, the held page and the policies
+// say: the date, 12pm Eastern, seven days out. It once promised a day-before
+// email that no longer exists (EMAIL-1).
+func TestTheBalanceNoteMatchesTheChargePolicy(t *testing.T) {
+	text := pageText(t, stay())
+
+	for _, want := range []string{"12pm Eastern time", "before you arrive", "Friday, October 2, 2026"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the document does not say %q", want)
+		}
+	}
+	if strings.Contains(text, "day before") {
+		t.Error("the document still promises a day-before email")
+	}
+}

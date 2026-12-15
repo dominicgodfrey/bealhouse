@@ -75,6 +75,10 @@ var (
 	barn  = [3]int{168, 36, 30} // #a8241e
 )
 
+// compress is off only in tests, which read the page's text back out of the
+// content stream rather than trusting that a sentence they cannot see is right.
+var compress = true
+
 // Render produces the confirmation as PDF bytes.
 func Render(in Confirmation) ([]byte, error) {
 	if in.InnName == "" {
@@ -82,6 +86,7 @@ func Render(in Confirmation) ([]byte, error) {
 	}
 
 	doc := fpdf.New("P", "mm", "A4", "")
+	doc.SetCompression(compress)
 	doc.SetMargins(marginX, 18, marginX)
 	doc.SetAutoPageBreak(true, 18)
 	doc.AddPage()
@@ -257,12 +262,23 @@ func (d *render) payment(in Confirmation) {
 	d.doc.Ln(2)
 
 	// The one sentence in this document a guest is likely to be surprised by, so
-	// it says the date and says it is automatic (decision #6). They are also
-	// emailed the day before.
+	// it says the date, the hour and that it is automatic (decision #6), in the
+	// words the confirmation email and the policies page use. Nothing is sent
+	// beforehand: the day-before warning was withdrawn, and this used to promise it.
 	if !in.BalanceChargeOn.IsZero() {
-		d.note("The balance is charged automatically to the card you paid with on " +
-			day(in.BalanceChargeOn) + ". We will email you the day before.")
+		d.note(balanceNote(in.BalanceChargeOn))
 	}
+}
+
+// balanceNote is the sentence about the automatic charge.
+//
+// The hour is payments.ChargeHour and the lead is pricing.BalanceLeadDays.
+// Written out, the way the confirmation email writes them, so the document and
+// the message beside it say the same sentence; a change to either constant is
+// a change to both pieces of copy.
+func balanceNote(chargeOn time.Time) string {
+	return "The balance is charged automatically to the card you paid with on " +
+		day(chargeOn) + " at 12pm Eastern time, seven days before you arrive."
 }
 
 func (d *render) footer(in Confirmation) {
