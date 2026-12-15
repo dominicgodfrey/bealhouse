@@ -31,7 +31,7 @@ function problem(form: ManualBooking): string | null {
   if (stay < 1) return 'Check-out has to be at least the day after check-in.'
   if (stay > MAX_NIGHTS) return `A booking taken here can be at most ${MAX_NIGHTS} nights.`
   if (!Number.isInteger(form.guests) || form.guests < 1 || form.guests > MAX_GUESTS) {
-    return `Guests has to be between 1 and ${MAX_GUESTS}.`
+    return `The number of guests has to be between 1 and ${MAX_GUESTS}.`
   }
   if (!form.name.trim()) return 'The booking needs a name.'
   if (!form.email.includes('@')) return 'The booking needs an email address.'
@@ -80,9 +80,9 @@ export function NewBooking() {
 
   /**
    * A new check-in that lands on or past check-out carries check-out with it,
-   * keeping the length of stay. The form opens on tomorrow to the day after
-   * next, so without this every booking more than two days out was sent with
-   * check-out before check-in unless the owner remembered to change both.
+   * keeping the length of stay. The form opens on two nights from tomorrow, so
+   * without this every booking arriving more than a couple of days out was sent
+   * with check-out before check-in unless the owner remembered to change both.
    */
   function setCheckin(checkin: string) {
     setError(null)
