@@ -4,7 +4,8 @@
 # read from the environment rather than written here — set it in
 # /etc/default/caddy:
 #
-#     BEAL_DOMAIN=bealhouse.com
+#     BEAL_DOMAIN=new.thebealhouse.com   (staging, today)
+#     BEAL_DOMAIN=thebealhouse.com       (after the swap)
 #
 # `caddy validate --config /etc/caddy/Caddyfile` checks this file before a
 # reload; `systemctl reload caddy` applies it without dropping connections.

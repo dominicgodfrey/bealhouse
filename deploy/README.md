@@ -254,7 +254,8 @@ sudo awk -F= '/^BOOKING_LINK_SECRET=/ { print length(substr($0, index($0, "=") +
 
 ```bash
 cp deploy/Caddyfile /etc/caddy/Caddyfile
-printf 'BEAL_DOMAIN=thebealhouse.com\nBEAL_ADMIN_EMAIL=info@thebealhouse.com\n' > /etc/default/caddy
+# new.thebealhouse.com while staging; thebealhouse.com from the swap on
+printf 'BEAL_DOMAIN=new.thebealhouse.com\nBEAL_ADMIN_EMAIL=info@thebealhouse.com\n' > /etc/default/caddy
 install -d /etc/systemd/system/caddy.service.d
 printf '[Service]\nEnvironmentFile=/etc/default/caddy\nLogsDirectory=caddy\n' > /etc/systemd/system/caddy.service.d/env.conf
 systemctl daemon-reload
