@@ -37,6 +37,12 @@ type Config struct {
 	// chiefly the ones in emails, which cannot be relative.
 	SiteURL string
 
+	// WebAuthnRPID is the domain the console's passkeys are scoped to. Empty
+	// means SITE_URL's host. Set it to the bare domain while the site is still
+	// on its staging host, so passkeys enrolled from then on survive the move
+	// to the bare domain — see admin.NewRPWithID.
+	WebAuthnRPID string
+
 	// BookingLinkSecret signs the manage-booking capability in decision #19.
 	//
 	// Empty leaves confirmation emails without the link and the endpoints behind
@@ -152,6 +158,7 @@ func Load() Config {
 		EmailFrom:    env("EMAIL_FROM", ""),
 
 		SiteURL:           siteURL,
+		WebAuthnRPID:      env("WEBAUTHN_RP_ID", ""),
 		BookingLinkSecret: env("BOOKING_LINK_SECRET", ""),
 
 		OwnerEmail:   env("OWNER_EMAIL", ""),

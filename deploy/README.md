@@ -382,6 +382,43 @@ as long as the command runs and the shell's history keeps it afterwards.
 The token is printed and never logged, and it travels in the URL **fragment** —
 not sent to the server, not in an access log, not in a Referer.
 
+### The passkeys, before the DNS cutover
+
+A passkey belongs to the domain it was registered under (its RP ID), for good.
+By default that is `SITE_URL`'s host, so every phone enrolled during staging
+holds a passkey for `new.thebealhouse.com`, and **none of them will sign in
+once `SITE_URL` is `https://thebealhouse.com`**. `WEBAUTHN_RP_ID` fixes that
+ahead of time: a page on `new.thebealhouse.com` may register a passkey for the
+domain above it, and that passkey works on the bare domain afterwards. Only
+the site's own origin can complete a sign-in either way; the setting widens
+what a passkey is scoped to, not who can use it.
+
+Any time before the swap:
+
+1. Add `WEBAUTHN_RP_ID=thebealhouse.com` to `/etc/bealhouse/env` and
+   `sudo systemctl restart bealhouse`. The journal's "admin console enabled"
+   line shows `rp_id` as `thebealhouse.com`. **From here the old passkeys no
+   longer sign in**, but a phone that is already signed in stays signed in —
+   a session is a cookie, not a passkey. So do this while both phones are.
+2. On each phone, in the console: Account → Add a phone → Copy, then paste
+   the link into the browser **on that same phone** and confirm with Face ID.
+   That registers a second passkey on it, scoped to `thebealhouse.com`, and
+   signs the phone in with it. A phone that is not signed in gets its link
+   from `bealhouse enroll`, as under *The first phone*.
+3. Check it: sign out on one phone and sign back in. The prompt should offer
+   the new passkey.
+
+At the swap, `SITE_URL=https://thebealhouse.com`. `WEBAUTHN_RP_ID` can stay or
+go; empty, it is `SITE_URL`'s host, which is now the same domain. The cookie
+from `new.thebealhouse.com` does not carry over, so each phone signs in once
+on `https://thebealhouse.com/admin` with the new passkey. Then revoke the old
+staging passkeys under Account, turn notifications on again from the bare
+domain (a push subscription belongs to the origin that made it), and add the
+home-screen app again from there.
+
+Taking the line back out of the env file before the swap brings the old
+passkeys back and strands the new ones, so it is safe to try.
+
 ---
 
 ## Deploying

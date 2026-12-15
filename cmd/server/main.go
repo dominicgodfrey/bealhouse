@@ -346,7 +346,7 @@ func adminConsole(cfg config.Config, pool *pgxpool.Pool) (*admin.Console, error)
 		return nil, nil
 	}
 
-	rp, err := admin.NewRP(cfg.SiteURL, cfg.IsDev())
+	rp, err := admin.NewRPWithID(cfg.SiteURL, cfg.WebAuthnRPID, cfg.IsDev())
 	if errors.Is(err, admin.ErrNotConfigured) {
 		slog.Error("SITE_URL is unset, so the admin console cannot verify a passkey and is off")
 		return nil, nil
