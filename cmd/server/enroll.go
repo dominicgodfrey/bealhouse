@@ -53,7 +53,7 @@ func enroll(args []string) error {
 	// The relying party is not needed to mint an invitation, but building it
 	// here refuses early on a deployment whose SITE_URL would make the console
 	// unopenable — better than handing somebody a link that cannot work.
-	rp, err := admin.NewRP(cfg.SiteURL, cfg.IsDev())
+	rp, err := admin.NewRPWithID(cfg.SiteURL, cfg.WebAuthnRPID, cfg.IsDev())
 	if err != nil {
 		return fmt.Errorf("enroll: %w", err)
 	}

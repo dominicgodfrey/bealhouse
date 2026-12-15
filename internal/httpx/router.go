@@ -136,7 +136,13 @@ func NewRouter(d Deps) http.Handler {
 			// room have to commit together or not at all.
 			makeBooking = createBooking(d.Pool)
 		}
-		api.With(rateLimit(bookings, d.BehindProxy)).Post("/bookings", makeBooking)
+		// sameSiteOnly on all four anonymous writes, and ahead of the limiter.
+		// Taking JSON is not enough on its own: a text/plain form posted from
+		// any other site needs no preflight and can still carry a valid JSON
+		// body, and every visitor it lands on would then take a hold from
+		// their own address. Refused before the limiter so a forged post does
+		// not spend the visitor's own allowance either.
+		api.With(sameSiteOnly, rateLimit(bookings, d.BehindProxy)).Post("/bookings", makeBooking)
 
 		// Opening a payment calls out to the processor on the inn's account, so
 		// it gets its own allowance rather than sharing the readers' loose one.
@@ -145,7 +151,7 @@ func NewRouter(d Deps) http.Handler {
 		if d.Pool != nil {
 			openPayment = createPaymentIntent(db.New(d.Pool), d.Gateway, d.StripePublishableKey)
 		}
-		api.With(rateLimit(paying, d.BehindProxy)).
+		api.With(sameSiteOnly, rateLimit(paying, d.BehindProxy)).
 			Post("/bookings/{code}/payment-intent", openPayment)
 
 		// Standing in for the card form, and only ever that. The route exists
@@ -166,7 +172,7 @@ func NewRouter(d Deps) http.Handler {
 		if d.Pool != nil {
 			cancel = cancelBooking(d.Pool, db.New(d.Pool), d.Links)
 		}
-		api.With(rateLimit(paying, d.BehindProxy)).Post("/bookings/{code}/cancel", cancel)
+		api.With(sameSiteOnly, rateLimit(paying, d.BehindProxy)).Post("/bookings/{code}/cancel", cancel)
 
 		if d.Pool != nil {
 			q := db.New(d.Pool)
@@ -187,7 +193,7 @@ func NewRouter(d Deps) http.Handler {
 			api.Get("/events", events(d.Ops))
 			api.Get("/copy/{slug}", pageCopy(d.Ops))
 			api.Get("/attractions", attractions(d.Ops))
-			api.With(rateLimit(inquiries, d.BehindProxy)).Post("/inquiries", submitInquiry(d.Ops))
+			api.With(sameSiteOnly, rateLimit(inquiries, d.BehindProxy)).Post("/inquiries", submitInquiry(d.Ops))
 
 			// The booking and refund rules, read from settings and from
 			// pricing rather than written into the copy — so the page a
@@ -208,7 +214,7 @@ func NewRouter(d Deps) http.Handler {
 			api.Get("/copy/{slug}", databaseRequired)
 			api.Get("/attractions", databaseRequired)
 			api.Get("/policies", databaseRequired)
-			api.With(rateLimit(inquiries, d.BehindProxy)).Post("/inquiries", databaseRequired)
+			api.With(sameSiteOnly, rateLimit(inquiries, d.BehindProxy)).Post("/inquiries", databaseRequired)
 		}
 
 		// The owner's console. Everything under it that reads or writes real

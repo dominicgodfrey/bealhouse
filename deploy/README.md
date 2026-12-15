@@ -145,7 +145,7 @@ sudo -u postgres psql -d bealhouse -c 'CREATE EXTENSION IF NOT EXISTS btree_gist
 
 ```bash
 install -d -o bealhouse -g bealhouse /var/lib/bealhouse/media
-install -d -o bealhouse -g bealhouse /var/backups/bealhouse
+install -d -o bealhouse -g bealhouse -m 0700 /var/backups/bealhouse
 install -d -o root -g root -m 0755 /usr/local/share/bealhouse
 install -d -o root -g root -m 0750 /etc/bealhouse
 ```
@@ -233,6 +233,19 @@ set unless no Stripe variable is configured *and* `ENV` is dev, but the reason i
 is checked at all is that `ENV` defaults to dev — an unconfigured production
 deploy would otherwise look exactly like a laptop.
 
+**Outside dev the binary also refuses to start** with a `BOOKING_LINK_SECRET`
+shorter than 32 bytes, a `SITE_URL` that is missing or not `https://`, or a
+secret and publishable Stripe key from different modes (`sk_test_` beside
+`pk_live_`). All the reasons come out in one `fatal` line in the journal, and
+`deploy.sh` rolls back to the previous binary when health does not come up.
+Test-mode keys are allowed, since staging runs on them, and logged at error
+level on every start until the live set goes in. Check the secret's length
+before the first deploy that carries this:
+
+```bash
+sudo awk -F= '/^BOOKING_LINK_SECRET=/ { print length(substr($0, index($0, "=") + 1)) }' /etc/bealhouse/env
+```
+
 ### The Caddyfile
 
 ```bash
@@ -259,8 +272,10 @@ cutover restores it.
 **The access log redacts two query parameters**, through the `format filter`
 block: `t`, which is the signed manage-booking link and enough to cancel a
 stay for thirty days after checkout, and `payment_intent_client_secret`, which
-Stripe appends to the return URL. Everything else about the request is logged
-as before. When the Caddyfile on the box is edited by hand, keep that block.
+Stripe appends to the return URL. It also drops the `Referer` header, which
+carries both a second time on every request the manage and payment pages
+make. Everything else about the request is logged as before. When the
+Caddyfile on the box is edited by hand, keep that block.
 
 ### The units
 
@@ -367,6 +382,43 @@ as long as the command runs and the shell's history keeps it afterwards.
 The token is printed and never logged, and it travels in the URL **fragment** —
 not sent to the server, not in an access log, not in a Referer.
 
+### The passkeys, before the DNS cutover
+
+A passkey belongs to the domain it was registered under (its RP ID), for good.
+By default that is `SITE_URL`'s host, so every phone enrolled during staging
+holds a passkey for `new.thebealhouse.com`, and **none of them will sign in
+once `SITE_URL` is `https://thebealhouse.com`**. `WEBAUTHN_RP_ID` fixes that
+ahead of time: a page on `new.thebealhouse.com` may register a passkey for the
+domain above it, and that passkey works on the bare domain afterwards. Only
+the site's own origin can complete a sign-in either way; the setting widens
+what a passkey is scoped to, not who can use it.
+
+Any time before the swap:
+
+1. Add `WEBAUTHN_RP_ID=thebealhouse.com` to `/etc/bealhouse/env` and
+   `sudo systemctl restart bealhouse`. The journal's "admin console enabled"
+   line shows `rp_id` as `thebealhouse.com`. **From here the old passkeys no
+   longer sign in**, but a phone that is already signed in stays signed in —
+   a session is a cookie, not a passkey. So do this while both phones are.
+2. On each phone, in the console: Account → Add a phone → Copy, then paste
+   the link into the browser **on that same phone** and confirm with Face ID.
+   That registers a second passkey on it, scoped to `thebealhouse.com`, and
+   signs the phone in with it. A phone that is not signed in gets its link
+   from `bealhouse enroll`, as under *The first phone*.
+3. Check it: sign out on one phone and sign back in. The prompt should offer
+   the new passkey.
+
+At the swap, `SITE_URL=https://thebealhouse.com`. `WEBAUTHN_RP_ID` can stay or
+go; empty, it is `SITE_URL`'s host, which is now the same domain. The cookie
+from `new.thebealhouse.com` does not carry over, so each phone signs in once
+on `https://thebealhouse.com/admin` with the new passkey. Then revoke the old
+staging passkeys under Account, turn notifications on again from the bare
+domain (a push subscription belongs to the origin that made it), and add the
+home-screen app again from there.
+
+Taking the line back out of the env file before the swap brings the old
+passkeys back and strands the new ones, so it is safe to try.
+
 ---
 
 ## Deploying
@@ -391,7 +443,17 @@ Two consequences of that order worth knowing:
   requiring it in the next.
 
 A rollback restores the binary and **not** the database. The script says so when
-it happens.
+it happens. That is why, when the new binary has migrations the database has not
+seen, the script runs `bealhouse-backup.service` first and waits for it; a
+failed backup stops the deploy before anything has changed.
+
+**Which commit is live** is in `/api/health` as `"revision"`, stamped into the
+binary at build time (`-dirty` if the tree had uncommitted changes). The health
+check after the restart waits for that exact revision, so an answer from the
+old process does not pass for the new one. Each deploy also appends a line —
+time, revision, `live` or `rolled-back` — to
+`/usr/local/share/bealhouse/deploys.log` on the box. The Caddyfile, units and
+scripts are still copied by hand and are not covered by it.
 
 ---
 
@@ -413,6 +475,24 @@ chosen there is nothing for it to talk to:
 ```bash
 apt install -y rclone
 sudo -u bealhouse rclone config      # writes ~bealhouse/.config/rclone
+```
+
+**Make the remote an rclone `crypt` remote** layered over the bucket, not the
+bucket itself. Every set holds every guest's name, email and phone, and a
+plain copy puts them in clear on somebody else's disk. Where the crypt
+password lives (a password manager the owner can reach, not only this box) is
+the decision to make when the destination is chosen: a key that exists only
+on the server is lost with the server, which is the one case the off-box copy
+is for. A key that cannot delete, or object lock, keeps a compromised box from
+taking the copies with it.
+
+**Sets are private to the service account.** The backup unit runs with
+`UMask=0077`, so each new set is 0700/0600. A box provisioned before that line
+has a 0755 top directory and older sets that are world-readable until they age
+out; tighten it once:
+
+```bash
+sudo chmod 0700 /var/backups/bealhouse
 ```
 
 Do both, or neither. `backup.sh` runs under `set -e`, so a `BACKUP_REMOTE` set

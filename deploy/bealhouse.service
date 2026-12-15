@@ -17,6 +17,13 @@ Wants=network-online.target
 # up, which is a shorter outage than a stopped unit somebody has to notice.
 Wants=postgresql.service
 
+# ...and that only holds with no start limit. The binary exits when its first
+# ping fails, and systemd counts every restart against StartLimitBurst (five in
+# ten seconds by default): a Postgres outage of more than a few seconds used to
+# leave this unit failed for good, with nothing watching to notice. Zero turns
+# the limit off, so it keeps trying every RestartSec for as long as it takes.
+StartLimitIntervalSec=0
+
 [Service]
 Type=exec
 User=bealhouse
@@ -38,7 +45,10 @@ KillSignal=SIGTERM
 TimeoutStopSec=30
 
 Restart=always
-RestartSec=2s
+# Five seconds, not two: with no start limit above, this is the whole pacing
+# of a restart loop while Postgres is down, and the journal gets one line per
+# attempt. A guest waits at most this long longer once it is back.
+RestartSec=5s
 
 # /var/lib/bealhouse, created and chowned by systemd. MEDIA_DIR lives under it:
 # the photographs are in neither the binary nor pg_dump, so they need somewhere

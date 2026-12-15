@@ -131,12 +131,45 @@ restore)
 	say "Stopping the service so nothing writes during the restore"
 	systemctl stop bealhouse || true
 
+	# From here until the last line the site is down. A step that fails stops
+	# the script under set -e, and that must not look like a finished restore.
+	toc="$(mktemp)"
+	on_exit() {
+		status=$?
+		rm -f "$toc"
+		if [ "$status" -ne 0 ]; then
+			echo >&2
+			echo "RESTORE FAILED. The service is STOPPED and the site is down." >&2
+			if [ "${db_restored:-}" != true ]; then
+				echo "The database restore ran as one transaction and was rolled back, so the" >&2
+				echo "database is as it was. 'systemctl start bealhouse' brings the site back on it." >&2
+			else
+				echo "The database WAS replaced; MEDIA_DIR may be partly restored. Fix the cause" >&2
+				echo "and re-run, or 'systemctl start bealhouse' to serve what is there." >&2
+			fi
+		fi
+	}
+	trap on_exit EXIT
+
 	say "Restoring the database"
 	# --clean --if-exists drops what is there first. Without it a restore into a
 	# database that still has rows merges the two, and the result is a booking
 	# ledger nobody can reason about.
-	pg_restore --clean --if-exists --no-owner --no-privileges \
+	#
+	# Everything except the btree_gist extension, which is left as it is. It is
+	# created by the postgres superuser at provisioning and the app's role does
+	# not own it, so --clean's DROP EXTENSION and the COMMENT ON EXTENSION after
+	# it both fail — pg_restore then exits 1 having already replaced the
+	# database, and set -e stopped this script before MEDIA_DIR, the check and
+	# the restart. The extension is never the thing being restored anyway.
+	#
+	# One transaction, stopping at the first error: either the whole set is in
+	# or the live database is untouched.
+	pg_restore --list "$set_dir/db.dump" | grep -v ' EXTENSION ' >"$toc"
+	pg_restore --use-list="$toc" --clean --if-exists --no-owner --no-privileges \
+		--exit-on-error --single-transaction \
 		--dbname "$DATABASE_URL" "$set_dir/db.dump"
+	db_restored=true
 
 	say "Restoring $MEDIA_DIR"
 	mkdir -p "$MEDIA_DIR"

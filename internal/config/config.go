@@ -3,6 +3,8 @@ package config
 
 import (
 	"bufio"
+	"fmt"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -34,6 +36,12 @@ type Config struct {
 	// SiteURL is the public origin, used to build links that leave the site —
 	// chiefly the ones in emails, which cannot be relative.
 	SiteURL string
+
+	// WebAuthnRPID is the domain the console's passkeys are scoped to. Empty
+	// means SITE_URL's host. Set it to the bare domain while the site is still
+	// on its staging host, so passkeys enrolled from then on survive the move
+	// to the bare domain — see admin.NewRPWithID.
+	WebAuthnRPID string
 
 	// BookingLinkSecret signs the manage-booking capability in decision #19.
 	//
@@ -150,6 +158,7 @@ func Load() Config {
 		EmailFrom:    env("EMAIL_FROM", ""),
 
 		SiteURL:           siteURL,
+		WebAuthnRPID:      env("WEBAUTHN_RP_ID", ""),
 		BookingLinkSecret: env("BOOKING_LINK_SECRET", ""),
 
 		OwnerEmail:   env("OWNER_EMAIL", ""),
@@ -169,6 +178,87 @@ func Load() Config {
 }
 
 func (c Config) IsDev() bool { return c.Env == "dev" }
+
+// minLinkSecret is the shortest BOOKING_LINK_SECRET production accepts, in
+// bytes. It is the HMAC key behind every manage link, and a manage link can
+// cancel a stay; `openssl rand -base64 32`, which the runbook gives, is 44.
+const minLinkSecret = 32
+
+// Check refuses a production configuration that would boot and quietly do the
+// wrong thing, and returns warnings for one that is allowed but worth saying
+// out loud on every start.
+//
+// Only outside dev. A laptop runs with none of this set, and that is the point
+// of the defaults. In production each refusal is a mistake that otherwise shows
+// up only in front of a guest:
+//
+//   - STRIPE_FAKE, which gateway.New also refuses; here too so every reason not
+//     to start is reported together rather than one per deploy.
+//   - A secret and publishable key from different modes. The server creates
+//     intents in one mode and the card form loads in the other, so checkout
+//     fails at the last step with an error from Stripe that says nothing about
+//     why.
+//   - A short or missing BOOKING_LINK_SECRET, the key behind every manage link.
+//   - A SITE_URL that is missing or not https. Every link in every email is
+//     built on it, and the console verifies passkeys against it.
+//
+// Test-mode keys are not refused — the staging site runs on them — but they are
+// warned about every time, because forgetting to swap them at the cutover means
+// anyone with Stripe's public test card gets a confirmed stay for nothing.
+func (c Config) Check() (warnings []string, err error) {
+	if c.IsDev() {
+		return nil, nil
+	}
+
+	var problems []string
+	if c.StripeFake {
+		problems = append(problems, "STRIPE_FAKE is set; the fake processor is for development only")
+	}
+
+	secretMode, publishableMode := stripeMode(c.StripeSecretKey), stripeMode(c.StripePublishableKey)
+	if secretMode != "" && publishableMode != "" && secretMode != publishableMode {
+		problems = append(problems, fmt.Sprintf(
+			"STRIPE_SECRET_KEY is a %s key and STRIPE_PUBLISHABLE_KEY is a %s key; both must come from the same mode",
+			secretMode, publishableMode))
+	}
+
+	if len(c.BookingLinkSecret) < minLinkSecret {
+		problems = append(problems, fmt.Sprintf(
+			"BOOKING_LINK_SECRET is %d bytes; it signs every manage link and needs at least %d (openssl rand -base64 32)",
+			len(c.BookingLinkSecret), minLinkSecret))
+	}
+
+	if u, perr := url.Parse(c.SiteURL); c.SiteURL == "" || perr != nil || u.Scheme != "https" || u.Host == "" {
+		problems = append(problems, fmt.Sprintf(
+			"SITE_URL is %q; production needs the public https origin, such as https://thebealhouse.com", c.SiteURL))
+	}
+
+	if secretMode == "test" || publishableMode == "test" {
+		warnings = append(warnings, fmt.Sprintf(
+			"Stripe is in TEST mode with ENV=%s; no real card is charged and Stripe's test cards confirm "+
+				"real bookings. Swap in the live keys before this site takes guests", c.Env))
+	}
+
+	if len(problems) > 0 {
+		return warnings, fmt.Errorf("refusing to start with ENV=%s: %s", c.Env, strings.Join(problems, "; "))
+	}
+	return warnings, nil
+}
+
+// stripeMode is "test" or "live" for a Stripe API key, by its prefix, and empty
+// for no key or one this does not recognise. Secret (sk_), restricted (rk_)
+// and publishable (pk_) keys all carry the mode second.
+func stripeMode(key string) string {
+	for _, kind := range []string{"sk_", "rk_", "pk_"} {
+		switch {
+		case strings.HasPrefix(key, kind+"test_"):
+			return "test"
+		case strings.HasPrefix(key, kind+"live_"):
+			return "live"
+		}
+	}
+	return ""
+}
 
 // StripeConfigured reports whether money can actually be moved.
 //

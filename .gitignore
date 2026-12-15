@@ -6,8 +6,15 @@ web/dist/*
 # Dependencies
 web/node_modules/
 
-# Local config and secrets
+# Local config and secrets. The repository is public, so anything shaped like
+# a key, an environment file or a database dump stays out of `git add .`.
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.dump
+/backups/
 
 # Uploaded media (served from disk in production)
 /media/

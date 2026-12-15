@@ -167,7 +167,32 @@ type RP struct {
 // every sign-in. Guessing an origin would mean accepting assertions minted for
 // somewhere else.
 func NewRP(siteURL string, isDev bool) (*RP, error) {
+	return NewRPWithID(siteURL, "", isDev)
+}
+
+// NewRPWithID is NewRP with the passkeys' scope chosen rather than taken from
+// SITE_URL's host — WEBAUTHN_RP_ID.
+//
+// It exists for one move. A passkey belongs to the RP ID it was registered
+// under, forever, and the console moves from new.thebealhouse.com to
+// thebealhouse.com at the DNS cutover. A passkey registered while the RP ID is
+// the staging host is not offered on the bare domain, so the owner would be
+// locked out the moment SITE_URL changed. With the RP ID set to the bare domain
+// *before* the swap, a page on new.thebealhouse.com can register a passkey
+// scoped to thebealhouse.com — a parent domain is a valid RP ID for any host
+// under it — and that passkey keeps working on the bare domain afterwards.
+//
+// The ID must be SITE_URL's host or a parent of it, or no browser will run the
+// ceremony at all; that is refused here rather than discovered on a phone.
+//
+// **The origins do not widen with it.** Only SITE_URL's own origin may
+// complete a ceremony. Before the swap the bare domain is still the old
+// WordPress site on another host, and accepting an assertion minted there would
+// make that site a way into the console; after the swap new.thebealhouse.com
+// only redirects. Neither needs to sign anybody in.
+func NewRPWithID(siteURL, rpID string, isDev bool) (*RP, error) {
 	siteURL = strings.TrimRight(strings.TrimSpace(siteURL), "/")
+	rpID = strings.ToLower(strings.TrimSpace(rpID))
 
 	if siteURL == "" {
 		if !isDev {
@@ -185,7 +210,18 @@ func NewRP(siteURL string, isDev bool) (*RP, error) {
 		return nil, fmt.Errorf("admin: SITE_URL %q is not an origin a passkey can be scoped to", siteURL)
 	}
 
-	rp := &RP{ID: u.Hostname(), DisplayName: "The Beal House", Origins: []string{siteURL}}
+	host := strings.ToLower(u.Hostname())
+	if rpID == "" {
+		rpID = host
+	}
+	if rpID != host && !strings.HasSuffix(host, "."+rpID) {
+		return nil, fmt.Errorf("admin: WEBAUTHN_RP_ID %q is not %s or a domain above it; a browser will refuse every passkey", rpID, host)
+	}
+	if rpID != "localhost" && !strings.Contains(rpID, ".") {
+		return nil, fmt.Errorf("admin: WEBAUTHN_RP_ID %q is a top-level domain; a passkey cannot be scoped to one", rpID)
+	}
+
+	rp := &RP{ID: rpID, DisplayName: "The Beal House", Origins: []string{siteURL}}
 
 	// A developer who has set SITE_URL to a localhost address still runs the
 	// SPA on Vite's port. Only ever widened for localhost, and only in dev — so

@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -8,6 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"bealhouse/internal/config"
 )
 
 // testIndexHTML stands in for the Vite build.
@@ -38,6 +41,11 @@ func get(t *testing.T, h http.Handler, method, path string, headers map[string]s
 	t.Helper()
 	req := httptest.NewRequest(method, path, nil)
 	req.RemoteAddr = "203.0.113.7:54321"
+	// The SPA's request() says JSON on every call, and the anonymous writes
+	// refuse a POST that does not. A test that wants it missing passes "".
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -112,6 +120,11 @@ func TestHSTSOnlyOverTLS(t *testing.T) {
 		map[string]string{"X-Forwarded-Proto": "https"})
 	if forwarded.Header().Get("Strict-Transport-Security") == "" {
 		t.Error("no HSTS on a request Caddy forwarded over TLS")
+	}
+	// Served from the bare domain, includeSubDomains would bind every other
+	// name under it to HTTPS for a year.
+	if got := forwarded.Header().Get("Strict-Transport-Security"); strings.Contains(got, "includeSubDomains") {
+		t.Errorf("HSTS covers subdomains: %q", got)
 	}
 
 	// ...and the header is not believed when nothing trustworthy sets it.
@@ -307,5 +320,21 @@ func TestUnusedBrowserFeaturesAreSwitchedOff(t *testing.T) {
 	}
 	if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "" {
 		t.Errorf("Cross-Origin-Resource-Policy = %q; it would block the email letterhead", got)
+	}
+}
+
+// Which commit is live is answered by the site itself, for the deploy script
+// and for anyone checking from outside.
+func TestHealthSaysWhichRevisionIsRunning(t *testing.T) {
+	rec := get(t, router(t, false), http.MethodGet, "/api/health", nil)
+
+	var body struct {
+		Revision string `json:"revision"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decoding health: %v", err)
+	}
+	if body.Revision == "" || body.Revision != config.Revision() {
+		t.Errorf("revision = %q, want %q", body.Revision, config.Revision())
 	}
 }
