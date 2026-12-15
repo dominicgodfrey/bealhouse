@@ -658,3 +658,42 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return out
 }
+
+// The home page's backdrop is the first thing it paints, and the bundle only
+// finds it after running and asking the API. The head preloads it, at the same
+// WebP candidates and sizes the slideshow's <picture> offers so the file is
+// reused rather than fetched twice — with the srcset intact, because
+// html/template would percent-encode its spaces in an attribute named like a
+// URL. A page with no photograph preloads nothing.
+func TestTheHomePagePreloadsItsBackdrop(t *testing.T) {
+	m, _ := meta(t, "https://bealhouse.test")
+	ctx := context.Background()
+
+	if err := m.ops.SavePagePhotos(ctx, "home", nil); err != nil {
+		t.Fatalf("clearing the home photos: %v", err)
+	}
+	if strings.Contains(page(t, m, "/"), `rel="preload" as="image"`) {
+		t.Error("a home page with no photograph preloads one")
+	}
+
+	const path = "/media/0123456789abcdef-w2400.jpg"
+	if err := m.ops.SavePagePhotos(ctx, "home", []console.Photo{{Path: path, Alt: "The house"}}); err != nil {
+		t.Fatalf("saving a home photo: %v", err)
+	}
+	doc := page(t, m, "/")
+	link := regexp.MustCompile(`<link rel="preload" as="image"[^>]*>`).FindString(doc)
+	if link == "" {
+		t.Fatal("the home page does not preload its backdrop")
+	}
+	for _, want := range []string{
+		`href="` + path + `"`, `type="image/webp"`, `fetchpriority="high"`, `imagesizes="100vw"`,
+		`imagesrcset="/media/0123456789abcdef-w480.webp 480w, /media/0123456789abcdef-w960.webp 960w`,
+	} {
+		if !strings.Contains(link, want) {
+			t.Errorf("the preload is missing %s:\n%s", want, link)
+		}
+	}
+	if strings.Contains(page(t, m, "/rooms"), `rel="preload" as="image"`) {
+		t.Error("a page other than home preloads the backdrop")
+	}
+}

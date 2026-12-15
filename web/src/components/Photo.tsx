@@ -36,6 +36,7 @@ export function Photo({
   sizes,
   className,
   loading = 'lazy',
+  fetchPriority,
 }: {
   src: string
   alt: string
@@ -53,6 +54,11 @@ export function Photo({
    * lazy loading delays the thing the page is for.
    */
   loading?: 'lazy' | 'eager'
+  /**
+   * 'high' for the one image a page paints first (the home backdrop), which
+   * the server also preloads from the head.
+   */
+  fetchPriority?: 'high' | 'low' | 'auto'
 }) {
   return (
     <picture>
@@ -65,6 +71,7 @@ export function Photo({
         sizes={sources?.srcset ? sizes : undefined}
         alt={alt}
         loading={loading}
+        fetchPriority={fetchPriority}
         decoding="async"
         className={className}
       />

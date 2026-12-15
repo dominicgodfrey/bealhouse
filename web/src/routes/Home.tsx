@@ -109,6 +109,12 @@ export function Home() {
  */
 function Slideshow({ photos }: { photos: PagePhoto[] }) {
   const [shown, setShown] = useState(0)
+  // How many are in the DOM: the one showing and the one fading up next, and
+  // every one already shown, so the fade-out still has something to fade.
+  // `loading="lazy"` does not hold the others back — they are all in the
+  // viewport at opacity 0 — so mounting them all at once downloaded every
+  // photograph at full width while the first was still arriving.
+  const [mounted, setMounted] = useState(1)
 
   useEffect(() => {
     if (photos.length < 2) return
@@ -120,17 +126,23 @@ function Slideshow({ photos }: { photos: PagePhoto[] }) {
     return () => clearInterval(timer)
   }, [photos.length])
 
+  useEffect(() => {
+    if (photos.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    setMounted((m) => Math.min(photos.length, Math.max(m, shown + 2)))
+  }, [shown, photos.length])
+
   return (
     <div aria-hidden="true">
-      {photos.map((photo, i) => (
+      {photos.slice(0, mounted).map((photo, i) => (
         <Photo
           key={photo.path}
           src={photo.path}
           alt=""
           sources={photo}
           sizes="100vw"
-          // The rest are not needed for seven seconds.
+          // The first is what the page is for, and the head preloads it.
           loading={i === 0 ? 'eager' : 'lazy'}
+          fetchPriority={i === 0 ? 'high' : undefined}
           className={`absolute inset-0 size-full object-cover transition-opacity duration-1000 ${
             i === shown ? 'opacity-100' : 'opacity-0'
           }`}

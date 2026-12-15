@@ -180,6 +180,11 @@ type headMeta struct {
 	// else who lands on them.
 	NoIndex bool
 
+	// Preload is the image the page paints first, fetched from the head rather
+	// than after the bundle has run and asked the API for it. The home page's
+	// backdrop only: it fills the screen and is what the page is for.
+	Preload *imagePreload
+
 	// LD is the JSON-LD blocks, already marshalled. json.Marshal escapes <, >
 	// and & by default, so nothing in here can close the script element it sits
 	// in, whatever the owner typed into the console.
@@ -307,7 +312,9 @@ func (s *siteMeta) home(ctx context.Context, meta headMeta) headMeta {
 	// on the same terms as the About page's fallback: both sentences below are
 	// already in the site footer, so this states nothing new about a house we
 	// know nothing about.
-	meta.Description, _ = s.copyFor(ctx, "home")
+	var photos []console.Photo
+	meta.Description, _, photos = s.copyAndPhotos(ctx, "home")
+	meta.Preload = backdropPreload(photos)
 	if meta.Description == "" {
 		meta.Description = "An inn at " + innStreet + " in " + innLocality +
 			", New Hampshire. Book direct."
@@ -926,16 +933,24 @@ func nights(n int) string {
 // One call rather than one per consumer, because this runs on every document
 // the fallback serves and the second read would be pure cost.
 func (s *siteMeta) copyFor(ctx context.Context, slug string) (description string, paras []string) {
+	description, paras, _ = s.copyAndPhotos(ctx, slug)
+	return description, paras
+}
+
+// copyAndPhotos is copyFor plus the page's photographs, which the same read
+// already returned — for the home page, whose first photograph is the backdrop
+// the head preloads.
+func (s *siteMeta) copyAndPhotos(ctx context.Context, slug string) (description string, paras []string, photos []console.Photo) {
 	if s.ops == nil {
-		return "", nil
+		return "", nil, nil
 	}
 	page, err := s.ops.PageFor(ctx, slug)
 	if err != nil {
 		s.warn("page copy for "+slug, err)
-		return "", nil
+		return "", nil, nil
 	}
 	if !page.Written {
-		return "", nil
+		return "", nil, page.Photos
 	}
 	// The body, not the heading: a heading is two or three words and a
 	// description wants a sentence. Falls back to the heading for a page that
@@ -944,7 +959,7 @@ func (s *siteMeta) copyFor(ctx context.Context, slug string) (description string
 	if description == "" {
 		description = summarise(page.Heading)
 	}
-	return description, paragraphs(page.Body)
+	return description, paragraphs(page.Body), page.Photos
 }
 
 // cards is the rooms index read model — the same one GET /api/rooms answers
@@ -1102,6 +1117,37 @@ func summarise(body string) string {
 	return string(runes) + "…"
 }
 
+// imagePreload is one <link rel="preload" as="image">.
+type imagePreload struct {
+	Href string
+	Type string
+	// SrcSet is `imagesrcset="…" imagesizes="…"`, built and escaped in Go.
+	// html/template reads any attribute with "src" in its name as a URL and
+	// would percent-encode the spaces a srcset is made of.
+	SrcSet template.HTMLAttr
+}
+
+// backdropPreload preloads the first of the home page's photographs, at the
+// same candidates and sizes the slideshow's <picture> offers (Home.tsx), so the
+// browser reuses the file rather than fetching a second rung. WebP when it was
+// written, because that is the <source> a browser that can read it takes.
+func backdropPreload(photos []console.Photo) *imagePreload {
+	if len(photos) == 0 {
+		return nil
+	}
+	first := photos[0]
+	preload := &imagePreload{Href: first.Path}
+	srcset := first.JPEG
+	if first.WebP != "" {
+		srcset, preload.Type = first.WebP, "image/webp"
+	}
+	if srcset != "" {
+		preload.SrcSet = template.HTMLAttr(`imagesrcset="` + template.HTMLEscapeString(srcset) +
+			`" imagesizes="100vw"`)
+	}
+	return preload
+}
+
 // headTemplate is the injected block.
 //
 // html/template rather than string concatenation because every value in it is
@@ -1113,6 +1159,8 @@ var headTemplate = template.Must(template.New("head").Parse(
 	`<title>` + tabTitle + `{{with .Tab}} · {{.}}{{end}}</title>` +
 		`{{with .Description}}<meta name="description" content="{{.}}">{{end}}` +
 		`{{if .NoIndex}}<meta name="robots" content="noindex, nofollow">{{end}}` +
+		`{{with .Preload}}<link rel="preload" as="image" href="{{.Href}}"{{with .Type}} type="{{.}}"{{end}}` +
+		`{{with .SrcSet}} {{.}}{{end}} fetchpriority="high">{{end}}` +
 		`{{with .Canonical}}<link rel="canonical" href="{{.}}">{{end}}` +
 		`<meta property="og:site_name" content="` + innName + `">` +
 		`<meta property="og:type" content="website">` +

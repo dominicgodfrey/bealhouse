@@ -424,6 +424,12 @@ muted and ink (#33201c), and everything underneath repaints. The dark end is
 checked and not eyeballed: `neutral-500` on paper is 5.1:1, which is where the
 small print lives.
 
+  **The console is a separate chunk** (`web/src/adminConsole.ts`, loaded lazily from
+  `main.tsx`, as are `/bookings/:code/pay` with Stripe's components and `/health`), so a
+  guest's entry bundle carries none of it. A lazy chunk that fails to load reloads the page
+  once, which is what a tab left open across a deploy needs; `/assets` answers a missing
+  file with a 404 so that failure is clean.
+
   **`Layout` is the seam, and that is why the console is untouched.** The public
   pages render a `Layout`; the console imports `ErrorNote` and `Loading` from
   that file but never the shell, so it keeps the grey ramp *and the old humanist
@@ -452,9 +458,13 @@ room for one more paragraph, and this one has to decide what it is for. Anything
 added to it comes out of the empty middle — it does not get a scrollbar.
 
 - **The backdrop is a slideshow**: `page_photos` for slug `home` — the house —
-  then the local area page's own photographs, cross-fading and looping. Every
-  one is in the DOM with only opacity animating, so it never shows a blank frame
-  and never touches layout. One photograph starts no timer, and neither does a
+  then the local area page's own photographs, cross-fading and looping. Only
+  opacity animates, so it never shows a blank frame and never touches layout.
+  Photographs join the DOM one slide ahead of being shown and then stay, because
+  `loading="lazy"` does nothing for an image already in the viewport at opacity
+  0 — mounting them all at once downloaded every one at full width while the
+  first was still arriving. The first is `fetchpriority="high"` and the server
+  preloads it from the head (`backdropPreload` in meta.go). One photograph starts no timer, and neither does a
   visitor who has asked for less motion. It becomes a `<video>` the moment
   `backdropVideo` in `Home.tsx` names one, with the first photograph as poster.
 - **The calendar starts closed and floats**, never pushing the page (SearchForm's
