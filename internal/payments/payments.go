@@ -37,6 +37,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"bealhouse/internal/booking"
+	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
 	"bealhouse/internal/occupancy"
@@ -750,6 +751,18 @@ func secureRoom(ctx context.Context, tx pgx.Tx, q *db.Queries, b db.GetBookingFo
 	if len(rooms) == 0 {
 		// A booking with no rooms cannot be honoured, and pretending otherwise
 		// would confirm a stay that occupies nothing.
+		return false, nil
+	}
+
+	// Nor can nights that have already gone. Any other booker is refused an
+	// arrival before today at the inn (availability.Search), and a payment that
+	// lands after the hold lapsed — a payment page left open in a tab, a method
+	// that settles days later — is re-claiming the room as one. Confirming it
+	// would charge the guest for a stay they were never in the room for, so it
+	// is refunded in full like a room somebody else took (P3-DATES-1). A stay
+	// that starts today is still bookable today and is re-claimed as before;
+	// a confirmed stay never gets here, since it still holds its room.
+	if b.Status != booking.StatusConfirmed && b.Checkin.Time.Before(civil.Today()) {
 		return false, nil
 	}
 
