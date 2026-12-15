@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -26,9 +27,10 @@ type Sender interface {
 
 // LogSender writes messages to the log instead of sending them.
 //
-// The default until Resend is configured. Deliberately loud rather than a
-// silent no-op: an inn that thinks it is emailing guests and is not would find
-// out from a guest, and the log line is what makes that visible in dev.
+// The default in dev until Resend is configured. Deliberately loud rather than
+// a silent no-op: an inn that thinks it is emailing guests and is not would find
+// out from a guest, and the log line is what makes that visible in dev. Never
+// used outside dev; see HeldSender.
 type LogSender struct{}
 
 func (LogSender) Send(_ context.Context, to string, msg Message) error {
@@ -36,6 +38,23 @@ func (LogSender) Send(_ context.Context, to string, msg Message) error {
 		"to", to, "subject", msg.Subject)
 	return nil
 }
+
+// ErrNoProvider is what HeldSender answers every send with.
+var ErrNoProvider = errors.New("email: no provider configured; " +
+	"the message stays queued until RESEND_API_KEY and EMAIL_FROM are set")
+
+// HeldSender refuses every send, so the message stays in the queue.
+//
+// What a production deploy runs with no provider configured, in place of
+// LogSender. LogSender reports success, and success deletes the job: on a laptop
+// that is the point, but on the live box it would throw away every
+// confirmation for as long as the key was missing, and putting the key back
+// would resend none of them. Failing instead keeps each one queued with its
+// reason in last_error, logged at Error level on every retry, and the backlog
+// goes out on its own once the key is set and the server restarted.
+type HeldSender struct{}
+
+func (HeldSender) Send(context.Context, string, Message) error { return ErrNoProvider }
 
 // Envelope is what an email.send job carries.
 //

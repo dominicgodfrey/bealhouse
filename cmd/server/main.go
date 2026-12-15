@@ -356,7 +356,8 @@ func adminConsole(cfg config.Config, pool *pgxpool.Pool) (*admin.Console, error)
 
 // emailSender picks the provider, or the one that only pretends to be one.
 //
-// Half a configuration is called out at error level and then treated as none.
+// Half a configuration is called out at error level and then treated as none,
+// and none outside dev holds messages in the queue rather than discarding them.
 // It does not refuse to start, which is where this parts company with
 // gateway.New: the whole reason mail is queued rather than sent inline is that
 // an email problem must never stop the inn taking bookings, and a binary that
@@ -376,6 +377,15 @@ func emailSender(cfg config.Config) email.Sender {
 
 	if cfg.ResendAPIKey != "" || cfg.EmailFrom != "" {
 		slog.Error("email is half configured; RESEND_API_KEY and EMAIL_FROM are required together")
+	}
+
+	// Outside dev nothing is thrown away. LogSender counts as delivered and
+	// the job is deleted, so a live box missing its key would lose every
+	// confirmation for good; HeldSender keeps them queued until it is back.
+	if !cfg.IsDev() {
+		slog.Error("no email provider configured; guest emails are being held in the queue, " +
+			"not sent, until RESEND_API_KEY and EMAIL_FROM are set and the server restarted")
+		return email.HeldSender{}
 	}
 
 	slog.Warn("no email provider configured; queued messages will be logged, not sent")

@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -170,5 +171,31 @@ func TestAnUnknownTemplateKeepsFailingRatherThanVanishing(t *testing.T) {
 
 	if n := queued(t, ctx, tx); n != 1 {
 		t.Errorf("%d messages left queued, want the message kept", n)
+	}
+}
+
+// A live box with no provider holds its mail rather than deleting it, so the
+// confirmations go out once the key is back instead of never (EMAIL-5).
+func TestHeldSenderKeepsTheMessageQueued(t *testing.T) {
+	ctx, q, tx := setupQueue(t)
+
+	if err := Queue(ctx, q, Envelope{To: "ada@example.com", Template: BookingConfirmation}); err != nil {
+		t.Fatalf("queueing: %v", err)
+	}
+
+	runner := jobs.New(q)
+	runner.Handle(JobKind, renderer(t, Brand{}).Handler(HeldSender{}))
+	if _, err := runner.Once(ctx); err != nil {
+		t.Fatalf("running: %v", err)
+	}
+
+	var lastError string
+	if err := tx.QueryRow(ctx,
+		"SELECT last_error FROM jobs WHERE kind = $1", JobKind,
+	).Scan(&lastError); err != nil {
+		t.Fatalf("the message was dropped rather than held: %v", err)
+	}
+	if !strings.Contains(lastError, "no provider configured") {
+		t.Errorf("last_error = %q, want it to say why the message is held", lastError)
 	}
 }
