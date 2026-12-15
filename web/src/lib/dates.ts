@@ -109,3 +109,25 @@ export function formatShort(date: string): string {
 export function dayOfMonth(date: string): number {
   return Number(date.slice(8, 10))
 }
+
+const innClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+/**
+ * '3:45 PM', the clock at the inn, for an instant from the server.
+ *
+ * The one place this file deals in instants rather than civil dates: a hold
+ * runs out at a moment, not on a day. Said in the inn's time because that is
+ * the time the inn keeps, with "Eastern" added only for a browser whose own
+ * clock reads differently, so a guest in Vermont is not told the obvious and a
+ * guest in California is not left to work it out.
+ */
+export function formatInnTime(iso: string): string {
+  const at = new Date(iso)
+  const there = innClock.format(at)
+  const here = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(at)
+  return here === there ? there : `${there} Eastern`
+}
