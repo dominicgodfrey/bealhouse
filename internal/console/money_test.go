@@ -157,10 +157,10 @@ func TestCancellingFromTheConsoleRefundsByThePolicyAndFreesTheRoom(t *testing.T)
 		t.Errorf("%d occupancy rows left on a cancelled stay, want the room back on sale", held)
 	}
 
-	var bad console.BadRequest
-	if _, err := o.Cancel(ctx, made.Code, day(170), nil); !errors.As(err, &bad) {
-		t.Errorf("cancelling twice: err = %v, want a BadRequest", err)
-	}
+	// The second press of a cancel whose answer was lost says it is done, not
+	// that it could not be (P3-OWNER-7).
+	_, err = o.Cancel(ctx, made.Code, day(170), nil)
+	refusal(t, err, "already been cancelled")
 }
 
 // On or after the arrival day a cancellation is refused: what a no-show or a

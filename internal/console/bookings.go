@@ -431,6 +431,12 @@ func (o *Ops) Cancel(ctx context.Context, code string, on time.Time, quoted *int
 		return RefundQuote{}, badf("what cancelling refunds has changed since this screen was opened, " +
 			"and nothing has been cancelled; reload to see the new figure")
 	case errors.Is(err, payments.ErrNotCancellable):
+		// The usual way here is the second press of a cancel whose answer was
+		// lost on a slow connection, and "only a confirmed stay" read beside a
+		// stay the screen still shows as confirmed sounds like it failed.
+		if row, lookErr := o.q.GetBookingByCode(ctx, code); lookErr == nil && row.Status == "cancelled" {
+			return RefundQuote{}, badf("this stay has already been cancelled; reload to see it")
+		}
 		return RefundQuote{}, badf("only a confirmed stay can be cancelled")
 	case errors.Is(err, payments.ErrStayUnderway):
 		return RefundQuote{}, badf("the stay has already begun; use a manual refund instead")
