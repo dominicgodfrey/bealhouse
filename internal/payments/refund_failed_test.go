@@ -243,3 +243,44 @@ func TestARefundEmailForARefundStillSentGoesOut(t *testing.T) {
 		t.Errorf("sent to %v, want the guest once", sender.to)
 	}
 }
+
+// The refund job running again after its refund failed — the runner never saw
+// the job finish, and the processor's idempotency hands back the same refund —
+// must not write that refund down as sent a second time. It used to: the
+// ledger's unique key is the id and the status, so a succeeded row went in
+// beside the failed one, the console counted money as returned that never
+// arrived, and the guest was queued another "a refund is on its way".
+func TestARefundThatFailedIsNotRecordedAgainByARetry(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+
+	if err := QueueManualRefund(ctx, q, made.Code, 2000, ""); err != nil {
+		t.Fatalf("queueing the refund: %v", err)
+	}
+	gw := &refunder{}
+	runQueuedRefunds(t, ctx, tx, gw, made.Code)
+	refundID, _ := gw.lastID()
+
+	if _, err := RecordRefundFailure(ctx, tx, RefundFailure{
+		BookingCode: made.Code, RefundID: refundID, EventID: "evt_rf_retry_" + made.Code,
+	}); err != nil {
+		t.Fatalf("recording the failure: %v", err)
+	}
+
+	// The same job, again, and then finished.
+	runQueuedRefunds(t, ctx, tx, gw, made.Code)
+	if _, err := tx.Exec(ctx, "DELETE FROM jobs WHERE kind = $1 AND payload->>'code' = $2",
+		RefundJobKind, made.Code); err != nil {
+		t.Fatalf("clearing the finished job: %v", err)
+	}
+
+	if total := refundedTotal(t, ctx, tx, made.Code); total != 0 {
+		t.Errorf("the ledger counts %d as returned after the only refund failed, want 0", total)
+	}
+	if left, _ := Refundable(ctx, q, made.Code); left != made.Quote.DepositCents {
+		t.Errorf("refundable %d, want the whole %d still to send back", left, made.Quote.DepositCents)
+	}
+	if got := queuedMail(t, ctx, tx, email.RefundSent, made.Code); len(got) != 1 {
+		t.Errorf("%d refund emails, want only the first (which is dropped at send)", len(got))
+	}
+}

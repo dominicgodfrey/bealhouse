@@ -521,7 +521,7 @@ func (q *Queries) RecordPayment(ctx context.Context, arg RecordPaymentParams) (i
 
 const recordRefundPayment = `-- name: RecordRefundPayment :one
 INSERT INTO payments (booking_id, stripe_id, kind, amount_cents, status, refund_of, refund_request)
-VALUES (
+SELECT
   $1,
   $2,
   'refund',
@@ -529,6 +529,11 @@ VALUES (
   'succeeded',
   $4,
   $5
+WHERE NOT EXISTS (
+  SELECT 1 FROM payments
+  WHERE stripe_id = $2
+    AND kind = 'refund'
+    AND status = 'failed'
 )
 ON CONFLICT (stripe_id, status) DO NOTHING
 RETURNING id
@@ -548,6 +553,12 @@ type RecordRefundPaymentParams struct {
 // only a refund names the intent it was taken from and the request it belongs
 // to — the CHECK on payments says so — and the charge paths have no business
 // passing either.
+//
+// Nothing is written for a refund already marked failed. A failed refund never
+// succeeds later, but a retried job gets the same refund back from the
+// processor's idempotency, and the unique key is the id *and* the status: it
+// would go in again beside its failed row and count as money returned
+// (P3-REFMAIL-1). Zero rows, as for a refund already recorded.
 func (q *Queries) RecordRefundPayment(ctx context.Context, arg RecordRefundPaymentParams) (int64, error) {
 	row := q.db.QueryRow(ctx, recordRefundPayment,
 		arg.BookingID,

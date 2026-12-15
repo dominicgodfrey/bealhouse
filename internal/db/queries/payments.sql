@@ -32,9 +32,15 @@ RETURNING id;
 -- only a refund names the intent it was taken from and the request it belongs
 -- to — the CHECK on payments says so — and the charge paths have no business
 -- passing either.
+--
+-- Nothing is written for a refund already marked failed. A failed refund never
+-- succeeds later, but a retried job gets the same refund back from the
+-- processor's idempotency, and the unique key is the id *and* the status: it
+-- would go in again beside its failed row and count as money returned
+-- (P3-REFMAIL-1). Zero rows, as for a refund already recorded.
 -- name: RecordRefundPayment :one
 INSERT INTO payments (booking_id, stripe_id, kind, amount_cents, status, refund_of, refund_request)
-VALUES (
+SELECT
   sqlc.arg(booking_id),
   sqlc.arg(stripe_id),
   'refund',
@@ -42,6 +48,11 @@ VALUES (
   'succeeded',
   sqlc.arg(refund_of),
   sqlc.arg(refund_request)
+WHERE NOT EXISTS (
+  SELECT 1 FROM payments
+  WHERE stripe_id = sqlc.arg(stripe_id)
+    AND kind = 'refund'
+    AND status = 'failed'
 )
 ON CONFLICT (stripe_id, status) DO NOTHING
 RETURNING id;
