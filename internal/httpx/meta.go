@@ -103,6 +103,31 @@ func (s *siteMeta) innRef() map[string]any {
 	}
 }
 
+// innPlace is the house as a reference that still stands on its own: the @id
+// that joins it to the full description on the home page, plus the name and
+// address a reader that does not follow @ids needs. For a block whose rich
+// result requires an address on the spot — an event's location.
+func (s *siteMeta) innPlace() map[string]any {
+	place := map[string]any{
+		"@type":   "BedAndBreakfast",
+		"name":    innName,
+		"address": postalAddress(),
+	}
+	if id := s.innID(); id != "" {
+		place["@id"] = id
+	}
+	return place
+}
+
+// innOrganizer is who puts an event on: the inn, by name and its site.
+func (s *siteMeta) innOrganizer() map[string]any {
+	org := map[string]any{"@type": "Organization", "name": innName}
+	if url := s.absolute("/"); url != "" {
+		org["url"] = url
+	}
+	return org
+}
+
 // postalAddress is the inn's address as schema.org wants it. One copy: it goes
 // on the lodging business, the restaurant and every event.
 func postalAddress() map[string]any {
@@ -513,7 +538,10 @@ func (s *siteMeta) noSuchRoom(meta headMeta) headMeta {
 // list that already has it.
 func (s *siteMeta) roomLD(card RoomCard, standalone bool) map[string]any {
 	room := map[string]any{
-		"@type": "HotelRoom",
+		// Product as well, because offers is not a property of HotelRoom (it
+		// is a Place) and a validator rejects it there. schema.org's own hotel
+		// guide multi-types the room exactly this way to sell it.
+		"@type": []any{"HotelRoom", "Product"},
 		"name":  card.Name,
 		// Which house this room is in. Without it seven HotelRooms sit at no
 		// address at all, and the offer on each is an offer from nobody.
@@ -550,6 +578,8 @@ func (s *siteMeta) roomLD(card RoomCard, standalone bool) map[string]any {
 	// crawler as `photo` would put a line drawing in an image search result.
 	if photos := s.absolutePhotos(card.Photos); len(photos) > 0 {
 		room["photo"] = photos
+		// The Product half's name for the same pictures.
+		room["image"] = photos
 	}
 	if url := s.absolute("/rooms/" + card.Slug); url != "" {
 		room["url"] = url
@@ -557,12 +587,29 @@ func (s *siteMeta) roomLD(card RoomCard, standalone bool) map[string]any {
 	// The cheapest night currently on the calendar, which is exactly what the
 	// card shows as "from". A room no season prices has no FromCents and gets
 	// no offer, because it cannot be sold at all.
+	//
+	// And it says what the figure is: one night, the cheapest, before tax. A
+	// bare price reads as the cost of the stay.
 	if card.FromCents != nil {
+		price := dollars(*card.FromCents)
 		room["offers"] = map[string]any{
 			"@type":         "Offer",
-			"price":         dollars(*card.FromCents),
+			"price":         price,
 			"priceCurrency": "USD",
 			"availability":  "https://schema.org/InStock",
+			"description":   "Nightly rate from, before tax",
+			"priceSpecification": map[string]any{
+				"@type":         "UnitPriceSpecification",
+				"price":         price,
+				"priceCurrency": "USD",
+				"unitCode":      "DAY",
+				"referenceQuantity": map[string]any{
+					"@type":    "QuantitativeValue",
+					"value":    1,
+					"unitCode": "DAY",
+				},
+				"valueAddedTaxIncluded": false,
+			},
 		}
 	}
 	return room
@@ -740,9 +787,14 @@ func (s *siteMeta) events(ctx context.Context, meta headMeta) headMeta {
 			"@type":     "Event",
 			"name":      event.Title,
 			"startDate": event.HappensOn,
-			// The same house as everywhere else, not a Place that happens to
-			// share its address.
-			"location": s.innRef(),
+			// The same house as everywhere else, by @id — and with its name
+			// and address written out, because a search engine does not follow
+			// an @id to the home page, and an Event whose location has no
+			// address is not eligible to be shown as one.
+			"location":            s.innPlace(),
+			"eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+			"eventStatus":         "https://schema.org/EventScheduled",
+			"organizer":           s.innOrganizer(),
 		}
 		if event.Description != "" {
 			block["description"] = event.Description

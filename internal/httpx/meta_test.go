@@ -353,7 +353,11 @@ func TestARoomPageDescribesThatRoomAtThePriceTheAPIQuotes(t *testing.T) {
 	var room map[string]any
 	var crumbs int
 	for _, block := range jsonLD(t, doc) {
-		switch block["@type"] {
+		kind := block["@type"]
+		if isA(block, "HotelRoom") {
+			kind = "HotelRoom"
+		}
+		switch kind {
 		case "HotelRoom":
 			if room != nil {
 				t.Fatal("the page publishes two HotelRooms")
@@ -386,6 +390,66 @@ func TestARoomPageDescribesThatRoomAtThePriceTheAPIQuotes(t *testing.T) {
 	case hasOffer:
 		if got, want := offer["price"], dollars(*card.FromCents); got != want {
 			t.Errorf("offer price is %v, want %q — the same figure the page shows", got, want)
+		}
+		// offers is a Product property, not a HotelRoom one, and the figure is
+		// one night before tax rather than the stay.
+		if !isA(room, "Product") {
+			t.Errorf("a room with an offer is typed %v; offers is only valid on a Product", room["@type"])
+		}
+		spec, _ := offer["priceSpecification"].(map[string]any)
+		if spec["unitCode"] != "DAY" || spec["valueAddedTaxIncluded"] != false || spec["price"] != offer["price"] {
+			t.Errorf("the offer does not say it is a nightly rate before tax: %v", spec)
+		}
+	}
+}
+
+// isA reports whether a block's @type is, or includes, the given type.
+func isA(block map[string]any, kind string) bool {
+	switch types := block["@type"].(type) {
+	case string:
+		return types == kind
+	case []any:
+		for _, t := range types {
+			if t == kind {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// An Event's location must carry its address on the page itself: a search
+// engine does not follow the inn's @id to the home page, and an event with no
+// address is not eligible to appear as one. It still names the same house.
+func TestAnEventSaysWhereItIsOnItsOwnPage(t *testing.T) {
+	m, _ := meta(t, "https://bealhouse.test")
+	ctx := context.Background()
+
+	if err := m.ops.SaveEvents(ctx, []console.Event{{
+		Title:     "Wine dinner",
+		HappensOn: console.Today().AddDate(0, 0, 20).Format("2006-01-02"),
+		Published: true,
+	}}); err != nil {
+		t.Fatalf("saving an event: %v", err)
+	}
+
+	var event map[string]any
+	for _, block := range jsonLD(t, page(t, m, "/events")) {
+		if block["@type"] == "Event" {
+			event = block
+		}
+	}
+	if event == nil {
+		t.Fatal("the events page publishes no Event")
+	}
+	place, _ := event["location"].(map[string]any)
+	address, _ := place["address"].(map[string]any)
+	if place["@id"] != "https://bealhouse.test/#inn" || place["name"] != innName || address["streetAddress"] != innStreet {
+		t.Errorf("the event's location is %v; want the inn by @id, name and address", place)
+	}
+	for _, key := range []string{"eventAttendanceMode", "eventStatus", "organizer"} {
+		if event[key] == nil {
+			t.Errorf("the event has no %s", key)
 		}
 	}
 }

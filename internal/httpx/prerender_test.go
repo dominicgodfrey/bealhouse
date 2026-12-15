@@ -149,7 +149,7 @@ func TestEveryPageNamesTheSameInn(t *testing.T) {
 		t.Skip("no rooms seeded")
 	}
 	for _, block := range jsonLD(t, page(t, m, "/rooms/"+cards[0].Slug)) {
-		if block["@type"] != "HotelRoom" {
+		if !isA(block, "HotelRoom") {
 			continue
 		}
 		place, _ := block["containedInPlace"].(map[string]any)

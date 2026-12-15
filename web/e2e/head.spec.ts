@@ -96,7 +96,8 @@ test('a room page carries its own structured offer', async ({ request }) => {
   ].map((m) => JSON.parse(m[1]))
   expect(blocks.length).toBeGreaterThan(0)
 
-  const hotelRoom = blocks.find((b) => b['@type'] === 'HotelRoom')
+  // Typed ["HotelRoom", "Product"]: offers belongs to Product, not to a Place.
+  const hotelRoom = blocks.find((b) => [b['@type']].flat().includes('HotelRoom'))
   expect(hotelRoom, 'a room page should publish a HotelRoom').toBeTruthy()
   expect(hotelRoom.name).toBe(room.name)
 })
