@@ -296,7 +296,7 @@ func run(cfg config.Config) error {
 
 	errc := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", cfg.Addr, "env", cfg.Env)
+		slog.Info("listening", "addr", cfg.Addr, "env", cfg.Env, "revision", config.Revision())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}

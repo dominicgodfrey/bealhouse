@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -8,6 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"bealhouse/internal/config"
 )
 
 // testIndexHTML stands in for the Vite build.
@@ -317,5 +320,21 @@ func TestUnusedBrowserFeaturesAreSwitchedOff(t *testing.T) {
 	}
 	if got := rec.Header().Get("Cross-Origin-Resource-Policy"); got != "" {
 		t.Errorf("Cross-Origin-Resource-Policy = %q; it would block the email letterhead", got)
+	}
+}
+
+// Which commit is live is answered by the site itself, for the deploy script
+// and for anyone checking from outside.
+func TestHealthSaysWhichRevisionIsRunning(t *testing.T) {
+	rec := get(t, router(t, false), http.MethodGet, "/api/health", nil)
+
+	var body struct {
+		Revision string `json:"revision"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decoding health: %v", err)
+	}
+	if body.Revision == "" || body.Revision != config.Revision() {
+		t.Errorf("revision = %q, want %q", body.Revision, config.Revision())
 	}
 }

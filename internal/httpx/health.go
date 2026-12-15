@@ -7,12 +7,19 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"bealhouse/internal/config"
 )
 
 type healthResponse struct {
 	Status string `json:"status"`
 	DB     string `json:"db"`
 	Time   string `json:"time"`
+
+	// Revision is the commit serving this request, so "which version is
+	// live?" has an answer from outside the box. A commit hash says nothing
+	// an attacker could not read off the public repository.
+	Revision string `json:"revision"`
 }
 
 // health reports liveness plus the database's reachability as a field rather
@@ -23,6 +30,8 @@ func health(pool *pgxpool.Pool) http.HandlerFunc {
 			Status: "ok",
 			DB:     dbStatus(r.Context(), pool),
 			Time:   time.Now().UTC().Format(time.RFC3339),
+
+			Revision: config.Revision(),
 		})
 	}
 }
