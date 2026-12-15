@@ -140,12 +140,16 @@ export function tokenize(text: string): { token?: string; text: string }[] {
 export const nights = (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`
 export const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-/** "15:00" as "3pm", the register the rest of the site writes in. */
+/**
+ * "15:00" as "3pm", the register the rest of the site writes in, and "15:30"
+ * as "3:30pm" with the American colon, as email.Clock writes it in the
+ * messages (it was "3.30pm" here, and the two then disagreed off the hour).
+ */
 export function clock(hhmm: string): string {
   const [h, m] = hhmm.split(':').map(Number)
   if (Number.isNaN(h)) return hhmm
 
   const suffix = h < 12 ? 'am' : 'pm'
   const hour = h % 12 === 0 ? 12 : h % 12
-  return m === 0 ? `${hour}${suffix}` : `${hour}.${String(m).padStart(2, '0')}${suffix}`
+  return m === 0 ? `${hour}${suffix}` : `${hour}:${String(m).padStart(2, '0')}${suffix}`
 }
