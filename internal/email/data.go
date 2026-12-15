@@ -165,6 +165,12 @@ type PaymentRequestData struct {
 	// address configured, so the template has to check before offering a button
 	// that would go nowhere — the same shape as ManageURL on the confirmation.
 	PayURL string `json:"PayURL"`
+
+	// BalanceRefused is true when this is a website booking whose balance the
+	// card on file refused at T-7, rather than a booking taken by telephone. The
+	// opening line differs: thanking this guest for a phone booking they never
+	// made would be false.
+	BalanceRefused bool `json:"BalanceRefused"`
 }
 
 // Money renders integer cents the way a guest reads them: "$1,234.56".

@@ -52,6 +52,24 @@ func (q *Queries) CancelBooking(ctx context.Context, id int64) error {
 	return err
 }
 
+const clearSettledBalanceFlag = `-- name: ClearSettledBalanceFlag :exec
+UPDATE bookings
+SET balance_charge_failed_at = NULL,
+    updated_at               = now()
+WHERE id = $1
+  AND balance_charge_failed_at IS NOT NULL
+  AND amount_paid_cents >= total_cents
+`
+
+// The balance has now been paid in full, so the refusal flag has done its job.
+// Cleared rather than left to sit on the console's frame as a stay somebody
+// still has to ring: the failed attempt stays in the ledger as the record of
+// what happened.
+func (q *Queries) ClearSettledBalanceFlag(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, clearSettledBalanceFlag, id)
+	return err
+}
+
 const confirmBooking = `-- name: ConfirmBooking :exec
 UPDATE bookings
 SET status     = 'confirmed',
@@ -93,6 +111,7 @@ SELECT
   b.balance_due_cents,
   b.amount_paid_cents,
   b.balance_charge_at,
+  b.balance_charge_failed_at,
   b.payment_intent_id,
   g.email AS guest_email,
   g.name  AS guest_name
@@ -102,19 +121,20 @@ WHERE b.code = $1
 `
 
 type GetBookingForPaymentRow struct {
-	ID              int64
-	Code            string
-	Status          string
-	Checkin         pgtype.Date
-	Checkout        pgtype.Date
-	TotalCents      int64
-	DepositCents    int64
-	BalanceDueCents int64
-	AmountPaidCents int64
-	BalanceChargeAt pgtype.Date
-	PaymentIntentID string
-	GuestEmail      string
-	GuestName       string
+	ID                    int64
+	Code                  string
+	Status                string
+	Checkin               pgtype.Date
+	Checkout              pgtype.Date
+	TotalCents            int64
+	DepositCents          int64
+	BalanceDueCents       int64
+	AmountPaidCents       int64
+	BalanceChargeAt       pgtype.Date
+	BalanceChargeFailedAt pgtype.Timestamptz
+	PaymentIntentID       string
+	GuestEmail            string
+	GuestName             string
 }
 
 // What the payment path needs to know about a booking.
@@ -140,6 +160,7 @@ func (q *Queries) GetBookingForPayment(ctx context.Context, code string) (GetBoo
 		&i.BalanceDueCents,
 		&i.AmountPaidCents,
 		&i.BalanceChargeAt,
+		&i.BalanceChargeFailedAt,
 		&i.PaymentIntentID,
 		&i.GuestEmail,
 		&i.GuestName,

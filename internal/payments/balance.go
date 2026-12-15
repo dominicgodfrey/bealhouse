@@ -127,6 +127,7 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due) (bool,
 			StripeID:    id,
 			Kind:        KindBalance,
 			AmountCents: d.AmountCents,
+			OffSession:  true,
 		}); err != nil {
 			return false, err
 		}
@@ -162,10 +163,7 @@ func flagUncollectable(ctx context.Context, beginner Beginner, d Due) error {
 	if err != nil {
 		return fmt.Errorf("payments: loading booking %q: %w", d.Code, err)
 	}
-	if err := q.MarkBalanceChargeFailed(ctx, found.ID); err != nil {
-		return fmt.Errorf("payments: flagging the failed balance charge: %w", err)
-	}
-	if err := balanceFailed(ctx, q, found); err != nil {
+	if err := flagRefusedBalance(ctx, q, found); err != nil {
 		return err
 	}
 

@@ -66,6 +66,14 @@ func (s *Stripe) CreateIntent(ctx context.Context, in payments.IntentRequest) (p
 	// outstanding, and a stay in that state has to be payable rather than stuck
 	// behind a 400 for the next day.
 	params.SetIdempotencyKey(fmt.Sprintf("intent:%s:%d", in.BookingCode, in.AmountCents))
+
+	// A balance asked for by link after the T-7 charge was refused can be the
+	// same amount as the deposit — an even total splits evenly — and Stripe
+	// would answer a reused key with the deposit's intent, or refuse it outright
+	// for the changed parameters. Its own key keeps the two apart.
+	if in.Kind == payments.KindBalance {
+		params.SetIdempotencyKey(fmt.Sprintf("intent:balance:%s:%d", in.BookingCode, in.AmountCents))
+	}
 	params.Context = ctx
 
 	if in.SaveCard {

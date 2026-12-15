@@ -8,8 +8,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"bealhouse/internal/booking"
+	"bealhouse/internal/civil"
 	"bealhouse/internal/console"
+	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
+	"bealhouse/internal/gateway"
 	"bealhouse/internal/payments"
 )
 
@@ -178,5 +181,66 @@ func TestTheConsoleWillNotCancelAStayThatHasBegun(t *testing.T) {
 	if detail.Cancellable || detail.Stay.Status != booking.StatusConfirmed {
 		t.Errorf("cancellable=%v status=%q on the arrival day, want not cancellable and still confirmed",
 			detail.Cancellable, detail.Stay.Status)
+	}
+}
+
+// refusedStay is a website stay whose T-7 charge the card refused.
+func refusedStay(t *testing.T, tx pgx.Tx) booking.Booking {
+	t.Helper()
+	ctx := context.Background()
+	made := websiteStay(t, tx)
+
+	if _, err := tx.Exec(ctx,
+		"UPDATE bookings SET balance_charge_at = $2 WHERE code = $1", made.Code, civil.Today(),
+	); err != nil {
+		t.Fatalf("bringing the charge date forward: %v", err)
+	}
+	fake := gateway.NewFake()
+	fake.DeclineOffSession(true)
+	if _, err := payments.ChargeBalances(ctx, db.New(tx), tx, fake, civil.Today()); err != nil {
+		t.Fatalf("charging: %v", err)
+	}
+	return made
+}
+
+// The guest was told the balance could be settled by phone or by reply. Both
+// need the console to be able to take it: a card keyed in, or a link the guest
+// pays themselves. Both used to refuse the booking as already scheduled.
+func TestARefusedBalanceCanBeCollectedFromTheConsole(t *testing.T) {
+	_, tx := ops(t)
+	ctx := context.Background()
+	o := console.New(tx, nil, letterhead, console.Processor{Gateway: gateway.NewFake(), Fake: true})
+	made := refusedStay(t, tx)
+	balance := made.Quote.TotalCents - made.Quote.DepositCents
+
+	detail, err := o.Booking(ctx, made.Code, day(170))
+	if err != nil {
+		t.Fatalf("opening the booking: %v", err)
+	}
+	if detail.Stay.ChargeFailed == nil {
+		t.Error("the booking screen does not show the refused charge")
+	}
+
+	card, err := o.CollectByCard(ctx, made.Code)
+	if err != nil {
+		t.Fatalf("keying a card in: %v", err)
+	}
+	if card.AmountCents != balance {
+		t.Errorf("the card form asks for %d, want the %d balance", card.AmountCents, balance)
+	}
+
+	if err := o.RequestPayment(ctx, made.Code); err != nil {
+		t.Fatalf("emailing a link: %v", err)
+	}
+	mail := queuedMail(t, tx, email.PaymentRequest, made.Code)
+	if len(mail) != 1 {
+		t.Fatalf("%d payment requests queued, want 1", len(mail))
+	}
+	if got := field(t, mail[0], "Amount"); got != email.Money(balance) {
+		t.Errorf("the link asks for %s, want %s", got, email.Money(balance))
+	}
+	data, _ := mail[0]["data"].(map[string]any)
+	if refused, _ := data["BalanceRefused"].(bool); !refused {
+		t.Error("the message reads as a telephone booking's bill, not a refused balance")
 	}
 }

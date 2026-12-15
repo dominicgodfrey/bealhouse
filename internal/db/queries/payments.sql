@@ -159,6 +159,7 @@ SELECT
   b.balance_due_cents,
   b.amount_paid_cents,
   b.balance_charge_at,
+  b.balance_charge_failed_at,
   b.payment_intent_id,
   g.email AS guest_email,
   g.name  AS guest_name
@@ -194,6 +195,18 @@ UPDATE bookings
 SET balance_charge_failed_at = now(),
     updated_at               = now()
 WHERE id = sqlc.arg(id);
+
+-- The balance has now been paid in full, so the refusal flag has done its job.
+-- Cleared rather than left to sit on the console's frame as a stay somebody
+-- still has to ring: the failed attempt stays in the ledger as the record of
+-- what happened.
+-- name: ClearSettledBalanceFlag :exec
+UPDATE bookings
+SET balance_charge_failed_at = NULL,
+    updated_at               = now()
+WHERE id = sqlc.arg(id)
+  AND balance_charge_failed_at IS NOT NULL
+  AND amount_paid_cents >= total_cents;
 
 -- name: CancelBooking :exec
 UPDATE bookings

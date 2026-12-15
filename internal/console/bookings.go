@@ -325,6 +325,7 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 			PaidCents:        row.AmountPaidCents,
 			OutstandingCents: outstanding(full.Quote.TotalCents, row.AmountPaidCents),
 			BalanceChargeOn:  full.BalanceChargeOn,
+			ChargeFailed:     instant(row.BalanceChargeFailedAt),
 		},
 		Rooms:         full.Rooms,
 		Quote:         full.Quote,
@@ -565,8 +566,12 @@ func (o *Ops) queuePaymentRequest(ctx context.Context, q *db.Queries, code strin
 
 	// A stay with a scheduled balance charge is a website booking whose card is
 	// on file and whose money is coming on its own. Asking that guest to pay
-	// again is how somebody pays twice.
-	if b.BalanceChargeAt.Valid {
+	// again is how somebody pays twice — unless that charge has already been
+	// refused, in which case the job will not try again and this link is how
+	// the guest settles it (and the only way to, if their bank wants them to
+	// authenticate the payment).
+	refused := b.BalanceChargeFailedAt.Valid
+	if b.BalanceChargeAt.Valid && !refused {
 		return badf("this booking's balance is already scheduled to come off the card on file")
 	}
 
@@ -592,6 +597,8 @@ func (o *Ops) queuePaymentRequest(ctx context.Context, q *db.Queries, code strin
 			Amount:    email.Money(outstanding),
 			Total:     email.Money(b.TotalCents),
 			PayURL:    o.letterhead.PayURL(b.Code),
+
+			BalanceRefused: refused,
 		},
 	})
 }

@@ -882,6 +882,17 @@ other error is returned so the runner retries, because the money may have moved
 and this server does not know. Getting these the wrong way round either mails a
 guest hourly or tells them their card failed after it was charged.
 
+**Only the T-7 job's own refusal flags the stay** (`Charge.OffSession`). The
+webhook reports every failed attempt, including a guest mistyping a card on a pay
+link, and those get a ledger row and nothing else. The job flags even when the
+webhook's row got there first, since it is the only report that knows which
+charge it was. **A refused balance is collectable**: `payments.Outstanding`
+treats a confirmed stay with `balance_charge_failed_at` set as payable for what
+is left, so the console's "Take a card now" and "Email them a link" both work
+(the link is also the only way a guest whose bank wants 3-D Secure can pay), and
+the flag clears itself when the stay is paid in full. A stay whose charge is
+still to come stays unpayable, or the job charges a card for money already paid.
+
 Rules that hold whatever gets built on top:
 
 - The `bookings` money columns are **snapshots, not a ledger**: `deposit_cents` and
