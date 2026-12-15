@@ -38,6 +38,11 @@ func get(t *testing.T, h http.Handler, method, path string, headers map[string]s
 	t.Helper()
 	req := httptest.NewRequest(method, path, nil)
 	req.RemoteAddr = "203.0.113.7:54321"
+	// The SPA's request() says JSON on every call, and the anonymous writes
+	// refuse a POST that does not. A test that wants it missing passes "".
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

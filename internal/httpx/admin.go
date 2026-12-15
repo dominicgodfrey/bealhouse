@@ -180,10 +180,15 @@ func sameSiteOnly(next http.Handler) http.Handler {
 			return
 		}
 
-		// Empty body is fine — several of these endpoints take none. A body
-		// that is present has to be JSON.
-		if ct := r.Header.Get("Content-Type"); ct != "" {
-			if mediaType := strings.TrimSpace(strings.Split(ct, ";")[0]); mediaType != "application/json" {
+		// A content type that is present has to be JSON. A POST has to carry
+		// one even with no body — the SPA's request() always sends it — because
+		// POST is the one write a page on another site can send without a
+		// preflight, and fetch with mode 'no-cors' and a Blob body sends it with
+		// no Content-Type at all. DELETE and the rest cannot cross origins
+		// without a preflight, so an absent header there is left alone.
+		ct := r.Header.Get("Content-Type")
+		if ct != "" || r.Method == http.MethodPost {
+			if mediaType := strings.TrimSpace(strings.Split(ct, ";")[0]); !strings.EqualFold(mediaType, "application/json") {
 				writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{
 					"error": "this endpoint takes application/json",
 				})
