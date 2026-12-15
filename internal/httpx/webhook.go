@@ -114,6 +114,7 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 			// 500 when the refund is not on the ledger yet: the job writes it
 			// down after the processor answers, so this can arrive first, and
 			// the redelivery finds it.
+			delivery.RefundFailure.OwnerEmail = letters.ownerEmail
 			_, err := payments.RecordRefundFailure(ctx, beginner, delivery.RefundFailure)
 			if errors.Is(err, payments.ErrBookingNotFound) {
 				slog.Error("a failed refund names a booking that does not exist",

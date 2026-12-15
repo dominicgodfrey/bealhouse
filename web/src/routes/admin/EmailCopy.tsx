@@ -68,6 +68,7 @@ const titles: Record<string, string> = {
   checkout_reminder: 'The morning they leave',
   payment_request: 'A request to pay',
   refund_sent: 'A refund on its way',
+  owner_refund_failed: 'Your notice that a refund failed',
 }
 
 function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {

@@ -145,6 +145,16 @@ func Sample(name string) any {
 			Checkout:  out,
 		}
 
+	case OwnerRefundFailed:
+		return OwnerRefundFailedData{
+			Code:       code,
+			GuestName:  guest,
+			GuestEmail: "sample.guest@example.test",
+			Checkin:    in,
+			Checkout:   out,
+			Amount:     Money(5000),
+		}
+
 	default:
 		return nil
 	}

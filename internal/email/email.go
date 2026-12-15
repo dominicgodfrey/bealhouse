@@ -66,6 +66,11 @@ const (
 	// transaction that records the refund as sent, and dropped if that refund
 	// has failed by the time it would go (decision #34).
 	RefundSent = "refund_sent"
+
+	// OwnerRefundFailed tells the inn a refund the processor accepted came back
+	// undelivered, so somebody gets the money to the guest another way. The
+	// guest is not emailed about it (decision #34).
+	OwnerRefundFailed = "owner_refund_failed"
 )
 
 // Names lists every template, so a test can render them all without a list that
@@ -81,6 +86,7 @@ func Names() []string {
 		CheckoutReminder,
 		PaymentRequest,
 		RefundSent,
+		OwnerRefundFailed,
 	}
 }
 

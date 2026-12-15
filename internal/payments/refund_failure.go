@@ -39,6 +39,10 @@ type RefundFailure struct {
 
 	// Reason is the processor's word for why, for the log.
 	Reason string
+
+	// OwnerEmail gets the inn's own notice, beside the push. Empty sends none.
+	// Set by the webhook layer, as on a Charge.
+	OwnerEmail string
 }
 
 // RecordRefundFailure takes a refund that came back off the money returned.
@@ -47,8 +51,11 @@ type RefundFailure struct {
 // returned it — and the money goes back to the inn's balance, not the guest's
 // card. The guest was told it was on its way. So the row is marked failed,
 // which puts the money back into what is refundable on the console, and the
-// inn is told on its handsets: getting it to the guest now takes a person
-// (ADV-REFUND-2). The stay is left as it is.
+// inn is told on its handsets and at the owner's address: getting it to the
+// guest now takes a person (ADV-REFUND-2). The stay is left as it is.
+//
+// The guest is sent nothing (decision #34). A refund_sent email still queued
+// for this refund is dropped at send time, because its envelope names it.
 func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailure) (Result, error) {
 	if strings.TrimSpace(in.RefundID) == "" {
 		return Result{}, ErrStripeIDRequired
@@ -115,6 +122,23 @@ func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailur
 		Tag: found.Code + "-refund-failed",
 	}); err != nil {
 		return Result{}, err
+	}
+
+	if in.OwnerEmail != "" {
+		if err := email.Queue(ctx, q, email.Envelope{
+			To:       in.OwnerEmail,
+			Template: email.OwnerRefundFailed,
+			Data: email.OwnerRefundFailedData{
+				Code:       found.Code,
+				GuestName:  found.GuestName,
+				GuestEmail: found.GuestEmail,
+				Checkin:    email.Day(found.Checkin.Time),
+				Checkout:   email.Day(found.Checkout.Time),
+				Amount:     email.Money(amount),
+			},
+		}); err != nil {
+			return Result{}, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

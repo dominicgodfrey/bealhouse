@@ -229,6 +229,21 @@ type RefundSentData struct {
 	Checkout string `json:"Checkout"`
 }
 
+// OwnerRefundFailedData tells the inn a refund came back undelivered.
+//
+// The guest's contact details are here for the same reason they are on the
+// refused-balance notice: whoever reads it is about to get in touch.
+type OwnerRefundFailedData struct {
+	Code       string `json:"Code"`
+	GuestName  string `json:"GuestName"`
+	GuestEmail string `json:"GuestEmail"`
+	Checkin    string `json:"Checkin"`
+	Checkout   string `json:"Checkout"`
+
+	// Amount is the refund that did not arrive, formatted.
+	Amount string `json:"Amount"`
+}
+
 // Money renders integer cents the way a guest reads them: "$1,234.56".
 //
 // The dollars and the remainder are separated with integer division and printed
