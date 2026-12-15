@@ -93,8 +93,11 @@ func TestTheRoomsAreLinkedFromTheServedBody(t *testing.T) {
 func TestTheBookingFlowAndConsoleGetNoServedBody(t *testing.T) {
 	m, _ := meta(t, "https://bealhouse.test")
 
-	for _, path := range []string{"/book/rose-chamber", "/bookings/BH-ABCDEF", "/admin", "/nowhere"} {
-		if body := strings.TrimSpace(afterRoot(t, page(t, m, path))); body != "" {
+	for path, status := range map[string]int{
+		"/book/rose-chamber": http.StatusOK, "/bookings/BH-ABCDEF": http.StatusOK,
+		"/admin": http.StatusOK, "/nowhere": http.StatusNotFound,
+	} {
+		if body := strings.TrimSpace(afterRoot(t, document(t, m, path, status))); body != "" {
 			t.Errorf("%s served a body a crawler could walk:\n%s", path, body)
 		}
 	}
@@ -146,7 +149,7 @@ func TestEveryPageNamesTheSameInn(t *testing.T) {
 		t.Skip("no rooms seeded")
 	}
 	for _, block := range jsonLD(t, page(t, m, "/rooms/"+cards[0].Slug)) {
-		if block["@type"] != "HotelRoom" {
+		if !isA(block, "HotelRoom") {
 			continue
 		}
 		place, _ := block["containedInPlace"].(map[string]any)

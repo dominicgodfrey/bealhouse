@@ -28,7 +28,7 @@ export function Policies() {
   const terms = useAsync(fetchPolicyTerms, [])
 
   return (
-    <Layout>
+    <Layout title="Policies">
       <div className="flex flex-col gap-10">
         <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">The Beal House policies</h1>
 

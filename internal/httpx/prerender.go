@@ -152,12 +152,17 @@ func roomFacts(card RoomCard) string {
 // page of this inn's rather than Times New Roman on white: the paper and ink
 // from index.css, and the same fallback stack that renders under Karla during
 // `swap` anyway. Anything more would be a visual identity to keep in step.
+//
+// Karla and Fraunces are named first because the @font-face rules are already
+// in the stylesheet the head links: naming them here starts the font downloads
+// at first paint rather than after the bundle has run, and the plain version is
+// set in the site's own faces once they arrive.
 var bodyTemplate = template.Must(template.New("body").Parse(
 	`<style>` +
 		`.bh-pre{max-width:44rem;margin:0 auto;padding:2rem 1.25rem;` +
 		`background:#f7f1e8;color:#33201c;` +
-		`font-family:Optima,Candara,'Gill Sans','Segoe UI',ui-sans-serif,system-ui,sans-serif;line-height:1.6}` +
-		`.bh-pre h1,.bh-pre h2,.bh-pre h3{font-family:Georgia,'Palatino Linotype',serif;font-weight:600}` +
+		`font-family:Karla,Optima,Candara,'Gill Sans','Segoe UI',ui-sans-serif,system-ui,sans-serif;line-height:1.6}` +
+		`.bh-pre h1,.bh-pre h2,.bh-pre h3{font-family:Fraunces,Georgia,'Palatino Linotype',serif;font-weight:600}` +
 		`.bh-pre a{color:inherit}` +
 		`.bh-pre ul{list-style:none;padding:0}` +
 		`</style>` +

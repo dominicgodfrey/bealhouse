@@ -10,6 +10,7 @@ import { useAsync } from '../lib/useAsync'
 import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
 import { DietBadges, DietKey } from '../components/Diet'
 import { Photo } from '../components/Photo'
+import { inn } from '../lib/contact'
 
 /**
  * The restaurant, and tonight's menu.
@@ -20,19 +21,23 @@ import { Photo } from '../components/Photo'
  * search engines read.
  *
  * A menu nobody has entered yet renders as a sentence saying so, not as an
- * invented list of dishes. This inn's food is not ours to describe.
+ * invented list of dishes. This inn's food is not ours to describe. The
+ * sentence says only that the menu is not up: it sits under the owner's own
+ * words, which may say the restaurant has not opened, and "tonight's" read as
+ * though it had (LIVE-6).
  */
 export function Restaurant() {
   const menu = useAsync(fetchMenu, [])
   const copy = useAsync(() => fetchPageCopy('restaurant'), [])
 
   const sides = split(copy.data?.photos ?? [])
-  // The key explains marks against dishes, so it belongs to a menu that has
-  // some. On a night with nothing up it would be a legend for an empty page.
+  // The key explains marks against dishes, and the three columns frame them, so
+  // both belong to a menu that has some. On a night with nothing up the key
+  // would be a legend for an empty page and the columns a frame around a gap.
   const hasMenu = (menu.data?.length ?? 0) > 0
 
   return (
-    <Layout>
+    <Layout title="Restaurant">
       <div className="flex flex-col gap-8">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">The restaurant</h1>
@@ -46,8 +51,11 @@ export function Restaurant() {
 
         {menu.data?.length === 0 && (
           <p className="rounded-lg border border-dashed border-neutral-300 px-6 py-10 text-center text-neutral-500">
-            The menu changes with what the kitchen has, and tonight’s is not up yet. Please call the
-            inn.
+            The menu isn’t up yet. To ask about the restaurant, call the inn at{' '}
+            <a href={inn.phoneHref} className="whitespace-nowrap underline underline-offset-4">
+              {inn.phone}
+            </a>
+            .
           </p>
         )}
 
@@ -62,23 +70,31 @@ export function Restaurant() {
 
           The middle column is capped rather than fractional so the menu stays
           the same comfortable width whatever the viewport does around it.
+
+          With no menu there is no middle, and two photo columns either side of
+          an empty one read as a hole in the page (LIVE-6). Then the pictures go
+          in one row instead, in the order the owner arranged them.
         */}
-        <div className="grid gap-8 lg:grid-cols-[1fr_minmax(0,26rem)_1fr] lg:items-start lg:gap-10">
-          <SideColumn photos={sides.left} />
+        {hasMenu ? (
+          <div className="grid gap-8 lg:grid-cols-[1fr_minmax(0,26rem)_1fr] lg:items-start lg:gap-10">
+            <SideColumn photos={sides.left} />
 
-          {/*
-            order-first below lg puts the menu above both photo columns. The
-            photographs are the SAME elements either way — a second copy behind
-            `lg:hidden` would still be fetched by the browser, so a phone would
-            download four pictures it never shows.
-          */}
-          <div className="order-first flex flex-col gap-10 lg:order-none">
-            {menu.data?.map((section) => <Course key={section.name} section={section} />)}
-            {hasMenu && <DietKey />}
+            {/*
+              order-first below lg puts the menu above both photo columns. The
+              photographs are the SAME elements either way — a second copy behind
+              `lg:hidden` would still be fetched by the browser, so a phone would
+              download four pictures it never shows.
+            */}
+            <div className="order-first flex flex-col gap-10 lg:order-none">
+              {menu.data?.map((section) => <Course key={section.name} section={section} />)}
+              <DietKey />
+            </div>
+
+            <SideColumn photos={sides.right} />
           </div>
-
-          <SideColumn photos={sides.right} />
-        </div>
+        ) : (
+          !menu.loading && <PhotoRow photos={copy.data?.photos ?? []} />
+        )}
       </div>
     </Layout>
   )
@@ -96,6 +112,29 @@ function split(photos: PagePhoto[]) {
     left: photos.filter((_, i) => i % 2 === 0),
     right: photos.filter((_, i) => i % 2 === 1),
   }
+}
+
+/**
+ * The kitchen's photographs on a night with no menu: two across on a phone, up
+ * to four across where there is room.
+ */
+function PhotoRow({ photos }: { photos: PagePhoto[] }) {
+  if (photos.length === 0) return null
+
+  return (
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
+      {photos.map((photo, i) => (
+        <Photo
+          key={i}
+          src={photo.path}
+          alt={photo.alt}
+          sources={photo}
+          sizes="(min-width: 1024px) 25vw, 50vw"
+          className="aspect-[3/4] w-full rounded-lg object-cover"
+        />
+      ))}
+    </div>
+  )
 }
 
 /**

@@ -1,7 +1,7 @@
-import type { ReactElement, ReactNode } from 'react'
+import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { inn, innAddressLine } from '../lib/contact'
+import { inn, innAddressLine, tabBrand } from '../lib/contact'
 
 /**
  * The site shell.
@@ -13,10 +13,19 @@ import { inn, innAddressLine } from '../lib/contact'
  */
 export function Layout({
   children,
+  title,
   fills = false,
   backdrop,
 }: {
   children: ReactNode
+  /**
+   * The page's name in the browser tab, after the inn's: "Rooms" makes
+   * "Beal House · Rooms". The server writes the same title into the document
+   * for the first load (`internal/httpx/meta.go`), and this keeps it true as
+   * the visitor moves around without a reload. Undefined leaves the tab as it
+   * is, for a page still loading its own name.
+   */
+  title?: string
   /**
    * Locks the page to the viewport: nothing scrolls. The home page and only the
    * home page — every other page is a document of unknown length, and `h-dvh`
@@ -26,6 +35,10 @@ export function Layout({
   /** Rendered edge to edge behind <main>. Only meaningful with `fills`. */
   backdrop?: ReactNode
 }) {
+  useEffect(() => {
+    if (title) document.title = `${tabBrand} · ${title}`
+  }, [title])
+
   return (
     // `site` is not a utility: it is where index.css redefines the neutral ramp
     // and `white` to the menu's paper and ink, for everything underneath. The
@@ -232,15 +245,34 @@ function linkify(text: string) {
   return out
 }
 
-/** A consistent place for "we could not load this", so no screen invents one. */
+/**
+ * A consistent place for "we could not load this", so no screen invents one.
+ *
+ * An alert, so a screen reader says it the moment it appears — it usually
+ * replaces the button that was just pressed, and silence there reads as nothing
+ * having happened. The server's messages are written as clauses ("no such
+ * room"); they are shown as sentences.
+ */
 export function ErrorNote({ error }: { error: Error }) {
   return (
-    <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-      {error.message}
+    <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+      {sentence(error.message)}
     </p>
   )
 }
 
+/** "no such room" → "No such room." Leaves a finished sentence alone. */
+function sentence(message: string): string {
+  const text = message.trim()
+  if (!text) return 'Something went wrong. Please try again.'
+  const first = text[0].toUpperCase() + text.slice(1)
+  return /[.!?…)]$/.test(first) ? first : `${first}.`
+}
+
 export function Loading({ what }: { what: string }) {
-  return <p className="py-12 text-center text-sm text-neutral-500">Loading {what}…</p>
+  return (
+    <p role="status" className="py-12 text-center text-sm text-neutral-500">
+      Loading {what}…
+    </p>
+  )
 }

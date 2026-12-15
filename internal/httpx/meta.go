@@ -55,10 +55,13 @@ const (
 	innPhone    = "+1-603-444-2661"
 	innEmail    = "info@thebealhouse.com"
 
-	// tabTitle is the document title on every page without exception, so the
-	// browser tab reads the same thing wherever a visitor is. It is the one
-	// value here that is deliberately not per-page: see headMeta.Title, which
-	// still varies and still reaches og:title.
+	// tabTitle starts the document title on every page — "Beal House ·
+	// Rooms", "Beal House · Flume Suite" — so the tab still begins with what the
+	// owner asked it to say, and a tab truncates from the right. It used to be
+	// the whole title on every page, which cost seven room pages their own
+	// result title and left a screen reader with no way to tell pages apart.
+	// web/src/lib/contact.ts carries the same string for the SPA, which sets
+	// the same titles as it navigates; **change both**.
 	tabTitle = "Beal House"
 
 	// From OpenStreetMap's own record of the building, so the pin agrees with
@@ -100,6 +103,31 @@ func (s *siteMeta) innRef() map[string]any {
 	}
 }
 
+// innPlace is the house as a reference that still stands on its own: the @id
+// that joins it to the full description on the home page, plus the name and
+// address a reader that does not follow @ids needs. For a block whose rich
+// result requires an address on the spot — an event's location.
+func (s *siteMeta) innPlace() map[string]any {
+	place := map[string]any{
+		"@type":   "BedAndBreakfast",
+		"name":    innName,
+		"address": postalAddress(),
+	}
+	if id := s.innID(); id != "" {
+		place["@id"] = id
+	}
+	return place
+}
+
+// innOrganizer is who puts an event on: the inn, by name and its site.
+func (s *siteMeta) innOrganizer() map[string]any {
+	org := map[string]any{"@type": "Organization", "name": innName}
+	if url := s.absolute("/"); url != "" {
+		org["url"] = url
+	}
+	return org
+}
+
 // postalAddress is the inn's address as schema.org wants it. One copy: it goes
 // on the lodging business, the restaurant and every event.
 func postalAddress() map[string]any {
@@ -124,14 +152,26 @@ const metaDescriptionLimit = 155
 // what keeps "the owner has not written this yet" from turning into an empty
 // meta description on the public internet.
 type headMeta struct {
-	// Title is the page's own name for itself. It is *not* the browser tab:
-	// the document title is the constant tabTitle on every page, by request,
-	// so this reaches og:title alone and a shared room link still names the
-	// room in the card a chat app draws for it.
-	Title       string
+	// Title is the page's own name for itself, for og:title: the card a chat
+	// app draws for a shared link. The browser tab is Tab, below.
+	Title string
+
+	// Tab is the page's name in the browser tab, after tabTitle: "Rooms" makes
+	// "Beal House · Rooms". web/src routes pass the same word to Layout.
+	Tab string
+
 	Description string
 	Canonical   string
 	Image       string
+
+	// NotFound says the address names nothing: a path no route in
+	// web/src/main.tsx matches, or a room slug that is not a room. The document
+	// is still served — it is what renders the SPA's own "not found" page, with
+	// the header and the way back — but under a 404, so a crawler drops the
+	// address instead of indexing a blank page, and an old WordPress link that
+	// nobody redirected shows up as a 404 in Search Console instead of a quiet
+	// soft one.
+	NotFound bool
 
 	// NoIndex covers everything that is not a marketing page: the console, the
 	// booking flow, a guest's own manage-booking link. None of it should be in
@@ -139,6 +179,11 @@ type headMeta struct {
 	// because they are one guest's transaction and are meaningless to anybody
 	// else who lands on them.
 	NoIndex bool
+
+	// Preload is the image the page paints first, fetched from the head rather
+	// than after the bundle has run and asked the API for it. The home page's
+	// backdrop only: it fills the screen and is what the page is for.
+	Preload *imagePreload
 
 	// LD is the JSON-LD blocks, already marshalled. json.Marshal escapes <, >
 	// and & by default, so nothing in here can close the script element it sits
@@ -189,10 +234,69 @@ func (s *siteMeta) forPath(ctx context.Context, path string) headMeta {
 		return s.policyPage(ctx, meta)
 	}
 
-	// The booking flow, the guest's own booking, and the console.
+	// The booking flow, the guest's own booking, and the console — and every
+	// address that is none of those, which is a 404 as well.
 	meta.NoIndex = true
 	meta.Canonical = ""
+	meta.NotFound = !spaRoute(path)
+	meta.Tab = flowTab(path, meta.NotFound)
 	return meta
+}
+
+// flowTab names a page that is not a marketing page, in the same words its
+// heading uses, so a guest with three tabs open can tell the payment from the
+// booking.
+func flowTab(path string, notFound bool) string {
+	path = strings.ToLower(path)
+	switch {
+	case notFound:
+		return "Page not found"
+	case path == "/search":
+		return "Available rooms"
+	case strings.HasPrefix(path, "/book/"):
+		return "Confirm your stay"
+	case strings.HasPrefix(path, "/bookings/") && strings.HasSuffix(path, "/pay"):
+		return "Payment"
+	case strings.HasPrefix(path, "/bookings/"), strings.HasPrefix(path, "/booking/"):
+		return "Your booking"
+	case path == "/health":
+		return "System health"
+	case path == "/admin" || strings.HasPrefix(path, "/admin/"):
+		return "Console"
+	}
+	// A route spaRoute knows by another spelling (/Rooms): its own heading is
+	// not worth a second table, and the brand alone is still true.
+	return ""
+}
+
+// spaRoute reports whether the SPA has a route for a path that forPath did not
+// already describe, mirroring the <Routes> in web/src/main.tsx. A path it does
+// not know is answered 404 (with the document, so the NotFound page renders).
+//
+// Lower-cased first because React Router matches case-insensitively: /Rooms is
+// the rooms page in the browser, so it must not be a 404 here. (It is noindex,
+// from the case-sensitive switch above, and has the lower-case canonical
+// nowhere — that is fine for an address nobody links to.) The console's own children are its business, so
+// everything under /admin is a route here; it is noindex and disallowed anyway.
+func spaRoute(path string) bool {
+	path = strings.ToLower(path)
+	if path == "/admin" || strings.HasPrefix(path, "/admin/") {
+		return true
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	switch len(parts) {
+	case 1:
+		switch parts[0] {
+		case "", "search", "health", "rooms", "restaurant", "events", "local-area", "about", "policies":
+			return true
+		}
+	case 2:
+		return parts[1] != "" &&
+			(parts[0] == "rooms" || parts[0] == "book" || parts[0] == "bookings" || parts[0] == "booking")
+	case 3:
+		return parts[0] == "bookings" && parts[1] != "" && parts[2] == "pay"
+	}
+	return false
 }
 
 // title composes "Rooms · The Beal House" for og:title, and leaves the home
@@ -202,12 +306,15 @@ func title(section string) string { return section + " · " + innName }
 
 func (s *siteMeta) home(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = innName + ", inn in " + innLocality + ", New Hampshire"
+	meta.Tab = "Inn in " + innLocality + ", New Hampshire"
 
 	// The one page that speaks for itself when the owner has written nothing,
 	// on the same terms as the About page's fallback: both sentences below are
 	// already in the site footer, so this states nothing new about a house we
 	// know nothing about.
-	meta.Description, _ = s.copyFor(ctx, "home")
+	var photos []console.Photo
+	meta.Description, _, photos = s.copyAndPhotos(ctx, "home")
+	meta.Preload = backdropPreload(photos)
 	if meta.Description == "" {
 		meta.Description = "An inn at " + innStreet + " in " + innLocality +
 			", New Hampshire. Book direct."
@@ -306,6 +413,7 @@ func priceSpan(cards []RoomCard) (from, to string, ok bool) {
 
 func (s *siteMeta) rooms(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Rooms")
+	meta.Tab = "Rooms"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "rooms")
 	meta.Doc = &bodyDoc{Heading: "The rooms", Paras: paras}
@@ -369,9 +477,15 @@ func (s *siteMeta) crumbs(meta *headMeta, trail ...crumb) {
 }
 
 func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMeta {
+	// /rooms/:slug is one segment; anything deeper is no route at all, which
+	// needs no database to know.
+	if strings.Contains(slug, "/") {
+		return s.noSuchRoom(meta)
+	}
 	cards, ok := s.cards(ctx)
 	if !ok {
 		meta.Title = title("Rooms")
+		meta.Tab = "Rooms"
 		return meta
 	}
 
@@ -381,6 +495,7 @@ func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMet
 		}
 
 		meta.Title = title(card.Name)
+		meta.Tab = card.Name
 		// The room's own description, or nothing. Whatever the room page shows
 		// a visitor is what this says, including the seed's PLACEHOLDER text if
 		// that is still what is in the database — the fix for that is the owner
@@ -408,11 +523,19 @@ func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMet
 		return meta
 	}
 
-	// No such room. The API answers 404 for this slug, but the SPA fallback
-	// cannot — it has already committed to serving the document. Keeping it out
-	// of the index is the part that matters.
+	// No such room. Only said here, with the rooms read: a database that could
+	// not be reached (above) says nothing about whether the room exists.
+	return s.noSuchRoom(meta)
+}
+
+// noSuchRoom is the head for a room slug that names no room. The API answers
+// 404 for it and so does the document, which still carries the shell so the
+// page can say so and offer the rooms that do exist.
+func (s *siteMeta) noSuchRoom(meta headMeta) headMeta {
 	meta.Title = title("Rooms")
+	meta.Tab = "Room not found"
 	meta.NoIndex = true
+	meta.NotFound = true
 	meta.Canonical = ""
 	return meta
 }
@@ -422,7 +545,10 @@ func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMet
 // list that already has it.
 func (s *siteMeta) roomLD(card RoomCard, standalone bool) map[string]any {
 	room := map[string]any{
-		"@type": "HotelRoom",
+		// Product as well, because offers is not a property of HotelRoom (it
+		// is a Place) and a validator rejects it there. schema.org's own hotel
+		// guide multi-types the room exactly this way to sell it.
+		"@type": []any{"HotelRoom", "Product"},
 		"name":  card.Name,
 		// Which house this room is in. Without it seven HotelRooms sit at no
 		// address at all, and the offer on each is an offer from nobody.
@@ -459,6 +585,8 @@ func (s *siteMeta) roomLD(card RoomCard, standalone bool) map[string]any {
 	// crawler as `photo` would put a line drawing in an image search result.
 	if photos := s.absolutePhotos(card.Photos); len(photos) > 0 {
 		room["photo"] = photos
+		// The Product half's name for the same pictures.
+		room["image"] = photos
 	}
 	if url := s.absolute("/rooms/" + card.Slug); url != "" {
 		room["url"] = url
@@ -466,12 +594,29 @@ func (s *siteMeta) roomLD(card RoomCard, standalone bool) map[string]any {
 	// The cheapest night currently on the calendar, which is exactly what the
 	// card shows as "from". A room no season prices has no FromCents and gets
 	// no offer, because it cannot be sold at all.
+	//
+	// And it says what the figure is: one night, the cheapest, before tax. A
+	// bare price reads as the cost of the stay.
 	if card.FromCents != nil {
+		price := dollars(*card.FromCents)
 		room["offers"] = map[string]any{
 			"@type":         "Offer",
-			"price":         dollars(*card.FromCents),
+			"price":         price,
 			"priceCurrency": "USD",
 			"availability":  "https://schema.org/InStock",
+			"description":   "Nightly rate from, before tax",
+			"priceSpecification": map[string]any{
+				"@type":         "UnitPriceSpecification",
+				"price":         price,
+				"priceCurrency": "USD",
+				"unitCode":      "DAY",
+				"referenceQuantity": map[string]any{
+					"@type":    "QuantitativeValue",
+					"value":    1,
+					"unitCode": "DAY",
+				},
+				"valueAddedTaxIncluded": false,
+			},
 		}
 	}
 	return room
@@ -479,6 +624,7 @@ func (s *siteMeta) roomLD(card RoomCard, standalone bool) map[string]any {
 
 func (s *siteMeta) restaurant(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Restaurant")
+	meta.Tab = "Restaurant"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "restaurant")
 	meta.Doc = &bodyDoc{Heading: "The restaurant", Paras: paras}
@@ -610,6 +756,7 @@ func suitableForDiet(item console.MenuItem) []any {
 
 func (s *siteMeta) events(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Events")
+	meta.Tab = "Events"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "events")
 	meta.Doc = &bodyDoc{Heading: "Events", Paras: paras}
@@ -647,9 +794,14 @@ func (s *siteMeta) events(ctx context.Context, meta headMeta) headMeta {
 			"@type":     "Event",
 			"name":      event.Title,
 			"startDate": event.HappensOn,
-			// The same house as everywhere else, not a Place that happens to
-			// share its address.
-			"location": s.innRef(),
+			// The same house as everywhere else, by @id — and with its name
+			// and address written out, because a search engine does not follow
+			// an @id to the home page, and an Event whose location has no
+			// address is not eligible to be shown as one.
+			"location":            s.innPlace(),
+			"eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+			"eventStatus":         "https://schema.org/EventScheduled",
+			"organizer":           s.innOrganizer(),
 		}
 		if event.Description != "" {
 			block["description"] = event.Description
@@ -667,6 +819,7 @@ func (s *siteMeta) events(ctx context.Context, meta headMeta) headMeta {
 
 func (s *siteMeta) localArea(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Local area")
+	meta.Tab = "Local area"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "local-area")
 	meta.Doc = &bodyDoc{Heading: "The local area", Paras: paras}
@@ -704,6 +857,7 @@ func (s *siteMeta) localArea(ctx context.Context, meta headMeta) headMeta {
 // one house.
 func (s *siteMeta) about(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("About us")
+	meta.Tab = "About us"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "about")
 	// The address and telephone are in the footer of every served body, so this
@@ -730,6 +884,7 @@ func (s *siteMeta) about(ctx context.Context, meta headMeta) headMeta {
 // thing this page exists to stop.
 func (s *siteMeta) policyPage(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Policies")
+	meta.Tab = "Policies"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "policies")
 	meta.Doc = &bodyDoc{Heading: innName + " policies", Paras: paras}
@@ -778,16 +933,24 @@ func nights(n int) string {
 // One call rather than one per consumer, because this runs on every document
 // the fallback serves and the second read would be pure cost.
 func (s *siteMeta) copyFor(ctx context.Context, slug string) (description string, paras []string) {
+	description, paras, _ = s.copyAndPhotos(ctx, slug)
+	return description, paras
+}
+
+// copyAndPhotos is copyFor plus the page's photographs, which the same read
+// already returned — for the home page, whose first photograph is the backdrop
+// the head preloads.
+func (s *siteMeta) copyAndPhotos(ctx context.Context, slug string) (description string, paras []string, photos []console.Photo) {
 	if s.ops == nil {
-		return "", nil
+		return "", nil, nil
 	}
 	page, err := s.ops.PageFor(ctx, slug)
 	if err != nil {
 		s.warn("page copy for "+slug, err)
-		return "", nil
+		return "", nil, nil
 	}
 	if !page.Written {
-		return "", nil
+		return "", nil, page.Photos
 	}
 	// The body, not the heading: a heading is two or three words and a
 	// description wants a sentence. Falls back to the heading for a page that
@@ -796,7 +959,7 @@ func (s *siteMeta) copyFor(ctx context.Context, slug string) (description string
 	if description == "" {
 		description = summarise(page.Heading)
 	}
-	return description, paragraphs(page.Body)
+	return description, paragraphs(page.Body), page.Photos
 }
 
 // cards is the rooms index read model — the same one GET /api/rooms answers
@@ -954,6 +1117,37 @@ func summarise(body string) string {
 	return string(runes) + "…"
 }
 
+// imagePreload is one <link rel="preload" as="image">.
+type imagePreload struct {
+	Href string
+	Type string
+	// SrcSet is `imagesrcset="…" imagesizes="…"`, built and escaped in Go.
+	// html/template reads any attribute with "src" in its name as a URL and
+	// would percent-encode the spaces a srcset is made of.
+	SrcSet template.HTMLAttr
+}
+
+// backdropPreload preloads the first of the home page's photographs, at the
+// same candidates and sizes the slideshow's <picture> offers (Home.tsx), so the
+// browser reuses the file rather than fetching a second rung. WebP when it was
+// written, because that is the <source> a browser that can read it takes.
+func backdropPreload(photos []console.Photo) *imagePreload {
+	if len(photos) == 0 {
+		return nil
+	}
+	first := photos[0]
+	preload := &imagePreload{Href: first.Path}
+	srcset := first.JPEG
+	if first.WebP != "" {
+		srcset, preload.Type = first.WebP, "image/webp"
+	}
+	if srcset != "" {
+		preload.SrcSet = template.HTMLAttr(`imagesrcset="` + template.HTMLEscapeString(srcset) +
+			`" imagesizes="100vw"`)
+	}
+	return preload
+}
+
 // headTemplate is the injected block.
 //
 // html/template rather than string concatenation because every value in it is
@@ -962,9 +1156,11 @@ func summarise(body string) string {
 // that there is no way to put markup on the public site from the console. This
 // is the other half of that promise.
 var headTemplate = template.Must(template.New("head").Parse(
-	`<title>` + tabTitle + `</title>` +
+	`<title>` + tabTitle + `{{with .Tab}} · {{.}}{{end}}</title>` +
 		`{{with .Description}}<meta name="description" content="{{.}}">{{end}}` +
 		`{{if .NoIndex}}<meta name="robots" content="noindex, nofollow">{{end}}` +
+		`{{with .Preload}}<link rel="preload" as="image" href="{{.Href}}"{{with .Type}} type="{{.}}"{{end}}` +
+		`{{with .SrcSet}} {{.}}{{end}} fetchpriority="high">{{end}}` +
 		`{{with .Canonical}}<link rel="canonical" href="{{.}}">{{end}}` +
 		`<meta property="og:site_name" content="` + innName + `">` +
 		`<meta property="og:type" content="website">` +

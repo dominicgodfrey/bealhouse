@@ -103,6 +103,9 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer)
 	r.Use(secureHeaders(d.BehindProxy))
+	// Anything served under a host that is not SITE_URL's — the staging
+	// address once the site has moved — is marked noindex (offsite.go).
+	r.Use(noindexOffSite(d.SiteURL))
 
 	// A slow or stuck handler must not hold a connection forever. Shorter than
 	// the server's WriteTimeout so the handler is the thing that gives up, and
@@ -302,7 +305,10 @@ func NewRouter(d Deps) http.Handler {
 	// secret is configured, so a deploy that forgets one must 404 and have
 	// Stripe retry rather than answer index.html and have it record every
 	// payment as delivered.
-	spa := serveSPA(d.SPA, pageMeta)
+	//
+	// The old WordPress site's addresses are answered first (legacy.go), so a
+	// link to the inn's previous site lands on the page that replaced it.
+	spa := legacy(serveSPA(d.SPA, pageMeta))
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:

@@ -22,7 +22,7 @@ export function LocalArea() {
   const nearby = useAsync(fetchAttractions, [])
 
   return (
-    <Layout>
+    <Layout title="Local area">
       <div className="flex flex-col gap-10">
         <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">The local area</h1>
 

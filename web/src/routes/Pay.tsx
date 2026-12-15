@@ -63,12 +63,12 @@ export function Pay() {
   const { code = '' } = useParams()
   const payment = useAsync(() => openPayment(code), [code])
 
-  if (payment.loading) return <Layout><Loading what="the payment form" /></Layout>
-  if (payment.error) return <Layout><ErrorNote error={payment.error} /></Layout>
+  if (payment.loading) return <Layout title="Payment"><Loading what="the payment form" /></Layout>
+  if (payment.error) return <Layout title="Payment"><ErrorNote error={payment.error} /></Layout>
   if (!payment.data) return null
 
   return (
-    <Layout>
+    <Layout title="Payment">
       <div className="flex max-w-xl flex-col gap-6">
         <header className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Payment</h1>

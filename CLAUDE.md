@@ -429,8 +429,16 @@ than by rewriting the utilities.** Tailwind v4 compiles `text-neutral-700` to
 `var(--color-neutral-700)`, so `.site` — one class, on `Layout`'s root element —
 redefines `neutral-50…950` and `white` to the menu's paper (#f7f1e8), rule,
 muted and ink (#33201c), and everything underneath repaints. The dark end is
-checked and not eyeballed: `neutral-500` on paper is 5.1:1, which is where the
-small print lives.
+checked and not eyeballed, on both grounds: `neutral-500` is 5.9:1 on paper and 4.9:1 on the
+sienna panels, which is where the small print lives (it was 4.2 there until 2026-12), and
+`neutral-400` is a field's edge at 3:1 or better on either. Fields inside a sienna panel are
+`bg-white` (paper) with a `neutral-400` border, so they read as fields.
+
+  **The console is a separate chunk** (`web/src/adminConsole.ts`, loaded lazily from
+  `main.tsx`, as are `/bookings/:code/pay` with Stripe's components and `/health`), so a
+  guest's entry bundle carries none of it. A lazy chunk that fails to load reloads the page
+  once, which is what a tab left open across a deploy needs; `/assets` answers a missing
+  file with a 404 so that failure is clean.
 
   **`Layout` is the seam, and that is why the console is untouched.** The public
   pages render a `Layout`; the console imports `ErrorNote` and `Loading` from
@@ -460,9 +468,13 @@ room for one more paragraph, and this one has to decide what it is for. Anything
 added to it comes out of the empty middle — it does not get a scrollbar.
 
 - **The backdrop is a slideshow**: `page_photos` for slug `home` — the house —
-  then the local area page's own photographs, cross-fading and looping. Every
-  one is in the DOM with only opacity animating, so it never shows a blank frame
-  and never touches layout. One photograph starts no timer, and neither does a
+  then the local area page's own photographs, cross-fading and looping. Only
+  opacity animates, so it never shows a blank frame and never touches layout.
+  Photographs join the DOM one slide ahead of being shown and then stay, because
+  `loading="lazy"` does nothing for an image already in the viewport at opacity
+  0 — mounting them all at once downloaded every one at full width while the
+  first was still arriving. The first is `fetchpriority="high"` and the server
+  preloads it from the head (`backdropPreload` in meta.go). One photograph starts no timer, and neither does a
   visitor who has asked for less motion. It becomes a `<video>` the moment
   `backdropVideo` in `Home.tsx` names one, with the first photograph as poster.
 - **The calendar starts closed and floats**, never pushing the page (SearchForm's
@@ -531,13 +543,17 @@ also has a form on it, no API key, and one CSP entry rather than two.
 SPA is one document for every address, so the fallback fills in that page's title, description,
 canonical, Open Graph tags and JSON-LD before serving it.
 
-- **The `<title>` is the constant "Beal House" on every page**, booking flow and console
-  included, because that is what the owner asked the tab to say. It is written into the
-  template as a literal, so a page cannot reach it. **`headMeta.Title` still varies and now
-  feeds `og:title` alone**, so a shared room link still names the room in the card a chat app
-  draws for it. The trade is real and was made with it in front of us: a constant title is
-  the strongest on-page signal spent, and seven room pages now share one. Google rewrites
-  titles from the `h1` more often than not, which is most of what softens it.
+- **Every `<title>` starts "Beal House · " and then names the page** (revised 2026-12 after the
+  audit): "Beal House · Rooms", "Beal House · Flume Suite", "Beal House · Inn in Littleton, New
+  Hampshire" on the home page. It was the constant "Beal House" on every page, which is what the
+  owner asked the tab to say, and the tab still starts that way and truncates from the right.
+  What the constant cost was the strongest on-page signal on seven room pages that shared one
+  title, and WCAG 2.4.2 for a screen reader that could not tell pages apart. `headMeta.Tab` is
+  the page's word; the SPA passes the same word as `Layout`'s `title` so the tab stays right as
+  a visitor navigates without a reload. `tabTitle` in meta.go and `tabBrand` in
+  `web/src/lib/contact.ts` are the two copies of the brand; **change both**. `headMeta.Title`
+  still feeds `og:title` alone. **The home page has one `h1`**, visually hidden, naming the inn
+  and the town — the wordmark is the visible name and the screen is the house's.
 
 - **It reimplements no read model.** The rooms in the head come from `roomCards`, which is what
   `GET /api/rooms` answers with; the menu is `ops.PublicMenu`; the prose is `ops.PageFor`. A
@@ -602,6 +618,18 @@ the console, the API and the booking flow disallowed. **One group, never one per
 named group *replaces* the `*` group for that agent rather than adding to it, so a well-meant
 `User-agent: GPTBot` + `Allow: /` would hand that one crawler the booking flow with the Disallow
 lines silently not applying. The welcome agents are named in a comment instead.
+
+- **The API reads the public pages make are `Allow`ed** (`publicReads` in `sitemap.go`):
+  `/api/rooms`, `/calendar`, `/copy/`, `/menu`, `/events`, `/attractions`, `/policies`.
+  Google renders the bundle and obeys robots.txt for its fetches, and React clears the served
+  body on its first render, so with all of `/api` disallowed the page Google indexed was
+  "Loading…". The longest rule wins, so those beat `Disallow: /api` and nothing else does. A
+  page that starts fetching a new endpoint adds it there.
+- **A request under any host but `SITE_URL`'s gets `X-Robots-Tag: noindex`** (`offsite.go`),
+  which is what keeps `new.thebealhouse.com` out of the index once the site has moved. It
+  compares names ignoring case, port and a trailing dot, marks nothing with no `SITE_URL` or no
+  `Host`, and depends on Caddy passing the visitor's `Host` through — **never add `header_up
+  Host`** to the proxy, or every page of the real site is noindexed.
 
 **`/llms.txt` is the inn in plain text** (`internal/httpx/llms.go`): the rooms with what they
 cost, the check-in and check-out times, the tax, the cancellation window, the menu, what is on,

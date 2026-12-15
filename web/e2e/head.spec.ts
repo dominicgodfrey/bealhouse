@@ -29,10 +29,9 @@ test('every marketing page describes itself, and only itself', async ({ request 
     // answers to the same question.
     expect(titles, `${path} should have exactly one <title>`).toHaveLength(1)
 
-    // The tab reads the same everywhere, by request. What still has to differ
-    // per page is og:title, which is the shared-link card and the thing a page
-    // sharing another's identity would actually cost.
-    expect(titles[0].trim()).toBe('Beal House')
+    // Every tab starts with the inn's name, as the owner asked, and then names
+    // the page — og:title differs per page too, and is the shared-link card.
+    expect(titles[0].trim()).toMatch(/^Beal House · ./)
 
     const og = html.match(/<meta property="og:title" content="([^"]+)"/)?.[1]
     expect(og, `${path} has no og:title`).toBeTruthy()
@@ -86,7 +85,7 @@ test('a room page carries its own structured offer', async ({ request }) => {
   const room = rooms[0]
   const html = await (await request.get(`/rooms/${room.slug}`)).text()
 
-  expect(html).toContain(`<title>Beal House</title>`)
+  expect(html).toContain(`<title>Beal House · `)
   expect(html).toContain(room.name)
 
   // The JSON-LD is the reason the head exists at all on this route: a room page
@@ -97,7 +96,8 @@ test('a room page carries its own structured offer', async ({ request }) => {
   ].map((m) => JSON.parse(m[1]))
   expect(blocks.length).toBeGreaterThan(0)
 
-  const hotelRoom = blocks.find((b) => b['@type'] === 'HotelRoom')
+  // Typed ["HotelRoom", "Product"]: offers belongs to Product, not to a Place.
+  const hotelRoom = blocks.find((b) => [b['@type']].flat().includes('HotelRoom'))
   expect(hotelRoom, 'a room page should publish a HotelRoom').toBeTruthy()
   expect(hotelRoom.name).toBe(room.name)
 })

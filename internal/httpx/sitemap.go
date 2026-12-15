@@ -49,12 +49,23 @@ func robotsTXT(siteURL string) http.HandlerFunc {
 	b.WriteString("# Crawling and indexing are welcome, search engines and assistants alike:\n")
 	b.WriteString("# Googlebot, Bingbot, GPTBot, ClaudeBot, PerplexityBot, Applebot,\n")
 	b.WriteString("# Google-Extended, OAI-SearchBot and anything else that reads this file.\n")
-	b.WriteString("# The four prefixes below are the console, the API and the booking flow,\n")
-	b.WriteString("# which take real rooms off sale when walked. Everything else is yours.\n")
+	b.WriteString("# The disallowed prefixes below are the console, the API and the booking flow,\n")
+	b.WriteString("# which take real rooms off sale when walked. The API reads the pages\n")
+	b.WriteString("# themselves make are allowed. Everything else is yours.\n")
 	b.WriteString("# There is a summary of the inn in plain text at /llms.txt.\n\n")
 
 	b.WriteString("User-agent: *\n")
 	b.WriteString("Allow: /\n")
+	// The reads the public pages make as they render. A crawler that runs the
+	// bundle (Google's, Bing's) obeys robots.txt for those fetches too, and
+	// React replaces the served body on its first render — so with /api
+	// disallowed wholesale, the page it indexed was "Loading…" or an error in
+	// place of the rooms. The longest matching rule wins, so these beat
+	// `Disallow: /api` for exactly these prefixes and nothing else: the
+	// bookings, the console and every write stay closed.
+	for _, path := range publicReads {
+		b.WriteString("Allow: " + path + "\n")
+	}
 	for _, path := range []string{"/admin", "/api", "/book/", "/bookings/", "/booking/", "/search", "/health"} {
 		b.WriteString("Disallow: " + path + "\n")
 	}
@@ -69,6 +80,15 @@ func robotsTXT(siteURL string) http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write(body)
 	}
+}
+
+// publicReads are the API prefixes the marketing pages fetch from
+// (web/src/lib/site.ts and fetchRoom/fetchCalendar in api.ts): read-only, and
+// the same data the served document already carries. /api/availability is not
+// here — it is the search, which is disallowed as a page too.
+var publicReads = []string{
+	"/api/rooms", "/api/calendar", "/api/copy/", "/api/menu",
+	"/api/events", "/api/attractions", "/api/policies",
 }
 
 // urlset is the sitemaps.org schema, which is small enough to write out.

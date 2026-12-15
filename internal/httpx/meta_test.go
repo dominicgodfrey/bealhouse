@@ -46,12 +46,19 @@ func meta(t *testing.T, siteURL string) (*siteMeta, pgx.Tx) {
 // than a struct on the way there.
 func page(t *testing.T, m *siteMeta, path string) string {
 	t.Helper()
+	return document(t, m, path, http.StatusOK)
+}
+
+// document is page for an address expected to answer some other status — a 404
+// still carries the document, so the SPA can render its "not found" page.
+func document(t *testing.T, m *siteMeta, path string, status int) string {
+	t.Helper()
 
 	rec := httptest.NewRecorder()
 	serveSPA(testSPA(), m)(rec, httptest.NewRequest(http.MethodGet, path, nil))
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET %s answered %d, want 200", path, rec.Code)
+	if rec.Code != status {
+		t.Fatalf("GET %s answered %d, want %d", path, rec.Code, status)
 	}
 	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
 		t.Errorf("GET %s served %q, want HTML", path, got)
@@ -126,24 +133,54 @@ func TestEveryMarketingPageGetsItsOwnHead(t *testing.T) {
 	}
 }
 
-// Vite's index.html ships a static <title>. Left in place every page would have
-// two of them: the browser shows the first and a crawler may take either, which
-// is the failure that looks fine in a browser and leaves two answers to the
-// same question in one document.
-// The browser tab reads the same on every page, by request. The <title> is a
-// constant, so a page that computes one for itself must not be able to reach
-// the tab: what varies is og:title, which is the shared-link card and not the
-// tab.
-func TestTheTabSaysTheSameThingOnEveryPage(t *testing.T) {
+// Every page names itself in the tab, after the "Beal House" the owner asked it
+// to start with: the tab still begins the same way everywhere (it truncates from
+// the right), and a screen reader, a bookmark and a search result can tell the
+// pages apart.
+func TestTheTabNamesThePageAfterTheInn(t *testing.T) {
 	m, _ := meta(t, "https://bealhouse.test")
 
-	for _, path := range []string{"/", "/rooms", "/restaurant", "/events", "/about", "/local-area", "/policies", "/book", "/bookings/BH-ABCDEF", "/nowhere"} {
-		if got := only(t, titleTag, page(t, m, path), "<title>"); got != tabTitle {
-			t.Errorf("%s has the tab title %q, want %q", path, got, tabTitle)
+	cards, err := roomCards(context.Background(), m.q)
+	if err != nil || len(cards) == 0 {
+		t.Fatalf("reading the rooms: %v", err)
+	}
+
+	for path, want := range map[string]string{
+		"/":                       "Beal House · Inn in Littleton, New Hampshire",
+		"/rooms":                  "Beal House · Rooms",
+		"/rooms/" + cards[0].Slug: "Beal House · " + html.EscapeString(cards[0].Name),
+		"/restaurant":             "Beal House · Restaurant",
+		"/events":                 "Beal House · Events",
+		"/about":                  "Beal House · About us",
+		"/local-area":             "Beal House · Local area",
+		"/policies":               "Beal House · Policies",
+		"/search":                 "Beal House · Available rooms",
+		"/book/rose":              "Beal House · Confirm your stay",
+		"/bookings/BH-ABCDEF":     "Beal House · Your booking",
+		"/bookings/BH-ABCDEF/pay": "Beal House · Payment",
+		"/booking/BH-ABCDEF":      "Beal House · Your booking",
+		"/admin/today":            "Beal House · Console",
+	} {
+		if got := only(t, titleTag, page(t, m, path), "<title>"); got != want {
+			t.Errorf("%s has the tab title %q, want %q", path, got, want)
+		}
+	}
+
+	for path, want := range map[string]string{
+		"/nowhere":            "Beal House · Page not found",
+		"/rooms/no-such-room": "Beal House · Room not found",
+	} {
+		doc := document(t, m, path, http.StatusNotFound)
+		if got := only(t, titleTag, doc, "<title>"); got != want {
+			t.Errorf("%s has the tab title %q, want %q", path, got, want)
 		}
 	}
 }
 
+// Vite's index.html ships a static <title>. Left in place every page would have
+// two of them: the browser shows the first and a crawler may take either, which
+// is the failure that looks fine in a browser and leaves two answers to the
+// same question in one document.
 func TestTheShellsOwnTitleIsReplacedRatherThanJoined(t *testing.T) {
 	m, _ := meta(t, "https://bealhouse.test")
 
@@ -151,8 +188,8 @@ func TestTheShellsOwnTitleIsReplacedRatherThanJoined(t *testing.T) {
 	if n := strings.Count(strings.ToLower(doc), "<title>"); n != 1 {
 		t.Fatalf("the document has %d <title> tags, want exactly 1", n)
 	}
-	if title := only(t, titleTag, doc, "<title>"); title != tabTitle {
-		t.Errorf("title is %q, want %q; the shell's static one survived", title, tabTitle)
+	if title := only(t, titleTag, doc, "<title>"); title != "Beal House · Local area" {
+		t.Errorf("title is %q; the shell's static one survived", title)
 	}
 	if og := only(t, ogTitle, doc, "og:title"); !strings.HasPrefix(og, "Local area") {
 		t.Errorf("og:title is %q; the page does not name itself", og)
@@ -316,7 +353,11 @@ func TestARoomPageDescribesThatRoomAtThePriceTheAPIQuotes(t *testing.T) {
 	var room map[string]any
 	var crumbs int
 	for _, block := range jsonLD(t, doc) {
-		switch block["@type"] {
+		kind := block["@type"]
+		if isA(block, "HotelRoom") {
+			kind = "HotelRoom"
+		}
+		switch kind {
 		case "HotelRoom":
 			if room != nil {
 				t.Fatal("the page publishes two HotelRooms")
@@ -350,16 +391,79 @@ func TestARoomPageDescribesThatRoomAtThePriceTheAPIQuotes(t *testing.T) {
 		if got, want := offer["price"], dollars(*card.FromCents); got != want {
 			t.Errorf("offer price is %v, want %q — the same figure the page shows", got, want)
 		}
+		// offers is a Product property, not a HotelRoom one, and the figure is
+		// one night before tax rather than the stay.
+		if !isA(room, "Product") {
+			t.Errorf("a room with an offer is typed %v; offers is only valid on a Product", room["@type"])
+		}
+		spec, _ := offer["priceSpecification"].(map[string]any)
+		if spec["unitCode"] != "DAY" || spec["valueAddedTaxIncluded"] != false || spec["price"] != offer["price"] {
+			t.Errorf("the offer does not say it is a nightly rate before tax: %v", spec)
+		}
 	}
 }
 
-// The SPA fallback has already committed to serving a document by the time the
-// slug turns out to be nothing, so it cannot 404. Keeping it out of the index
-// is the part that is still available.
+// isA reports whether a block's @type is, or includes, the given type.
+func isA(block map[string]any, kind string) bool {
+	switch types := block["@type"].(type) {
+	case string:
+		return types == kind
+	case []any:
+		for _, t := range types {
+			if t == kind {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// An Event's location must carry its address on the page itself: a search
+// engine does not follow the inn's @id to the home page, and an event with no
+// address is not eligible to appear as one. It still names the same house.
+func TestAnEventSaysWhereItIsOnItsOwnPage(t *testing.T) {
+	m, _ := meta(t, "https://bealhouse.test")
+	ctx := context.Background()
+
+	if err := m.ops.SaveEvents(ctx, []console.Event{{
+		Title:     "Wine dinner",
+		HappensOn: console.Today().AddDate(0, 0, 20).Format("2006-01-02"),
+		Published: true,
+	}}); err != nil {
+		t.Fatalf("saving an event: %v", err)
+	}
+
+	var event map[string]any
+	for _, block := range jsonLD(t, page(t, m, "/events")) {
+		if block["@type"] == "Event" {
+			event = block
+		}
+	}
+	if event == nil {
+		t.Fatal("the events page publishes no Event")
+	}
+	place, _ := event["location"].(map[string]any)
+	address, _ := place["address"].(map[string]any)
+	if place["@id"] != "https://bealhouse.test/#inn" || place["name"] != innName || address["streetAddress"] != innStreet {
+		t.Errorf("the event's location is %v; want the inn by @id, name and address", place)
+	}
+	for _, key := range []string{"eventAttendanceMode", "eventStatus", "organizer"} {
+		if event[key] == nil {
+			t.Errorf("the event has no %s", key)
+		}
+	}
+}
+
+// A room slug that is not a room is a 404, with the document still served so
+// the page can say so and offer the rooms that exist — and out of the index
+// either way.
 func TestARoomThatDoesNotExistIsNotIndexed(t *testing.T) {
 	m, _ := meta(t, "https://bealhouse.test")
 
-	doc := page(t, m, "/rooms/no-such-room")
+	doc := document(t, m, "/rooms/no-such-room", http.StatusNotFound)
+	if !strings.Contains(doc, `<div id="root">`) {
+		t.Error("the 404 did not carry the document, so nothing can render the not-found page")
+	}
 	if robots := only(t, robotsTag, doc, "robots"); !strings.Contains(robots, "noindex") {
 		t.Errorf("an unknown room is marked %q, want noindex", robots)
 	}
@@ -553,4 +657,43 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatalf("re-encoding: %v", err)
 	}
 	return out
+}
+
+// The home page's backdrop is the first thing it paints, and the bundle only
+// finds it after running and asking the API. The head preloads it, at the same
+// WebP candidates and sizes the slideshow's <picture> offers so the file is
+// reused rather than fetched twice — with the srcset intact, because
+// html/template would percent-encode its spaces in an attribute named like a
+// URL. A page with no photograph preloads nothing.
+func TestTheHomePagePreloadsItsBackdrop(t *testing.T) {
+	m, _ := meta(t, "https://bealhouse.test")
+	ctx := context.Background()
+
+	if err := m.ops.SavePagePhotos(ctx, "home", nil); err != nil {
+		t.Fatalf("clearing the home photos: %v", err)
+	}
+	if strings.Contains(page(t, m, "/"), `rel="preload" as="image"`) {
+		t.Error("a home page with no photograph preloads one")
+	}
+
+	const path = "/media/0123456789abcdef-w2400.jpg"
+	if err := m.ops.SavePagePhotos(ctx, "home", []console.Photo{{Path: path, Alt: "The house"}}); err != nil {
+		t.Fatalf("saving a home photo: %v", err)
+	}
+	doc := page(t, m, "/")
+	link := regexp.MustCompile(`<link rel="preload" as="image"[^>]*>`).FindString(doc)
+	if link == "" {
+		t.Fatal("the home page does not preload its backdrop")
+	}
+	for _, want := range []string{
+		`href="` + path + `"`, `type="image/webp"`, `fetchpriority="high"`, `imagesizes="100vw"`,
+		`imagesrcset="/media/0123456789abcdef-w480.webp 480w, /media/0123456789abcdef-w960.webp 960w`,
+	} {
+		if !strings.Contains(link, want) {
+			t.Errorf("the preload is missing %s:\n%s", want, link)
+		}
+	}
+	if strings.Contains(page(t, m, "/rooms"), `rel="preload" as="image"`) {
+		t.Error("a page other than home preloads the backdrop")
+	}
 }

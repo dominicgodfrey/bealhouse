@@ -21,7 +21,7 @@ export function About() {
   const copy = useAsync(() => fetchPageCopy('about'), [])
 
   return (
-    <Layout>
+    <Layout title="About us">
       <div className="flex flex-col gap-10">
         <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">About us</h1>
 
@@ -142,7 +142,15 @@ function ContactForm() {
   if (sent) {
     return (
       <section className="flex flex-col gap-2 rounded-lg border border-sienna-line bg-sienna p-6">
-        <h2 className="text-2xl font-semibold tracking-tight">Thank you</h2>
+        {/* Focused when it appears: the button that was pressed has gone, and
+            focus left on nothing tells a screen reader user nothing. */}
+        <h2
+          ref={(el) => el?.focus()}
+          tabIndex={-1}
+          className="text-2xl font-semibold tracking-tight outline-none"
+        >
+          Thank you
+        </h2>
         <p className="text-neutral-700">
           We have your message and one of us will write back. If it is urgent, the inn's phone is
           the faster route.
@@ -230,7 +238,8 @@ function ContactForm() {
 
 // py-3 rather than py-2: a 44px target is what a thumb can hit, and iOS zooms
 // the whole page in on focus if the text is under 16px.
-const contactInput = 'w-full rounded-lg border border-neutral-300 px-3 py-3 text-base'
+// Paper inside the sienna panel, with an edge dark enough to read as a field.
+const contactInput = 'w-full rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base'
 
 function ContactField({
   label,

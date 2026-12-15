@@ -22,7 +22,7 @@ export function Events() {
   const copy = useAsync(() => fetchPageCopy('events'), [])
 
   return (
-    <Layout>
+    <Layout title="Events">
       <div className="flex flex-col gap-10">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Events</h1>
@@ -150,7 +150,15 @@ function InquiryForm() {
   if (sent) {
     return (
       <section className="rounded-lg border border-sienna-line bg-sienna p-6">
-        <h2 className="text-2xl font-semibold tracking-tight">Thank you</h2>
+        {/* Focused when it appears: the button that was pressed has gone, and
+            focus left on nothing tells a screen reader user nothing. */}
+        <h2
+          ref={(el) => el?.focus()}
+          tabIndex={-1}
+          className="text-2xl font-semibold tracking-tight outline-none"
+        >
+          Thank you
+        </h2>
         <p className="mt-2 max-w-prose text-neutral-700">
           We have your message and one of us will write back. If it is urgent, the inn's phone is
           the faster route.
@@ -256,7 +264,8 @@ function InquiryForm() {
 
 // text-base, not text-sm: iOS zooms the whole page in when a focused field's
 // text is under 16px, and the page never zooms back out.
-const inputClass = 'rounded-lg border border-neutral-300 px-3 py-3 text-base'
+// Paper inside the sienna panel, with an edge dark enough to read as a field.
+const inputClass = 'rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base'
 
 function Field({
   label,

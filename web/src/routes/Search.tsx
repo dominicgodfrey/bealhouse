@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
@@ -11,23 +12,53 @@ import { useAsync } from '../lib/useAsync'
 export function Search() {
   const [params] = useSearchParams()
   const stay = parseStay(params)
+  // Said aloud when the results arrive. The region is always in the page,
+  // because a live region that appears with its words already in it is often
+  // not read at all.
+  const [announcement, setAnnouncement] = useState('')
 
   return (
-    <Layout>
+    <Layout title="Available rooms">
       <div className="flex flex-col gap-8">
+        {/* The results bring their own heading; until there are some, the page
+            still has one. */}
+        {!stay && <h1 className="sr-only">Find a room</h1>}
         <SearchForm initial={stay ?? undefined} />
-        {stay ? <Results stay={stay} /> : <p className="text-neutral-600">Choose your dates to see what is available.</p>}
+        {stay ? (
+          <Results stay={stay} onAnnounce={setAnnouncement} />
+        ) : (
+          <p className="text-neutral-600">Choose your dates to see what is available.</p>
+        )}
+        <p role="status" className="sr-only">
+          {announcement}
+        </p>
       </div>
     </Layout>
   )
 }
 
-function Results({ stay }: { stay: NonNullable<ReturnType<typeof parseStay>> }) {
+function Results({
+  stay,
+  onAnnounce,
+}: {
+  stay: NonNullable<ReturnType<typeof parseStay>>
+  onAnnounce: (text: string) => void
+}) {
   const search = useAsync(() => searchRooms(stay), [
     stay.checkin,
     stay.checkout,
     stay.guests,
   ])
+
+  const found = search.data?.rooms.length
+  useEffect(() => {
+    if (found === undefined) return
+    onAnnounce(
+      found === 0
+        ? 'Nothing available for those dates.'
+        : `${found} ${found === 1 ? 'room' : 'rooms'} available.`,
+    )
+  }, [found, search.data, onAnnounce])
 
   if (search.loading) return <Loading what="rooms" />
   if (search.error) return <ErrorNote error={search.error} />
