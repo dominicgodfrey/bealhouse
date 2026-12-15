@@ -9,6 +9,8 @@ package testdb
 import (
 	"context"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -37,17 +39,155 @@ func Connect(t *testing.T) *pgxpool.Pool {
 		t.Skipf("no test database (%v); run `docker compose up -d postgres`", err)
 	}
 
-	// The packages book in windows out to today+660 (CLAUDE.md, Testing), past
-	// the six months a fresh settings row allows guests to book ahead. The local
-	// database has to sell that far for the suites to mean anything.
-	if _, err := pool.Exec(ctx,
-		"UPDATE settings SET max_advance_months = 24 WHERE max_advance_months < 24"); err != nil {
-		pool.Close()
+	t.Cleanup(pool.Close)
+	raiseAdvanceLimit(t, url)
+	return pool
+}
+
+// The booking-ahead limit the suites need, and the locks and marker that let
+// them borrow it from the developer's database and give it back.
+const (
+	testAdvanceMonths = 24
+
+	// advanceKey is held shared by every test that needs the raised limit, for
+	// as long as it runs. The test that finds it free afterwards is the last
+	// one out, and puts the limit back. Distinct from 4771 (the per-room
+	// booking lock) and 4772 (Exclusive).
+	advanceKey = 4773
+
+	// advanceEditKey serialises reading, raising and restoring, so two tests
+	// starting together agree on what the value was before either touched it.
+	advanceEditKey = 4774
+
+	// advanceMarker prefixes the settings table's comment while the limit is
+	// raised, recording what it was. In the database rather than in this
+	// process because `go test ./...` is several processes, and because a run
+	// killed partway has to leave the next run something to restore from.
+	advanceMarker = "testdb raised max_advance_months; it was "
+)
+
+// raiseAdvanceLimit lets the suites book their far-off windows and gives the
+// developer's setting back when the last of them finishes (audit BOOK-11).
+//
+// The packages book out to today+660 (CLAUDE.md, Testing), past the six months
+// a fresh settings row allows guests to book ahead, so the local database has
+// to sell that far while they run. It used to stay at 24 for good afterwards,
+// which made the booking-ahead limit look broken to anybody then clicking
+// through the site on the same database.
+//
+// On its own connection rather than one of the pool's, so holding the shared
+// lock for the whole test costs the test nothing it might be counting on.
+func raiseAdvanceLimit(t *testing.T, url string) {
+	t.Helper()
+
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatalf("connecting to hold the booking-ahead limit: %v", err)
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock_shared($1)", advanceKey); err != nil {
+		_ = conn.Close(ctx)
+		t.Fatalf("taking the booking-ahead lock: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx := context.Background()
+		defer conn.Close(ctx)
+		_, _ = conn.Exec(ctx, "SELECT pg_advisory_unlock_shared($1)", advanceKey)
+
+		// Exclusive succeeds only once no other test holds it shared.
+		var last bool
+		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", advanceKey).Scan(&last); err != nil || !last {
+			return
+		}
+		defer func() { _, _ = conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", advanceKey) }()
+		if err := editAdvanceLimit(ctx, conn, restore); err != nil {
+			t.Errorf("restoring the booking-ahead limit: %v", err)
+		}
+	})
+
+	if err := editAdvanceLimit(ctx, conn, raise); err != nil {
 		t.Fatalf("raising the booking-ahead limit for tests: %v", err)
 	}
+}
 
-	t.Cleanup(pool.Close)
-	return pool
+// advanceState is the limit as it stands, and what the marker says it was
+// before the suites raised it (zero when there is no marker).
+type advanceState struct {
+	months int
+	was    int
+}
+
+// raise lifts the limit to what the suites need, recording what it was. A
+// marker already there — a test alongside this one, or a run killed before it
+// could restore — is kept, since it is the one that knows the real value.
+func raise(ctx context.Context, tx pgx.Tx, now advanceState) error {
+	if now.months >= testAdvanceMonths {
+		return nil
+	}
+	if now.was == 0 {
+		if _, err := tx.Exec(ctx,
+			"COMMENT ON TABLE settings IS '"+advanceMarker+strconv.Itoa(now.months)+"'"); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "UPDATE settings SET max_advance_months = $1", testAdvanceMonths)
+	return err
+}
+
+// restore puts back the value the marker recorded, if there is one. Only over
+// the value the suites set: a limit somebody has changed since is theirs.
+func restore(ctx context.Context, tx pgx.Tx, now advanceState) error {
+	if now.was == 0 {
+		return nil
+	}
+	if now.months == testAdvanceMonths {
+		if _, err := tx.Exec(ctx, "UPDATE settings SET max_advance_months = $1", now.was); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "COMMENT ON TABLE settings IS NULL")
+	return err
+}
+
+// editAdvanceLimit reads the limit and the marker and runs edit on them, in a
+// transaction holding advanceEditKey.
+func editAdvanceLimit(ctx context.Context, conn *pgx.Conn, edit func(context.Context, pgx.Tx, advanceState) error) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", advanceEditKey); err != nil {
+		return err
+	}
+	now, err := readAdvance(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := edit(ctx, tx, now); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// readAdvance reads the limit and the value the marker recorded.
+func readAdvance(ctx context.Context, tx pgx.Tx) (advanceState, error) {
+	var now advanceState
+	var comment *string
+	if err := tx.QueryRow(ctx,
+		"SELECT max_advance_months, obj_description('settings'::regclass, 'pg_class') FROM settings",
+	).Scan(&now.months, &comment); err != nil {
+		return advanceState{}, err
+	}
+	if comment != nil {
+		if was, ok := strings.CutPrefix(*comment, advanceMarker); ok {
+			if n, err := strconv.Atoi(was); err == nil && n > 0 {
+				now.was = n
+			}
+		}
+	}
+	return now, nil
 }
 
 // Tx starts a transaction that is always rolled back when the test ends.

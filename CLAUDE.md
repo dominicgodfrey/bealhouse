@@ -105,6 +105,10 @@ it the server still boots and reports `db: not_configured`.
   so the owner can take a one-night stay by phone. **The test suites book out
   to today+660**, so `testdb.Connect` and the e2e cleanup raise the local
   database's limit to 24 months; never point them at the live database.
+  `testdb` gives it back when the last test still running finishes (a shared
+  advisory lock, and the old value recorded in the `settings` table's comment
+  so a killed run is restored by the next one). The e2e cleanup does not yet,
+  so after `npx playwright test` set it back by hand if it matters.
 - **Stays are capped at `settings.max_stay_nights`** (decision #27, 31 nights).
   Enforced in `availability.Search`, so `booking.Create` inherits it by re-running
   that query. The picker greys past it and says why.
