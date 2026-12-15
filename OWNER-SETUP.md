@@ -147,7 +147,8 @@ the inn's current site:
 | About us | ✅ |
 | Events | ✅ |
 | The local area | ✅ (and a heading) |
-| Policies | ✅ |
+| Policies (the introduction) | ✅ |
+| Policies: booking a room / paying / changing your mind / your details | shows the shipped wording until edited |
 | The restaurant | ✅ |
 | The rooms page | ✅ |
 | **Home (the backdrop photo)** | **no words — see below** |
@@ -165,6 +166,11 @@ the inn's current site:
   console's guest screen can delete a note but not the guest, and the inbox
   cannot delete a message, so a deletion is done by hand on the server for
   now; keep whatever the tax records need.
+- **Every section of the policies page is editable**, under the four
+  "Policies: …" entries. Each rule is a paragraph whose first line is its
+  name. Numbers are written as `{tokens}` such as `{deposit}` or
+  `{balanceDays}` and are filled in from Settings, so keep the token rather
+  than typing the number. Emptying a section restores the original wording.
 - **Plain text, not formatting.** A blank line starts a new paragraph. There is
   no bold and no headings on purpose.
 - **Emptying both boxes removes the words entirely** rather than leaving an empty
@@ -175,9 +181,9 @@ the inn's current site:
   lists only names and distances — so they are the rows most worth the owner's
   eye. An entry with no sentence shows as a name and a distance.
 
-### 7. The eight emails — `/admin/email`
+### 7. The seven emails — `/admin/email`
 
-**All eight are written and will send as they are.** They are a starting point
+**All seven are written and will send as they are.** They are a starting point
 written to be edited, not finished copy — read them in the inn's voice and change
 what does not sound like the inn.
 
@@ -185,7 +191,6 @@ what does not sound like the inn.
 |---|---|
 | Booking confirmation | the moment a payment succeeds |
 | Owner notification | the inn's own copy of the same booking |
-| Balance warning | eight days before arrival: "we will charge $X tomorrow" |
 | Balance receipt | seven days before arrival, when that charge succeeds |
 | Balance failed | when that card is refused |
 | Cancellation refund | when a stay is cancelled, refund or not |
@@ -213,6 +218,7 @@ Already set, and worth confirming rather than changing:
 | Check-out by | 11:00am |
 | Shortest stay | 2 nights |
 | Longest stay | 31 nights |
+| Book up to (months ahead) | 6 months; the latest arrival a guest can book online. Your own bookings in the console are not limited |
 | Hold | 15 minutes |
 | Payment grace | 30 minutes |
 | Refund retention | 3% |

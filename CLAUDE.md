@@ -99,6 +99,12 @@ it the server still boots and reports `db: not_configured`.
   not the sum, or a late cancellation pays for the same transaction twice. The
   fee rounds **up**. `TestRefundNeverLeavesTheInnOutOfPocket` is the property
   that matters; leave it in place.
+- **Arrivals are capped at `settings.max_advance_months`** (default 6) ahead,
+  in `availability.Search`, and the calendar's `lastArrival` greys later ones.
+  Manual bookings (`availability.Request.Owner`) skip it and the minimum stay,
+  so the owner can take a one-night stay by phone. **The test suites book out
+  to today+660**, so `testdb.Connect` and the e2e cleanup raise the local
+  database's limit to 24 months; never point them at the live database.
 - **Stays are capped at `settings.max_stay_nights`** (decision #27, 31 nights).
   Enforced in `availability.Search`, so `booking.Create` inherits it by re-running
   that query. The picker greys past it and says why.
@@ -300,13 +306,13 @@ when the seed or the console changes; it is the document somebody hands to the
 owner, and a stale line in it is a job nobody does or one they do twice.
 
 **Email copy** (`internal/email/templates/`) shipped blank on the same reasoning
-and no longer does: the owner asked for a starting point rather than eight empty
-files, so all eight now carry real sentences. **They are written to be edited,
+and no longer does: the owner asked for a starting point rather than empty
+files, so all seven (eight until the T-8 warning was withdrawn) carry real sentences. **They are written to be edited,
 not to be shipped unread** — the owner's own words replace them from the console,
 and the shipped file is what stands in until they do. Each keeps the branch that
 carries its meaning (the confirmation says nothing about a balance on a stay paid
 in full), every body is wrapped in `{{if .Data}}`, and every subject keeps literal
-text *outside* that guard, because `Names()` renders all eight against nil as a
+text *outside* that guard, because `Names()` renders every one against nil as a
 smoke test and a subject that came out empty would send that way. The shared
 layout is still not copy and still not editable.
 
@@ -484,9 +490,14 @@ rather than copy somebody has to write.
 anchored `#privacy`), written from what the system keeps — the guest row, the
 Stripe reference, the inquiry, the console's notes, the access log — and
 naming the third parties this repository actually has: Stripe and the email
-provider. It is prose in `Policies.tsx` beside the other rules rather than
-`page_copy`, because its facts are the code's: a change to what is stored or
-who receives it is a change to that section in the same commit. Deletion is a
+provider. **Every section of `/policies` is now editable in the console**
+(2026-12, at the owner's request): the `policies` slot is the intro and
+`policies-booking`, `-paying`, `-cancelling`, `-privacy` are the sections. Their
+shipped wording is in `web/src/lib/policies.ts` and shows until a row is written;
+emptying a section brings it back. Figures are `{tokens}` filled from
+`/api/policies`, so edited wording still states what the code does. The cost:
+once the owner saves the privacy section, a change to what is stored or who
+receives it no longer reaches the page by commit, so tell them when one does. Deletion is a
 person: a guest emails or rings, and the owner removes the rows. The console
 can delete a guest's *note* but not the guest, so the section promises no
 button. The confirm page and both forms link to the anchor.
@@ -768,8 +779,8 @@ only the last two steps need one.
 - `internal/payments` is the whole state machine, and it **still knows nothing
   about Stripe** — it takes amounts and opaque object ids. That is what lets the
   hard cases be tested against real Postgres with no key and no network.
-  `RecordCharge`, `RecordFailure`, `RecordRefund`, `Open`, `Seen`, the T-7/T-8
-  scans, and the two balance jobs.
+  `RecordCharge`, `RecordFailure`, `RecordRefund`, `Open`, `Seen`, the T-7
+  scan, and the two balance jobs.
 - **`internal/gateway` is where everything Stripe-shaped lives.** It implements
   `payments.Gateway`, an interface of exactly three operations: open a payment,
   charge a saved card off-session, send money back. `payments` defines the
@@ -777,8 +788,13 @@ only the last two steps need one.
   and `Disabled`, which is the default and fails every call.
 - `POST /api/bookings/{code}/payment-intent` and the signature-verified
   `POST /webhooks/stripe`, on the **root** router.
-- `balance.warn` (T-8) and `balance.charge` (T-7), plus `rates.rebuild`.
-- `internal/email` renders the eight messages and queues them as `email.send` jobs.
+- `balance.charge` (T-7, at **12pm America/New_York**: `payments.ChargeDay`
+  only treats today's charge date as due from noon, and the job runs every
+  fifteen minutes so it lands just after), plus `rates.rebuild`. The T-8
+  "charged tomorrow" email was withdrawn in 2026-12 at the owner's request; the
+  confirmation email, the held page and the policies state the date and time
+  instead. `bookings.balance_warned_at` is left in place, unused.
+- `internal/email` renders the seven messages and queues them as `email.send` jobs.
   **Never send inline** — the queue is the outbox, and its retry is why a Resend
   outage delays a confirmation instead of failing the booking that earned it.
   `Resend` implements `Sender` over plain `net/http` — one endpoint, one JSON
@@ -840,8 +856,7 @@ control.
 
 **Mail is queued inside the transaction that earns it**, always — the
 confirmation and owner copy in `RecordCharge`, the receipt on a balance landing,
-the failure notice beside `MarkBalanceChargeFailed`, the T-8 warning beside
-`MarkWarned`. The queue is a table, so the message and the fact commit together
+the failure notice beside `MarkBalanceChargeFailed`. The queue is a table, so the message and the fact commit together
 and a crash between them cannot lose either. `RecordCharge` confirms
 unconditionally but only mails when the status it read at the *start* of the
 transaction was not already confirmed; without that, the T-7 charge sends every
@@ -931,17 +946,10 @@ Rules that hold whatever gets built on top:
 registered as `checkout.remind`). It runs every fifteen minutes rather than hourly,
 because the message is meant to be in the inbox when the guest wakes up on the day
 they leave, and an hourly job phased by the last restart can be an hour into it.
-It deliberately does **not** catch up the way the T-8 warning does: a late warning
-still works, a "you are leaving today" that arrives after the guest got home does
+It deliberately does **not** catch up the way the balance charge does: a "you are leaving today" that arrives after the guest got home does
 not. `checkout_email_sent_at` is set **in the transaction that queues the email**,
 or the same guest hears from the inn ninety-six times that morning.
 
-**The T-8 warning scan catches up and must be marked done.** It looks for
-  charges due within a day and not yet warned, so a server that was off for T-8
-  still sends it late rather than never — decision #6's whole point is that the
-  T-7 charge is not a surprise. Call `payments.MarkWarned` **in the same
-  transaction that queues the email**, or the same guest is warned every day
-  until they arrive.
 
 ## Notifications to the owner's phone — `internal/push`
 
