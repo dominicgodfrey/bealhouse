@@ -102,7 +102,8 @@ worth a read rather than a rewrite.
 
 ### 3. The two rooms with no photographs — `/admin/rooms` → a room → Photographs
 
-Back Lavender and Flume Suite currently show a grey placeholder graphic. Every other
+Back Lavender and Flume Suite currently show the inn's mark and the room's name
+in place of a photograph. Every other
 room's pictures came off the inn's current website — and every picture that site
 has is in already, checked photograph by photograph on 2026-09-09, so there is
 nothing more to take from it. These two rooms need a phone.
