@@ -118,11 +118,13 @@ export function SearchForm({ initial, overlay = false }: Props) {
     return () => document.removeEventListener('pointerdown', outside)
   }, [open, overlay])
 
-  function submit() {
+  function submit(fromKeyboard: boolean) {
     // Nothing to search for yet: show the calendar rather than refusing. This
     // is the "closed until Search is clicked" half of the picker's contract.
+    // Focus follows it in only from the keyboard, as for the Dates button: a
+    // tap that moved focus would scroll the panel to the day it landed on.
     if (!checkin || !checkout) {
-      setFocusCalendar(true)
+      setFocusCalendar(fromKeyboard)
       setOpen(true)
       return
     }
@@ -137,7 +139,19 @@ export function SearchForm({ initial, overlay = false }: Props) {
   return (
     // relative, so an overlaid calendar is positioned against the form rather
     // than against whatever ancestor happens to be positioned.
-    <div ref={form} className="relative flex flex-col gap-3">
+    // Escape closes the calendar from anywhere in the form, not only from a
+    // day: opened with a tap, focus is still on the Dates button. The picker
+    // handles its own Escape first and marks it handled.
+    <div
+      ref={form}
+      className="relative flex flex-col gap-3"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open && !event.defaultPrevented) {
+          event.preventDefault()
+          close()
+        }
+      }}
+    >
       {/* Two columns on a phone with the dates spanning both, rather than three
           stacked rows: one field height saved on the screen with the least. */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_auto_auto]">
@@ -195,7 +209,7 @@ export function SearchForm({ initial, overlay = false }: Props) {
         {/* Never disabled — with no dates it opens the calendar. */}
         <button
           type="button"
-          onClick={submit}
+          onClick={(event) => submit(event.detail === 0)}
           className="rounded-lg bg-neutral-900 px-6 py-3 text-sm font-medium text-white hover:bg-neutral-700"
         >
           Search

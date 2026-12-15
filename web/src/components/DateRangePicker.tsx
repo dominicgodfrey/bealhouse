@@ -178,14 +178,19 @@ export function DateRangePicker({
     if (!wantFocus.current || !calendar.data) return
     wantFocus.current = false
     grid.current?.querySelector<HTMLButtonElement>(`[data-date="${tabStop}"]`)?.focus()
-  }, [tabStop, month, calendar.data])
+    // `choosing` for "Start over", which takes its own button away.
+  }, [tabStop, month, calendar.data, choosing])
 
   function moveTo(date: string) {
     if (date < start) date = start
     if (date > lastDay) date = lastDay
-    // Already there (the first or last day): nothing to move, and a focus
-    // request left pending would fire on the next unrelated render.
-    if (date === tabStop) return
+    // Already the tab stop (the first or last day, or back to it from a day a
+    // click left focus on): focus it here, since no render is coming to do it,
+    // and a focus request left pending would fire on the next unrelated one.
+    if (date === tabStop) {
+      grid.current?.querySelector<HTMLButtonElement>(`[data-date="${date}"]`)?.focus()
+      return
+    }
     const m = startOfMonth(date)
     if (m < month) setMonth(m)
     else if (m > lastShown) setMonth(addMonths(m, -(shown - 1)))
@@ -194,7 +199,11 @@ export function DateRangePicker({
   }
 
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
-    const from = tabStop
+    // From the day that has focus. That is the tab stop, except after a click
+    // on a day that cannot be chosen: the click focuses it without making it
+    // the stop, and the arrows then have to move from the day that has focus
+    // rather than jump back to the stop.
+    const from = (event.target as HTMLElement).dataset.date ?? tabStop
     const weekday = new Date(`${from}T00:00:00Z`).getUTCDay()
     const moves: Record<string, () => string> = {
       ArrowLeft: () => addDays(from, -1),
@@ -310,7 +319,12 @@ export function DateRangePicker({
             <button
               type="button"
               className="mt-3 text-sm text-neutral-600 underline underline-offset-4"
-              onClick={() => onChange(null, null)}
+              onClick={() => {
+                // The button goes with the check-in it clears; focus goes back
+                // to the calendar rather than to the page.
+                wantFocus.current = true
+                onChange(null, null)
+              }}
             >
               Start over
             </button>
