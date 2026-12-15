@@ -201,6 +201,15 @@ func (s *Stripe) Refund(ctx context.Context, in payments.RefundRequest) (string,
 	if err != nil {
 		return "", fmt.Errorf("gateway: refunding %s: %w", in.BookingCode, err)
 	}
+
+	// Created is not sent. A refund Stripe answers as already failed or
+	// cancelled moved no money, and the ledger must not write it down as
+	// returned: an error leaves the job to retry it and the log to say why
+	// (ADV-REFUND-2). One that fails later arrives as refund.failed.
+	if refund.Status == stripe.RefundStatusFailed || refund.Status == stripe.RefundStatusCanceled {
+		return "", fmt.Errorf("gateway: the refund for %s came back %s (%s)",
+			in.BookingCode, refund.Status, refund.FailureReason)
+	}
 	return refund.ID, nil
 }
 

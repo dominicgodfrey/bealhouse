@@ -46,6 +46,19 @@ VALUES (
 ON CONFLICT (stripe_id, status) DO NOTHING
 RETURNING id;
 
+-- A refund the processor accepted and then could not deliver: the card was
+-- closed, or the bank sent it back. The row stays, as the history of what was
+-- tried, and stops counting as money returned. Zero rows means there is no
+-- such refund recorded as succeeded on this booking.
+-- name: FailRefundPayment :one
+UPDATE payments
+SET status = 'failed'
+WHERE booking_id = sqlc.arg(booking_id)
+  AND stripe_id = sqlc.arg(stripe_id)
+  AND kind = 'refund'
+  AND status = 'succeeded'
+RETURNING amount_cents;
+
 -- name: ListPaymentsForBooking :many
 SELECT id, stripe_id, kind, amount_cents, status, created_at,
        coalesce(refund_of, '')::text      AS refund_of,

@@ -565,8 +565,11 @@ being alerted.
   `/etc/default/caddy` change in the same breath as the A records.
 - **Stripe live keys.** The verification matrix in ARCHITECTURE.md was run in
   full against a sandbox on 2026-09-09 and the box runs on sandbox keys. Swap
-  the three keys for the live set, register the webhook on the final domain,
-  and run one success and one decline against it.
+  the three keys for the live set, register the webhook on the final domain
+  for `payment_intent.succeeded`, `payment_intent.payment_failed` **and
+  `refund.failed`** (the sandbox endpoint needs the third added too, if it
+  lists events rather than taking all of them), and run one success and one
+  decline against it.
 - ~~Resend DNS~~ — done: DKIM at `resend._domainkey` and the `send.` subdomain
   at Resend (decision #17, revised). DMARC is `p=none`; tighten it once a few
   weeks of real mail have gone out clean.

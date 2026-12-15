@@ -99,6 +99,32 @@ func (q *Queries) CountBookingOccupancy(ctx context.Context, bookingID *int64) (
 	return count, err
 }
 
+const failRefundPayment = `-- name: FailRefundPayment :one
+UPDATE payments
+SET status = 'failed'
+WHERE booking_id = $1
+  AND stripe_id = $2
+  AND kind = 'refund'
+  AND status = 'succeeded'
+RETURNING amount_cents
+`
+
+type FailRefundPaymentParams struct {
+	BookingID int64
+	StripeID  string
+}
+
+// A refund the processor accepted and then could not deliver: the card was
+// closed, or the bank sent it back. The row stays, as the history of what was
+// tried, and stops counting as money returned. Zero rows means there is no
+// such refund recorded as succeeded on this booking.
+func (q *Queries) FailRefundPayment(ctx context.Context, arg FailRefundPaymentParams) (int64, error) {
+	row := q.db.QueryRow(ctx, failRefundPayment, arg.BookingID, arg.StripeID)
+	var amount_cents int64
+	err := row.Scan(&amount_cents)
+	return amount_cents, err
+}
+
 const getBookingForPayment = `-- name: GetBookingForPayment :one
 SELECT
   b.id,
