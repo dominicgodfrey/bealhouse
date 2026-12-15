@@ -194,7 +194,7 @@ what does not sound like the inn.
 | Balance receipt | seven days before arrival, when that charge succeeds |
 | Balance failed | when that card is refused |
 | Cancellation refund | when a stay is cancelled, refund or not |
-| Checkout reminder | the morning a guest leaves |
+| Checkout reminder | 7am on the morning a guest leaves |
 | Payment request | when a phone booking is emailed a link to pay |
 
 - **Press Preview before saving.** It renders the draft — the words currently in
@@ -214,8 +214,8 @@ Already set, and worth confirming rather than changing:
 | | Now |
 |---|---|
 | Tax rate | 8.5% (NH Meals & Rooms) |
-| Check-in from | 3:00pm |
-| Check-out by | 11:00am |
+| Check-in from | 3pm |
+| Check-out by | 11am |
 | Shortest stay | 2 nights |
 | Longest stay | 31 nights |
 | Book up to (months ahead) | 6 months; the latest arrival a guest can book online. Your own bookings in the console are not limited |

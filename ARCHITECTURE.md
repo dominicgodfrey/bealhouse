@@ -193,8 +193,8 @@ deciding when a job is due is a bug that only shows up under load.
 |---|---|
 | `hold.sweep` | every minute — delete expired `kind='hold'` rows, then expire the pending bookings behind them. *Durable since step 4; the step-3 ticker is gone* |
 | `balance.charge` | **Built.** T-7 — off-session charge against the card saved at booking; on failure flag `balance_charge_failed_at` and mail the guest. A decline is an outcome, not a job failure: returned as an error the runner would retry hourly and mail the same guest every time. A network error *is* returned, because the money may have moved and this server does not know |
-| `checkout.remind` | **Built.** The departure-morning note — checkout time and the inn's goodbye, in the guest's inbox before they wake up on the day they leave. Every **fifteen** minutes rather than the balance jobs' hour, because those only have to land inside the right day and this one is meant to land at the start of it. **Matches the checkout date exactly**, where the T-8 warning uses a threshold to catch up: a late warning still works, a "you are leaving today" that arrives after the guest got home does not, so a day the server spent entirely off is a note that does not go out. `checkout_email_sent_at` is set in the same transaction that queues the mail |
-| `email.send` | queued sends with exponential backoff retry. *Built: `internal/email` renders and the runner delivers. `Resend` implements `Sender` over plain `net/http` and takes over as soon as `RESEND_API_KEY` and `EMAIL_FROM` are set; until then `LogSender` writes each message to the log and says plainly that nothing was sent* |
+| `checkout.remind` | **Built.** The departure-morning note — checkout time and the inn's goodbye, in the guest's inbox in the morning of the day they leave: from **7am America/New_York** (`booking.CheckoutHour`), not midnight, when the day first matches and when it used to go. Every **fifteen** minutes so it lands within a quarter hour of that. **Matches the checkout date exactly**, where the balance charge uses a threshold to catch up: a late charge still works, a "you are leaving today" that arrives after the guest got home does not, so a day the server spent entirely off is a note that does not go out. `checkout_email_sent_at` is set in the same transaction that queues the mail |
+| `email.send` | queued sends with exponential backoff retry. *Built: `internal/email` renders and the runner delivers. `Resend` implements `Sender` over plain `net/http` and takes over as soon as `RESEND_API_KEY` and `EMAIL_FROM` are set; until then `LogSender` writes each message to the log and says plainly that nothing was sent — in dev only. With any other `ENV`, `HeldSender` fails every send instead, so messages stay queued with the reason in `last_error` and go out once the key is set, rather than being counted as delivered and deleted. Each message carries an id from which the `Idempotency-Key` header is built, so a retry after a lost answer is not a second email, and replies go to `EMAIL_REPLY_TO` (default: the inn's public address)* |
 | `rates.rebuild` | **Built.** Monthly, and on season save once admin exists — regenerate the nightly calendar 24 months forward. Nothing breaks on the day it stops: the horizon just creeps closer until a guest planning next autumn finds no price and the room drops out of the search with no error anywhere |
 | `push.send` | **Built.** One queued notification fanned out to every browser the console is signed in on, so a booking reaches the owner's handset while the console is shut. Deliberately not one job per subscription: the thing being retried is the notification, and with two handsets re-sending to the one that already had it is the cheaper half of that trade. A push service answering 404 or 410 means the browser is gone, which is the one failure that must not be retried — the row is deleted instead |
 | ~~`backup.verify`~~ | **Not a job on this runner.** It is `bealhouse-verify.timer`, weekly, shelling out to `restore.sh drill`. Written here first and moved because the drill wants `CREATE DATABASE`, `pg_restore` and a scratch directory — which the hardened unit serving the public internet should not have — runs for minutes rather than inside a transaction, and proves a backup that is itself a systemd timer. See [deploy/README.md](deploy/README.md) |
@@ -427,7 +427,7 @@ Dependency-ordered, not deadline-driven (single launch).
 4. **Payments** ← **IN PROGRESS, and further along than "needs keys" suggested.** Built and tested:
    the `payments` ledger, the `jobs` runner, the `stripe_events` idempotency table, the state
    machine, `POST /api/bookings/{code}/payment-intent`, the signature-verified
-   `POST /webhooks/stripe`, the `balance.warn` and `balance.charge` jobs, the confirmation and
+   `POST /webhooks/stripe`, the `balance.warn` (since withdrawn) and `balance.charge` jobs, the confirmation and
    receipt mail queued inside the transactions that earn it, and the Payment Element with the
    return-polling page behind it.
 
@@ -478,8 +478,8 @@ Dependency-ordered, not deadline-driven (single launch).
      dates are formatted by `email.Money` and `email.Day` rather than by a second copy of those
      rules. The inn's mark is drawn in vector primitives, the same geometry as `logo.svg`.
 
-   - **The departure-morning note** (`checkout.remind`), the seventh message. It goes out in the
-     first minutes of the day a guest leaves, carrying the checkout hour from `settings` rather
+   - **The departure-morning note** (`checkout.remind`), the seventh message. It goes out at 7am
+     on the day a guest leaves, carrying the checkout hour from `settings` rather
      than baked into the words, so the sentence about it stays true when the owner changes the
      setting. It carries no money at all: a stay reaching it has been paid in full, and a guest
      whose card was refused has had the `balance_failed` message instead.
@@ -820,7 +820,7 @@ test that asserts a caller never sees anything except success or a clean "room t
 --forward-to localhost:8080/webhooks/stripe`) for the full
 matrix: success, decline, 3DS required, duplicate webhook delivery (must be idempotent), out-of-order
 delivery. Critically, use **Stripe Test Clocks** to fast-forward a real test booking through T-8 and
-T-7 and verify the warning email, the off-session charge, and the failure path — this is the only
+T-7 and verify the off-session charge, its receipt, and the failure path (the T-8 warning email it once covered is withdrawn) — this is the only
 honest way to test decision #6 without waiting a week.
 
 **End-to-end** *(built, less the parts that need an account)* — Playwright in `web/e2e/`, run by CI

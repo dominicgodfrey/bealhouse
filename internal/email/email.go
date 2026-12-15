@@ -5,11 +5,10 @@
 // provider having a bad afternoon must delay a confirmation rather than fail a
 // booking (ARCHITECTURE.md, "The job runner").
 //
-// **The templates are deliberately blank.** Each one carries its subject, the
-// shared shell, and a single line saying what it is for. The words a guest
-// actually reads are the owner's to write, the same way room descriptions and
-// photos are, and a plausible-looking draft left in place is one somebody has
-// to remember to replace before launch.
+// **The shipped templates are a starting point, written to be edited.** They
+// used to ship blank; the owner asked for real sentences to begin from. The
+// words a guest reads are still the owner's, the same way room descriptions and
+// photos are: an edit saved in the console overrides the file (custom.go).
 package email
 
 import (

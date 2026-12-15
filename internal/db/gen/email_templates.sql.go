@@ -60,7 +60,7 @@ ORDER BY name
 //
 // Only the overridden ones: the full list of messages is a property of the
 // binary (internal/email.Names), and the console reads this to find out which
-// of them have been written and which still ship blank.
+// of them have been written and which still use the shipped copy.
 func (q *Queries) ListEmailTemplates(ctx context.Context) ([]EmailTemplate, error) {
 	rows, err := q.db.Query(ctx, listEmailTemplates)
 	if err != nil {

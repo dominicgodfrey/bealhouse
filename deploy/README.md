@@ -225,6 +225,10 @@ STRIPE_WEBHOOK_SECRET=
 STRIPE_PUBLISHABLE_KEY=
 RESEND_API_KEY=
 EMAIL_FROM=
+# Optional: where guests' replies go. Empty means info@thebealhouse.com, the
+# address the site publishes. Without RESEND_API_KEY and EMAIL_FROM, mail is
+# held in the queue (ENV=production) and goes out once they are set.
+EMAIL_REPLY_TO=
 OWNER_EMAIL=
 ```
 

@@ -1,8 +1,8 @@
 // Package jobs is the durable background worker: one Postgres table, polled.
 //
 // ARCHITECTURE.md's job runner, and deliberately not a queue server. The work
-// this inn has to do in the background — reclaim a lapsed hold, warn a guest
-// their card is about to be charged, charge it — is measured in a handful of
+// this inn has to do in the background — reclaim a lapsed hold, charge a
+// balance at T-7, write to a guest leaving today — is measured in a handful of
 // rows a day. What matters is that none of it is lost when the process
 // restarts, and that two servers could run it without doing anything twice.
 // A table with FOR UPDATE SKIP LOCKED gives both, and there is nothing else to

@@ -803,7 +803,9 @@ only the last two steps need one.
   records are in place. Half a
   configuration logs an error and is treated as none: the binary still starts,
   because the reason mail is queued at all is that email must never stop the inn
-  taking bookings.
+  taking bookings. **"None" means `LogSender` only in dev**; any other `ENV`
+  gets `HeldSender`, which fails each send so the message stays queued until
+  the key is back, rather than being logged, counted as sent and deleted.
 - The Payment Element, and the return-polling page behind it.
 
 **`gateway.Stripe` has been through the whole verification matrix against a
