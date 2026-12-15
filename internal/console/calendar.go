@@ -180,6 +180,9 @@ func (o *Ops) Block(ctx context.Context, in NewBlock) (int64, error) {
 	if errors.Is(err, occupancy.ErrRoomTaken) {
 		return 0, badf("something already has that room for part of those dates")
 	}
+	if noSuchRoom(err) {
+		return 0, badf("that room is not there any more; reload the page")
+	}
 	if err != nil {
 		return 0, fmt.Errorf("console: blocking room %d: %w", in.RoomID, err)
 	}

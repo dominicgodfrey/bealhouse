@@ -33,10 +33,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	db "bealhouse/internal/db/gen"
@@ -271,4 +273,16 @@ func notFound(err error) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+// fitsColumn reports whether a figure the owner sent fits the integer column
+// it is going into. Past that it wraps round on the way in, and a price of
+// $42,949,772.96 is saved as $100.00 with nothing said (P3-OWNER-5).
+func fitsColumn(n int64) bool { return n >= math.MinInt32 && n <= math.MaxInt32 }
+
+// noSuchRoom reports whether err is a write naming a room that is not there,
+// which the screens never send but a stale tab after a room was removed could.
+func noSuchRoom(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23503" && strings.Contains(pg.ConstraintName, "room_id")
 }

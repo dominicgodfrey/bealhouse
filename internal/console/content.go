@@ -480,6 +480,9 @@ func (o *Ops) SaveMenu(ctx context.Context, sections []MenuSection) error {
 			if i.PriceCents < 0 {
 				return badf("%q cannot cost less than nothing", i.Name)
 			}
+			if !fitsColumn(i.PriceCents) {
+				return badf("%q costs more than the menu can show; check the price", i.Name)
+			}
 		}
 	}
 

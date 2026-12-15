@@ -116,3 +116,56 @@ func TestAManualRefundSentTwiceUnderOneNameIsQueuedOnce(t *testing.T) {
 		t.Errorf("a malformed name: err = %v, want a BadRequest", err)
 	}
 }
+
+// Figures past what the columns hold wrapped round on the way in: a dish at
+// $999,999,999.99 was saved at $12,157,521.91, and a nightly price could come
+// back as a different, plausible one. A room that does not exist reached the
+// foreign key and came back as "something went wrong" (P3-OWNER-5). Each is a
+// sentence now, and nothing is saved.
+func TestOwnerFiguresTheTablesCannotHoldAreRefused(t *testing.T) {
+	cases := map[string]func(*console.Ops) error{
+		"a dish priced past the column": func(o *console.Ops) error {
+			return o.SaveMenu(context.Background(), []console.MenuSection{{
+				Name:  "Mains",
+				Items: []console.MenuItem{{Name: "Lobster", PriceCents: 99_999_999_999, Available: true}},
+			}})
+		},
+		"a night priced past the column": func(o *console.Ops) error {
+			_, err := o.PreviewSeason(context.Background(), console.SaveSeason{
+				Name: "Too dear", StartsOn: date(10), EndsOn: date(12), Priority: 1,
+				Prices: map[string]int64{"1": 4_294_977_296},
+			})
+			return err
+		},
+		"a priority past the column": func(o *console.Ops) error {
+			_, err := o.PreviewSeason(context.Background(), console.SaveSeason{
+				Name: "Pushy", StartsOn: date(10), EndsOn: date(12), Priority: 1 << 32,
+			})
+			return err
+		},
+		"a minimum stay past the column": func(o *console.Ops) error {
+			stay := 1<<32 + 2
+			_, err := o.PreviewSeason(context.Background(), console.SaveSeason{
+				Name: "Long", StartsOn: date(10), EndsOn: date(12), Priority: 1, MinStay: &stay,
+			})
+			return err
+		},
+		"a price for a room that does not exist": func(o *console.Ops) error {
+			_, err := o.PreviewSeason(context.Background(), console.SaveSeason{
+				Name: "Ghost", StartsOn: date(10), EndsOn: date(12), Priority: 1,
+				Prices: map[string]int64{"987654": 10000},
+			})
+			return err
+		},
+		"a block on a room that does not exist": func(o *console.Ops) error {
+			_, err := o.Block(context.Background(), console.NewBlock{RoomID: 987654, From: date(10), To: date(11)})
+			return err
+		},
+	}
+	for name, try := range cases {
+		t.Run(name, func(t *testing.T) {
+			o, _ := ops(t)
+			refusal(t, try(o), "")
+		})
+	}
+}
