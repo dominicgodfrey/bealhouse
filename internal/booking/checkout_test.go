@@ -227,3 +227,60 @@ func TestCheckoutEmailExpiresWithItsDay(t *testing.T) {
 		t.Errorf("expires %s, want midnight at the inn after the checkout day (%s)", notAfter, want)
 	}
 }
+
+// queuedCheckoutOutstanding reads the figure a departure email was queued with.
+func queuedCheckoutOutstanding(t *testing.T, ctx context.Context, b Beginner, code string) string {
+	t.Helper()
+
+	var owed *string
+	if err := conn(t, b).QueryRow(ctx, `
+		SELECT payload->'data'->>'Outstanding' FROM jobs
+		WHERE kind = $1 AND payload->'data'->>'Code' = $2`,
+		email.JobKind, code).Scan(&owed); err != nil {
+		t.Fatalf("reading the queued balance: %v", err)
+	}
+	if owed == nil {
+		return ""
+	}
+	return *owed
+}
+
+// A guest who still owes money on the morning they leave — a refused balance
+// nobody settled, a phone booking never paid — is told the figure and asked to
+// settle it, not told there is nothing to do on the way out.
+func TestCheckoutEmailNamesABalanceStillOwed(t *testing.T) {
+	ctx, q, b := setup(t)
+	made := leaving(t, ctx, b)
+
+	var total, paid int64
+	if err := conn(t, b).QueryRow(ctx, `
+		UPDATE bookings SET amount_paid_cents = total_cents / 2 WHERE code = $1
+		RETURNING total_cents, amount_paid_cents`, made.Code).Scan(&total, &paid); err != nil {
+		t.Fatalf("leaving half the stay unpaid: %v", err)
+	}
+
+	if _, err := SendCheckoutEmails(ctx, q, b, day(202)); err != nil {
+		t.Fatalf("sending the checkout emails: %v", err)
+	}
+	if got, want := queuedCheckoutOutstanding(t, ctx, b, made.Code), email.Money(total-paid); got != want {
+		t.Errorf("queued with outstanding %q, want %q", got, want)
+	}
+}
+
+// Paid in full, the message carries no money and keeps its usual words.
+func TestCheckoutEmailForAStayPaidInFullNamesNoBalance(t *testing.T) {
+	ctx, q, b := setup(t)
+	made := leaving(t, ctx, b)
+
+	if _, err := conn(t, b).Exec(ctx,
+		"UPDATE bookings SET amount_paid_cents = total_cents WHERE code = $1", made.Code); err != nil {
+		t.Fatalf("paying the stay in full: %v", err)
+	}
+
+	if _, err := SendCheckoutEmails(ctx, q, b, day(202)); err != nil {
+		t.Fatalf("sending the checkout emails: %v", err)
+	}
+	if got := queuedCheckoutOutstanding(t, ctx, b, made.Code); got != "" {
+		t.Errorf("a stay paid in full was queued with outstanding %q", got)
+	}
+}

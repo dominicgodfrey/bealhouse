@@ -149,11 +149,13 @@ type OwnerBalanceFailedData struct {
 
 // CheckoutReminderData reaches the guest on the morning they leave.
 //
-// It carries no money at all, deliberately. A stay that gets this far has been
-// paid in full — at booking on a short-notice stay, or at T-7 — and a guest
-// whose card was refused has had the balance_failed message instead. Putting a
-// figure here would either repeat that conversation or start a new one on the
-// morning somebody is trying to leave.
+// Most stays that get this far are paid in full, at booking on a short-notice
+// stay or at T-7, and the message carries no money. Not all of them: a balance
+// the card refused at T-7 and nobody settled since, or a phone booking with
+// nothing recorded against it, is still owed on the day they leave. Telling
+// that guest there is nothing to do on the way out is the inn contradicting
+// its own console, so Outstanding carries the figure and the copy asks them to
+// settle it first.
 type CheckoutReminderData struct {
 	Code      string   `json:"Code"`
 	GuestName string   `json:"GuestName"`
@@ -167,6 +169,13 @@ type CheckoutReminderData struct {
 	// "11am". Passed rather than written into the copy, so the sentence
 	// about it stays true when the owner changes the setting.
 	CheckoutTime string `json:"CheckoutTime"`
+
+	// Outstanding is what is still owed on the stay (total less gross
+	// collected, as the console computes it), formatted. Empty when nothing
+	// is, which is how the template tells the two letters apart. A phone
+	// booking paid in cash at the desk reads as owed, since cash is never
+	// recorded here; the owner chose that over saying nothing.
+	Outstanding string `json:"Outstanding,omitempty"`
 }
 
 // PaymentRequestData asks a guest to pay for a stay the owner took on the

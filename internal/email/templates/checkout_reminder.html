@@ -7,8 +7,10 @@
     catch up: a "you are leaving today" that arrives after they got home is
     worse than nothing.
 
-    It carries no money at all. A stay reaching this point has been paid in
-    full, and a guest whose card was refused has had balance_failed instead.
+    It carries money only when some is still owed: a balance the card refused
+    at T-7 and nobody settled since, or a phone booking with nothing recorded
+    against it. That guest is asked to settle it before leaving, and is not
+    told there is nothing to do on the way out. Outstanding is empty otherwise.
 
     CheckoutTime comes from settings rather than being written into the words,
     so the sentence stays true when the owner changes the hour.
@@ -19,11 +21,19 @@
     We hope you have slept well and enjoyed your {{if eq .Data.Nights "1"}}night{{else}}{{.Data.Nights}} nights{{end}} with us.
   </p>
 
+  {{if .Data.Outstanding}}
+  <p style="margin:0 0 16px 0;">
+    Checkout is at <strong>{{.Data.CheckoutTime}}</strong> today. Your balance of
+    <strong>{{.Data.Outstanding}}</strong> is still open. Please settle it with us before you
+    leave. If you would like to leave a bag with us for the day, just ask.
+  </p>
+  {{else}}
   <p style="margin:0 0 16px 0;">
     Checkout is at <strong>{{.Data.CheckoutTime}}</strong> today. There is no need to do
     anything on your way out. Leave the key in the room and we will see to the rest. If you
     would like to leave a bag with us for the day, just ask.
   </p>
+  {{end}}
 
   <p style="margin:0;">
     Thank you for staying at The Beal House. You would be very welcome back.

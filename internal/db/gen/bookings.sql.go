@@ -310,7 +310,9 @@ SELECT
   b.checkin,
   b.checkout,
   g.email AS guest_email,
-  coalesce(b.guest_name, g.name)::text AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name,
+  b.total_cents,
+  b.amount_paid_cents
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'
@@ -320,12 +322,14 @@ ORDER BY b.id
 `
 
 type ListBookingsDueForCheckoutEmailRow struct {
-	ID         int64
-	Code       string
-	Checkin    pgtype.Date
-	Checkout   pgtype.Date
-	GuestEmail string
-	GuestName  string
+	ID              int64
+	Code            string
+	Checkin         pgtype.Date
+	Checkout        pgtype.Date
+	GuestEmail      string
+	GuestName       string
+	TotalCents      int64
+	AmountPaidCents int64
 }
 
 // Confirmed stays leaving on a given day that have not had their departure
@@ -342,6 +346,10 @@ type ListBookingsDueForCheckoutEmailRow struct {
 // message wants a list per booking, and one query cannot be both without
 // either an aggregate here or duplicate bookings to fold up in Go — so the
 // rooms are loaded per guest, in the same transaction that queues the mail.
+//
+// The money is here so the message can tell a guest who still owes something
+// (a refused balance, a phone booking never settled) to settle it before they
+// go, instead of telling them there is nothing to do.
 func (q *Queries) ListBookingsDueForCheckoutEmail(ctx context.Context, onDate pgtype.Date) ([]ListBookingsDueForCheckoutEmailRow, error) {
 	rows, err := q.db.Query(ctx, listBookingsDueForCheckoutEmail, onDate)
 	if err != nil {
@@ -358,6 +366,8 @@ func (q *Queries) ListBookingsDueForCheckoutEmail(ctx context.Context, onDate pg
 			&i.Checkout,
 			&i.GuestEmail,
 			&i.GuestName,
+			&i.TotalCents,
+			&i.AmountPaidCents,
 		); err != nil {
 			return nil, err
 		}

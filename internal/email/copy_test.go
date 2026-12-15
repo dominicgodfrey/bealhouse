@@ -92,3 +92,30 @@ func TestABookingWithNothingTakenIsNotCalledPaid(t *testing.T) {
 		t.Error("the guest's confirmation of a console booking calls the whole stay a balance")
 	}
 }
+
+// The departure email tells a guest who still owes money to settle it before
+// leaving, and never that there is nothing to do; paid in full, it keeps the
+// usual words. The text part says the same as the HTML.
+func TestTheDepartureEmailAsksForAnOpenBalance(t *testing.T) {
+	owed := renderWith(t, CheckoutReminder, CheckoutReminderData{
+		Nights: "2", CheckoutTime: "11am", Outstanding: "$162.75",
+	})
+	for _, part := range []struct{ name, body string }{{"HTML", owed.HTML}, {"text", owed.Text}} {
+		if !strings.Contains(part.body, "$162.75") || !strings.Contains(part.body, "Please settle it with us before you") {
+			t.Errorf("%s part of an owed stay's departure email does not ask for the balance:\n%s", part.name, part.body)
+		}
+		if strings.Contains(part.body, "no need to do") {
+			t.Errorf("%s part tells a guest who owes money there is nothing to do", part.name)
+		}
+	}
+
+	paid := renderWith(t, CheckoutReminder, CheckoutReminderData{Nights: "2", CheckoutTime: "11am"})
+	for _, part := range []struct{ name, body string }{{"HTML", paid.HTML}, {"text", paid.Text}} {
+		if !strings.Contains(part.body, "no need to do") {
+			t.Errorf("%s part of a paid stay's departure email lost its usual words", part.name)
+		}
+		if strings.Contains(part.body, "balance") {
+			t.Errorf("%s part of a paid stay's departure email mentions a balance", part.name)
+		}
+	}
+}

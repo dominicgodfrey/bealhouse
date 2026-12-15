@@ -156,6 +156,10 @@ WHERE b.status = 'pending'
 -- message wants a list per booking, and one query cannot be both without
 -- either an aggregate here or duplicate bookings to fold up in Go — so the
 -- rooms are loaded per guest, in the same transaction that queues the mail.
+--
+-- The money is here so the message can tell a guest who still owes something
+-- (a refused balance, a phone booking never settled) to settle it before they
+-- go, instead of telling them there is nothing to do.
 -- name: ListBookingsDueForCheckoutEmail :many
 SELECT
   b.id,
@@ -163,7 +167,9 @@ SELECT
   b.checkin,
   b.checkout,
   g.email AS guest_email,
-  coalesce(b.guest_name, g.name)::text AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name,
+  b.total_cents,
+  b.amount_paid_cents
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'

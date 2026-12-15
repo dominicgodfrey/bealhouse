@@ -115,6 +115,13 @@ func remindOne(
 	c := d.Checkout.Time
 	dayOut := time.Date(c.Year(), c.Month(), c.Day()+1, 0, 0, 0, 0, civil.Location())
 
+	// Total less gross collected, like the console's figure: a refund (a
+	// goodwill gesture, a second payment sent back) never makes a stay owed.
+	var owed string
+	if d.AmountPaidCents < d.TotalCents {
+		owed = email.Money(d.TotalCents - d.AmountPaidCents)
+	}
+
 	if err := email.Queue(ctx, q, email.Envelope{
 		To:       d.GuestEmail,
 		NotAfter: &dayOut,
@@ -127,6 +134,7 @@ func remindOne(
 			Checkout:     email.Day(d.Checkout.Time),
 			Nights:       fmt.Sprint(civil.Nights(d.Checkin.Time, d.Checkout.Time)),
 			CheckoutTime: checkoutTime,
+			Outstanding:  owed,
 		},
 	}); err != nil {
 		return err
