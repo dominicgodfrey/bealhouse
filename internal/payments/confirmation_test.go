@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"bealhouse/internal/booking"
 	"bealhouse/internal/email"
 )
 
@@ -214,5 +215,51 @@ func TestBalanceChargeDoesNotResendTheConfirmation(t *testing.T) {
 
 	if queued := queuedMail(t, ctx, tx, email.BookingConfirmation, made.Code); len(queued) != 1 {
 		t.Errorf("%d confirmations queued, want the one from the deposit", len(queued))
+	}
+}
+
+// Decision #24, as the guest reads it. A payment started on the pay page can
+// land after the hold ran out and the grace period passed, when the hold page
+// already says the hold ran out. If the room is still free that payment
+// confirms the stay, and the page only says "we will email your confirmation"
+// rather than "nothing was charged" because this is true: the ordinary
+// confirmation goes out, once, for the money that was taken.
+func TestALatePaymentThatConfirmsALapsedHoldSendsTheConfirmation(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := held(t, ctx, tx)
+
+	before := state(t, ctx, q, made.Code)
+	if err := StartPayment(ctx, q, before.ID, "pi_late_"+made.Code); err != nil {
+		t.Fatalf("starting payment: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE bookings
+		SET payment_started_at = now() - (SELECT payment_grace_minutes * interval '1 minute' FROM settings)
+		                                - interval '1 minute'
+		WHERE id = $1`, before.ID); err != nil {
+		t.Fatalf("ageing the payment attempt: %v", err)
+	}
+	sweepHold(t, ctx, q, tx, made.Code)
+	if s := state(t, ctx, q, made.Code).Status; s != booking.StatusExpired {
+		t.Fatalf("status %q before the payment lands, want expired: the page has told the guest the hold ran out", s)
+	}
+
+	got, err := RecordCharge(ctx, tx, deposit(made, "pi_late_"+made.Code))
+	if err != nil {
+		t.Fatalf("recording the late payment: %v", err)
+	}
+	if got.Outcome != Confirmed {
+		t.Fatalf("outcome %q, want %q: the room was still free", got.Outcome, Confirmed)
+	}
+
+	queued := queuedMail(t, ctx, tx, email.BookingConfirmation, made.Code)
+	if len(queued) != 1 {
+		t.Fatalf("%d confirmations queued for a lapsed hold the late payment confirmed, want 1", len(queued))
+	}
+	if to, _ := queued[0]["to"].(string); to != "ada@example.com" {
+		t.Errorf("confirmation addressed to %q", to)
+	}
+	if got := field(t, queued[0], "PaidNow"); got != email.Money(made.Quote.DepositCents) {
+		t.Errorf("PaidNow is %q, want the deposit", got)
 	}
 }
