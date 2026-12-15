@@ -179,6 +179,19 @@ func stayPaid(b db.GetBookingForPaymentRow) int64 {
 // less keep — the processor's cut on a guest's cancellation, which the inn
 // keeps whatever went back before it, and zero on the owner's manual refund.
 func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refund, keep int64) (int64, error) {
+	// A request for everything still held is already waiting, and it will
+	// send whatever any other refund would have (ADV-REFUND-3).
+	everything, err := q.QueuedFullRefund(ctx, db.QueuedFullRefundParams{
+		JobKind: RefundJobKind,
+		Code:    b.Code,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("payments: reading the refunds queued on %s: %w", b.Code, err)
+	}
+	if everything {
+		return 0, nil
+	}
+
 	already, err := q.SumRefundsForBooking(ctx, db.SumRefundsForBookingParams{
 		BookingID: b.ID,
 		JobKind:   RefundJobKind,
