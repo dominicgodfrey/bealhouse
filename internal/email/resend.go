@@ -102,6 +102,11 @@ func (r *Resend) Send(ctx context.Context, to string, msg Message) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+r.apiKey)
 	req.Header.Set("Content-Type", "application/json")
+	// Resend's own header for this. A send it has already accepted under this
+	// key, within a day, is answered with the original rather than sent again.
+	if msg.IdempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", msg.IdempotencyKey)
+	}
 
 	resp, err := r.client.Do(req)
 	if err != nil {

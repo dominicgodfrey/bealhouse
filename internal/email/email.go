@@ -101,6 +101,10 @@ type Brand struct {
 type Message struct {
 	Subject string
 	HTML    string
+
+	// IdempotencyKey, when set, is sent to the provider so a retried send it
+	// already accepted is not delivered twice. See idempotencyKey.
+	IdempotencyKey string
 }
 
 // Renderer renders templates against one brand.

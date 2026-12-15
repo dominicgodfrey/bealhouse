@@ -2,6 +2,9 @@ package email
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,6 +68,12 @@ type Envelope struct {
 	To       string `json:"to"`
 	Template string `json:"template"`
 	Data     any    `json:"data,omitempty"`
+
+	// ID names this one message for its whole life in the queue, retries
+	// included, and is what the provider's idempotency key is built from. Set
+	// by Queue; a message queued before it existed has none and is sent
+	// without a key, as everything was before.
+	ID string `json:"id,omitempty"`
 }
 
 // Queue schedules a message. It never sends inline.
@@ -78,6 +87,13 @@ func Queue(ctx context.Context, q *db.Queries, env Envelope) error {
 	}
 	if env.Template == "" {
 		return fmt.Errorf("email: no template for %q", env.To)
+	}
+	if env.ID == "" {
+		var id [16]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			return fmt.Errorf("email: naming %q: %w", env.Template, err)
+		}
+		env.ID = hex.EncodeToString(id[:])
 	}
 
 	// No unique key: two confirmations for two different bookings are two
@@ -107,6 +123,7 @@ func (r *Renderer) Handler(sender Sender) func(context.Context, []byte) error {
 		if err != nil {
 			return err
 		}
+		msg.IdempotencyKey = idempotencyKey(env, msg)
 		// The template and not the recipient. The error is what reaches the
 		// log at Error level, and from there Sentry; the address stays in the
 		// job's own payload, where whoever is reading the failure can see it
@@ -116,4 +133,28 @@ func (r *Renderer) Handler(sender Sender) func(context.Context, []byte) error {
 		}
 		return nil
 	}
+}
+
+// idempotencyKey lets the provider recognise a retry of a send it already took.
+//
+// A retry happens whenever Send's answer is lost rather than negative: the
+// provider accepted the message and then the client timed out, or the process
+// died between Send returning and the job being deleted. Without a key the
+// guest gets the message twice.
+//
+// The envelope's id alone would be enough for that, except that the provider
+// refuses a known key arriving with a different body, and the body can change
+// between attempts: the owner may save new copy while a message waits in the
+// queue. That refusal would fail the job forever. So the rendered message is in
+// the key too, and an edit between attempts makes a new key; the worst case is
+// the duplicate this whole thing guards against, never a stuck message.
+//
+// Best-effort and nothing more: the provider holds a key for a day, which
+// covers every retry that matters, and an envelope with no id gets no key.
+func idempotencyKey(env Envelope, msg Message) string {
+	if env.ID == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(env.To + "\x00" + msg.Subject + "\x00" + msg.HTML))
+	return "email/" + env.ID + "/" + hex.EncodeToString(sum[:8])
 }

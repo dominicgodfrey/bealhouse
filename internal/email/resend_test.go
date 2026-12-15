@@ -139,3 +139,27 @@ func TestResendOmitsAnEmptyReplyTo(t *testing.T) {
 		t.Errorf("body carries a reply_to with nothing in it: %s", body)
 	}
 }
+
+// The key reaches Resend in its documented header, and a message with none
+// sends no header (EMAIL-6).
+func TestResendSendsTheIdempotencyKey(t *testing.T) {
+	var req http.Request
+	var body []byte
+	sender := resendStub(t, http.StatusOK, `{"id":"x"}`, &req, &body)
+
+	if err := sender.Send(context.Background(), "guest@example.com",
+		Message{Subject: "s", HTML: "<p>h</p>", IdempotencyKey: "email/abc/123"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if got := req.Header.Get("Idempotency-Key"); got != "email/abc/123" {
+		t.Errorf("Idempotency-Key = %q", got)
+	}
+
+	if err := sender.Send(context.Background(), "guest@example.com",
+		Message{Subject: "s", HTML: "<p>h</p>"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if _, ok := req.Header["Idempotency-Key"]; ok {
+		t.Error("a message with no key sent an empty Idempotency-Key header")
+	}
+}
