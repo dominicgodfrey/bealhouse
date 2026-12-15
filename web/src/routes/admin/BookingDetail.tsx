@@ -404,7 +404,7 @@ function Cancel({
             <Line label="Back to the guest" cents={refund.refundCents} strong />
             <p className="text-sm text-neutral-600">
               {refund.late
-                ? 'Inside seven days, so the deposit is forfeit (decision #9).'
+                ? 'Inside seven days, so the deposit is forfeit.'
                 : 'More than seven days out, so everything comes back less the card processor’s cut.'}
             </p>
           </div>
