@@ -79,6 +79,18 @@ func run(cfg config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Production settings that would boot and do the wrong thing in front of a
+	// guest stop the start here, all reasons at once. The warnings go out at
+	// error level so they reach Sentry: test keys left in at the cutover are
+	// the mistake nobody would otherwise see.
+	warnings, err := cfg.Check()
+	for _, w := range warnings {
+		slog.Error(w)
+	}
+	if err != nil {
+		return err
+	}
+
 	pool, err := connectDB(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err

@@ -233,6 +233,19 @@ set unless no Stripe variable is configured *and* `ENV` is dev, but the reason i
 is checked at all is that `ENV` defaults to dev — an unconfigured production
 deploy would otherwise look exactly like a laptop.
 
+**Outside dev the binary also refuses to start** with a `BOOKING_LINK_SECRET`
+shorter than 32 bytes, a `SITE_URL` that is missing or not `https://`, or a
+secret and publishable Stripe key from different modes (`sk_test_` beside
+`pk_live_`). All the reasons come out in one `fatal` line in the journal, and
+`deploy.sh` rolls back to the previous binary when health does not come up.
+Test-mode keys are allowed, since staging runs on them, and logged at error
+level on every start until the live set goes in. Check the secret's length
+before the first deploy that carries this:
+
+```bash
+sudo awk -F= '/^BOOKING_LINK_SECRET=/ { print length(substr($0, index($0, "=") + 1)) }' /etc/bealhouse/env
+```
+
 ### The Caddyfile
 
 ```bash
