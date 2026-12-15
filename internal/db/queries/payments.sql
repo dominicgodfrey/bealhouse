@@ -147,6 +147,18 @@ WHERE booking_id = sqlc.arg(booking_id) AND kind = 'hold';
 --
 -- Still narrower than GetBookingByCode: no rooms, no nightly prices. Nothing on
 -- this path renders a stay.
+-- Take the booking's row lock for the rest of the transaction.
+--
+-- For the writes that decide something from what they read: a cancellation
+-- (and the refund it queues) and the owner's manual refund. Without it two at
+-- once both read the stay as it was, and each queues a refund for money only
+-- one of them can send. The next statement reads whatever the transaction that
+-- held the lock committed.
+-- name: LockBooking :one
+SELECT id FROM bookings
+WHERE code = sqlc.arg(code)
+FOR UPDATE;
+
 -- name: GetBookingForPayment :one
 SELECT
   b.id,

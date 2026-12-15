@@ -68,8 +68,20 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
+	code = strings.ToUpper(strings.TrimSpace(code))
 
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(code)))
+	// The row lock first, so a second cancellation of the same stay — a double
+	// click, two tabs, the guest and the owner at once — waits for this one and
+	// then reads it cancelled. Each refund is its own job, so nothing in the
+	// queue would fold the two together: both would be sent, and the second
+	// would return what the policy keeps.
+	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
+		return Cancellation{}, ErrBookingNotFound
+	} else if err != nil {
+		return Cancellation{}, fmt.Errorf("payments: locking booking %q: %w", code, err)
+	}
+
+	found, err := q.GetBookingForPayment(ctx, code)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Cancellation{}, ErrBookingNotFound
 	}

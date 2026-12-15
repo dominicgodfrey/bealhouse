@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"bealhouse/internal/booking"
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
@@ -431,24 +433,36 @@ func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error 
 		return badf("say how much to refund")
 	}
 
-	// What is left, not the gross: a refund never reduces amount_paid_cents
-	// (decision #25), so checking against it would let a second refund ask for
-	// money that has already gone back, which the processor refuses.
-	left, err := payments.Refundable(ctx, o.q, code)
-	if errors.Is(err, payments.ErrBookingNotFound) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	if amountCents > left {
-		return badf("only %s is left to refund on this booking", email.Money(left))
-	}
+	// Checked and queued under the booking's row lock, which payments.Cancel
+	// takes too. Each refund is its own job, so two sent at once — two taps, or
+	// a refund while the guest cancels — would otherwise each pass the check
+	// below against the same money and both be queued.
+	return o.tx(ctx, func(q *db.Queries) error {
+		if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("console: locking %q: %w", code, err)
+		}
 
-	if err := payments.QueueRefund(ctx, o.q, code, amountCents); err != nil {
-		return fmt.Errorf("console: queueing a refund for %q: %w", code, err)
-	}
-	return nil
+		// What is left, not the gross: a refund never reduces amount_paid_cents
+		// (decision #25), so checking against it would let a second refund ask
+		// for money that has already gone back, which the processor refuses.
+		left, err := payments.Refundable(ctx, q, code)
+		if errors.Is(err, payments.ErrBookingNotFound) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if amountCents > left {
+			return badf("only %s is left to refund on this booking", email.Money(left))
+		}
+
+		if err := payments.QueueRefund(ctx, q, code, amountCents); err != nil {
+			return fmt.Errorf("console: queueing a refund for %q: %w", code, err)
+		}
+		return nil
+	})
 }
 
 // How a manual booking is going to be paid for.
