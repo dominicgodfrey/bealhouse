@@ -259,8 +259,10 @@ cutover restores it.
 **The access log redacts two query parameters**, through the `format filter`
 block: `t`, which is the signed manage-booking link and enough to cancel a
 stay for thirty days after checkout, and `payment_intent_client_secret`, which
-Stripe appends to the return URL. Everything else about the request is logged
-as before. When the Caddyfile on the box is edited by hand, keep that block.
+Stripe appends to the return URL. It also drops the `Referer` header, which
+carries both a second time on every request the manage and payment pages
+make. Everything else about the request is logged as before. When the
+Caddyfile on the box is edited by hand, keep that block.
 
 ### The units
 

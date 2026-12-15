@@ -71,6 +71,15 @@ www.{$BEAL_DOMAIN} {
 		# `payment_intent_client_secret` is what Stripe appends to the return
 		# URL after a card is confirmed. The request is still logged, with the
 		# path and everything else; only those two values are replaced.
+		#
+		# The Referer header carries the same two values a second time. The
+		# manage page keeps `?t=` in its address, and every same-origin request
+		# it makes — the manage API, the PDF, its scripts and photographs —
+		# sends that full address as Referer under strict-origin-when-cross-
+		# origin. Caddy logs request headers, so without this line the token
+		# the uri filter hides is written out in clear beside it. Dropped
+		# rather than rewritten: a same-origin Referer says nothing the uri on
+		# the same line does not.
 		format filter {
 			wrap json
 			fields {
@@ -78,6 +87,7 @@ www.{$BEAL_DOMAIN} {
 					replace t REDACTED
 					replace payment_intent_client_secret REDACTED
 				}
+				request>headers>Referer delete
 			}
 		}
 	}
