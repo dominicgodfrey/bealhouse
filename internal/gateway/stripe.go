@@ -177,7 +177,27 @@ func (s *Stripe) ChargeOffSession(ctx context.Context, in payments.OffSessionReq
 	if err != nil {
 		return payments.Intent{}, declined(err, fmt.Errorf("gateway: charging the balance for %s: %w", in.BookingCode, err))
 	}
-	return asIntent(intent), nil
+
+	// No error is not the same as paid. A card either succeeds or fails on this
+	// call, but the Payment Element's automatic methods can save a bank debit,
+	// which answers "processing" and settles days later or not at all. The
+	// caller records whatever comes back here as collected, so only a
+	// succeeded intent may.
+	switch intent.Status {
+	case stripe.PaymentIntentStatusSucceeded:
+		return asIntent(intent), nil
+	case stripe.PaymentIntentStatusProcessing:
+		return payments.Intent{}, fmt.Errorf("%w: the balance for %s is %s on %s",
+			payments.ErrProcessing, in.BookingCode, intent.Status, intent.ID)
+	default:
+		// Waiting on the guest — a challenge, another card — with nobody there
+		// to give it. That is a refusal in every way that matters: the stay is
+		// flagged and the guest gets a link they can pay by.
+		return payments.Intent{}, &payments.Declined{
+			IntentID: intent.ID,
+			Reason:   "the saved card needs you to complete the payment",
+		}
+	}
 }
 
 // Refund sends money back against a payment that succeeded.
