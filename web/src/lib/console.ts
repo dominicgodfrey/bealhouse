@@ -74,6 +74,8 @@ export type Payment = {
 
 export type RefundQuote = {
   paidCents: number
+  /** Sent or queued before this cancellation. Paid, less this, less retained, is the refund. */
+  alreadyRefundedCents: number
   retainedCents: number
   refundCents: number
   late: boolean

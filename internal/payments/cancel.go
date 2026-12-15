@@ -49,11 +49,14 @@ type Cancellation struct {
 	// processor's cut and getting half.
 	Late bool
 
-	// RetainedCents is what the inn keeps; RefundCents is what goes back. They do
-	// not necessarily add up to what was paid — nothing is retained beyond
-	// max(penalty, processing fee) (decision #26).
-	RetainedCents int64
-	RefundCents   int64
+	// PaidCents, AlreadyRefundedCents, RetainedCents and RefundCents are the
+	// lines a guest reads, and they add up: what was paid, less what had already
+	// gone back before this cancellation, less what the inn keeps, is what this
+	// cancellation sends (see lines).
+	PaidCents            int64
+	AlreadyRefundedCents int64
+	RetainedCents        int64
+	RefundCents          int64
 }
 
 // Cancel cancels a confirmed stay at the guest's request and starts the refund.
@@ -145,7 +148,8 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 	// what is held, or a goodwill refund followed by a cancellation would return
 	// every cent collected (decision #26).
 	fee := pricing.ProcessingFee(stayPaid(found), rate)
-	if refund, err = capAtRefundable(ctx, q, found, refund, fee); err != nil {
+	refund, already, err := capAtRefundable(ctx, q, found, refund, fee)
+	if err != nil {
 		return Cancellation{}, err
 	}
 	if quoted != nil && *quoted != refund {
@@ -179,13 +183,30 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 		return Cancellation{}, fmt.Errorf("payments: committing: %w", err)
 	}
 
+	paid, retained := lines(found, already, refund)
 	return Cancellation{
-		BookingID:     found.ID,
-		Code:          found.Code,
-		Late:          late,
-		RetainedCents: quote.Retained(stayPaid(found), late, rate),
-		RefundCents:   refund,
+		BookingID:            found.ID,
+		Code:                 found.Code,
+		Late:                 late,
+		PaidCents:            paid,
+		AlreadyRefundedCents: already,
+		RetainedCents:        retained,
+		RefundCents:          refund,
 	}, nil
+}
+
+// lines turns a cancellation's refund into the rows a guest or the owner reads
+// above the button: paid, already refunded, kept, refunded now.
+//
+// What the inn keeps is what is left once the rest is accounted for, not the
+// policy's figure. The two are the same on a stay nothing has gone back on;
+// after a goodwill refund the policy's figure was printed beside a "paid" that
+// still counted the money already returned, so the rows did not add up and the
+// guest could not see where it had gone (ADV-REFUND-5). Paid is the gross,
+// not the gross capped at the total, for the same reason: a payment made twice
+// is refunded whole (decision #30), and that refund is one of the lines.
+func lines(b db.GetBookingForPaymentRow, already, refund int64) (paid, retained int64) {
+	return b.AmountPaidCents, max(b.AmountPaidCents-already-refund, 0)
 }
 
 // stayPaid is what the cancellation policy works from: the gross collected, but
@@ -200,7 +221,10 @@ func stayPaid(b db.GetBookingForPaymentRow) int64 {
 // collected less every refund already recorded against it or queued to be, and
 // less keep — the processor's cut on a guest's cancellation, which the inn
 // keeps whatever went back before it, and zero on the owner's manual refund.
-func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refund, keep int64) (int64, error) {
+//
+// It also returns what has gone back already, which is the "already refunded"
+// line of the breakdown, so a caller does not read the ledger a second time.
+func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refund, keep int64) (capped, already int64, err error) {
 	// A request for everything still held is already waiting, and it will
 	// send whatever any other refund would have (ADV-REFUND-3).
 	everything, err := q.QueuedFullRefund(ctx, db.QueuedFullRefundParams{
@@ -208,21 +232,21 @@ func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPayme
 		Code:    b.Code,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("payments: reading the refunds queued on %s: %w", b.Code, err)
-	}
-	if everything {
-		return 0, nil
+		return 0, 0, fmt.Errorf("payments: reading the refunds queued on %s: %w", b.Code, err)
 	}
 
-	already, err := q.SumRefundsForBooking(ctx, db.SumRefundsForBookingParams{
+	already, err = q.SumRefundsForBooking(ctx, db.SumRefundsForBookingParams{
 		BookingID: b.ID,
 		JobKind:   RefundJobKind,
 		Code:      b.Code,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("payments: reading what has been refunded on %s: %w", b.Code, err)
+		return 0, 0, fmt.Errorf("payments: reading what has been refunded on %s: %w", b.Code, err)
 	}
-	return min(refund, max(b.AmountPaidCents-already-keep, 0)), nil
+	if everything {
+		return 0, already, nil
+	}
+	return min(refund, max(b.AmountPaidCents-already-keep, 0)), already, nil
 }
 
 // Refundable is what is left to send back on a booking: the gross collected
@@ -236,5 +260,6 @@ func Refundable(ctx context.Context, q *db.Queries, code string) (int64, error) 
 	if err != nil {
 		return 0, fmt.Errorf("payments: loading booking %q: %w", code, err)
 	}
-	return capAtRefundable(ctx, q, found, found.AmountPaidCents, 0)
+	refundable, _, err := capAtRefundable(ctx, q, found, found.AmountPaidCents, 0)
+	return refundable, err
 }

@@ -284,3 +284,82 @@ func TestAGoodwillRefundOfNearlyEverythingLeavesACancellationNothing(t *testing.
 		t.Errorf("refunded %d after a goodwill refund of all but a cent, want 0", got.RefundCents)
 	}
 }
+
+// ADV-REFUND-5. The breakdown above the cancel button adds up: what was paid,
+// less what has already gone back, less what the inn keeps, is the refund. A
+// goodwill refund used to appear nowhere in it, so "paid $162.75, we keep
+// $4.89, refund $147.86" left the guest looking for ten dollars. Checked on
+// both sides of T-7, on the quote and on what the cancellation reports.
+func TestTheCancellationBreakdownAddsUpAfterAGoodwillRefund(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		on   int
+	}{
+		{"in time", stayStart - 30},
+		{"late", stayStart - 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, q, tx := setup(t)
+			made := confirmed(t, ctx, tx)
+			paid := made.Quote.DepositCents
+			goodwill := int64(1000)
+
+			if err := Refund(ctx, tx, &refunder{}, made.Code, "goodwill", goodwill); err != nil {
+				t.Fatalf("sending the goodwill refund: %v", err)
+			}
+
+			quoted, err := RefundFor(ctx, q, made.Code, day(tc.on))
+			if err != nil {
+				t.Fatalf("quoting: %v", err)
+			}
+			done, err := Cancel(ctx, tx, made.Code, day(tc.on))
+			if err != nil {
+				t.Fatalf("cancelling: %v", err)
+			}
+
+			for _, rows := range []struct {
+				what                            string
+				paid, already, retained, refund int64
+			}{
+				{"quote", quoted.PaidCents, quoted.AlreadyRefundedCents, quoted.RetainedCents, quoted.RefundCents},
+				{"cancellation", done.PaidCents, done.AlreadyRefundedCents, done.RetainedCents, done.RefundCents},
+			} {
+				if rows.paid != paid {
+					t.Errorf("%s: paid %d, want %d", rows.what, rows.paid, paid)
+				}
+				if rows.already != goodwill {
+					t.Errorf("%s: already refunded %d, want the %d goodwill", rows.what, rows.already, goodwill)
+				}
+				if rows.paid-rows.already-rows.retained != rows.refund {
+					t.Errorf("%s: %d paid - %d already refunded - %d kept = %d, but the refund is %d",
+						rows.what, rows.paid, rows.already, rows.retained,
+						rows.paid-rows.already-rows.retained, rows.refund)
+				}
+			}
+		})
+	}
+}
+
+// ...and on a stay nothing has gone back on, the row is zero and what the inn
+// keeps is exactly the policy's figure, as it always was.
+func TestTheCancellationBreakdownIsThePolicysWithNoEarlierRefund(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+	paid := made.Quote.DepositCents
+	rate := pricing.Rate(3000)
+
+	quoted, err := RefundFor(ctx, q, made.Code, day(stayStart-30))
+	if err != nil {
+		t.Fatalf("quoting: %v", err)
+	}
+	if quoted.AlreadyRefundedCents != 0 {
+		t.Errorf("already refunded %d on a stay nothing has gone back on", quoted.AlreadyRefundedCents)
+	}
+	quote := pricing.Quote{TotalCents: made.Quote.TotalCents, DepositCents: made.Quote.DepositCents, BalanceCents: made.Quote.BalanceCents}
+	if want := quote.Retained(paid, false, rate); quoted.RetainedCents != want {
+		t.Errorf("keeps %d, want the policy's %d", quoted.RetainedCents, want)
+	}
+	if quoted.PaidCents-quoted.RetainedCents != quoted.RefundCents {
+		t.Errorf("%d paid - %d kept != %d refund", quoted.PaidCents, quoted.RetainedCents, quoted.RefundCents)
+	}
+}

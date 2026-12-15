@@ -242,6 +242,11 @@ export function devPay(code: string): Promise<{ status: string }> {
 /** What cancelling a stay today would return (decisions #9 and #26). */
 export type RefundPreview = {
   paidCents: number
+  /**
+   * Refunds sent or queued before this cancellation, such as a goodwill refund
+   * from the inn. Paid, less this, less retained, is the refund.
+   */
+  alreadyRefundedCents: number
   retainedCents: number
   refundCents: number
   /** Inside seven days, where the deposit is forfeit. */

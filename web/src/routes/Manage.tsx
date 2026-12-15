@@ -153,6 +153,12 @@ function CancelPanel({
 
       <dl className="flex flex-col gap-1 text-sm">
         <Row label="Paid so far" value={formatCents(refund.paidCents)} />
+        {/* Only when something has gone back already, such as a goodwill
+            refund: without it the rows do not add up and the guest is left
+            looking for the difference. */}
+        {refund.alreadyRefundedCents > 0 && (
+          <Row label="Already refunded" value={formatCents(refund.alreadyRefundedCents)} />
+        )}
         <Row label="We would keep" value={formatCents(refund.retainedCents)} />
         <Row label="Refund to your card" value={formatCents(refund.refundCents)} strong />
       </dl>

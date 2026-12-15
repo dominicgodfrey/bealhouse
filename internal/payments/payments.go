@@ -906,19 +906,19 @@ type RefundQuote struct {
 	BookingID int64
 	Code      string
 
-	// PaidCents is the gross collected, which is what the refund derives from
-	// rather than the total (decision #25).
-	PaidCents int64
-
 	// Late is whether the cancellation falls inside the deposit-forfeiting
 	// window (decision #9).
 	Late bool
 
-	// RetainedCents is what the inn keeps: the cancellation penalty, or the
-	// card processor's cut when that is larger (decision #26).
-	RetainedCents int64
-
-	RefundCents int64
+	// The breakdown shown above the cancel button, which adds up: PaidCents
+	// (the gross collected, decision #25), less AlreadyRefundedCents (refunds
+	// sent or queued before now), less RetainedCents (what the inn keeps: the
+	// cancellation penalty, or the card processor's cut when that is larger,
+	// decision #26), is RefundCents. See lines.
+	PaidCents            int64
+	AlreadyRefundedCents int64
+	RetainedCents        int64
+	RefundCents          int64
 }
 
 // RefundFor works out what cancelling a booking on a given day would return.
@@ -952,19 +952,21 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 	rate := pricing.Rate(settings.RefundProcessingRateScaled)
 
 	// Capped the way Cancel caps it, so the figure quoted is the figure sent.
-	refund, err := capAtRefundable(ctx, q, found, quote.Refund(stayPaid(found), late, rate),
+	refund, already, err := capAtRefundable(ctx, q, found, quote.Refund(stayPaid(found), late, rate),
 		pricing.ProcessingFee(stayPaid(found), rate))
 	if err != nil {
 		return RefundQuote{}, err
 	}
 
+	paid, retained := lines(found, already, refund)
 	return RefundQuote{
-		BookingID:     found.ID,
-		Code:          found.Code,
-		PaidCents:     stayPaid(found),
-		Late:          late,
-		RetainedCents: quote.Retained(stayPaid(found), late, rate),
-		RefundCents:   refund,
+		BookingID:            found.ID,
+		Code:                 found.Code,
+		Late:                 late,
+		PaidCents:            paid,
+		AlreadyRefundedCents: already,
+		RetainedCents:        retained,
+		RefundCents:          refund,
 	}, nil
 }
 
