@@ -1181,7 +1181,7 @@ there is a person on the other end who is allowed to do things a guest cannot.
 - **Every refund is its own request.** `QueueRefund` names each one, and the
   name goes on the job's unique key, on every refund row it records
   (`payments.refund_request`, with the intent it came from in `refund_of`,
-  migration 00027) and into Stripe's idempotency key. A second refund queued
+  migration 00028) and into Stripe's idempotency key. A second refund queued
   while the first is still waiting is therefore a second refund rather than a
   silently dropped one, two equal refunds are two refunds, and a retry skips
   only its own finished slices. Allocation fills intents in ledger order from

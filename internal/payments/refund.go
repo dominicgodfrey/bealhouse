@@ -181,7 +181,7 @@ type refunded struct {
 	AmountCents int64
 
 	// From is the intent it was taken from, and Request the request it belongs
-	// to. Both empty on a refund recorded before migration 00027.
+	// to. Both empty on a refund recorded before migration 00028.
 	From    string
 	Request string
 }

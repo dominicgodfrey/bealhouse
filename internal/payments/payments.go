@@ -169,7 +169,7 @@ type Charge struct {
 	OffSession bool
 
 	// RefundOf and RefundRequest are set on a refund only: the intent it was
-	// taken from and the refund request it belongs to (migration 00027). They
+	// taken from and the refund request it belongs to (migration 00028). They
 	// are what lets a second refund see how much each intent has left.
 	RefundOf      string
 	RefundRequest string

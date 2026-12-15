@@ -22,7 +22,7 @@ ALTER TABLE payments
     CHECK (kind = 'refund' OR (refund_of IS NULL AND refund_request IS NULL));
 
 COMMENT ON COLUMN payments.refund_of IS
-  'For a refund, the PaymentIntent it was taken from. NULL on charges, and on refunds recorded before 00027.';
+  'For a refund, the PaymentIntent it was taken from. NULL on charges, and on refunds recorded before 00028.';
 COMMENT ON COLUMN payments.refund_request IS
   'For a refund, the refund request (one queued job) it belongs to, so a retried request skips its own finished slices and nobody else''s.';
 
