@@ -275,8 +275,11 @@ func (d *render) payment(in Confirmation) {
 	if in.Cancelled {
 		d.row("Paid before cancelling", money(in.PaidCents), true)
 		d.doc.Ln(2)
+		// The same words as the manage page and the hold page. Not "the
+		// cancellation email gives the amount": when nothing comes back, that
+		// email says nothing about money at all, so there is no amount in it.
 		d.note("This booking was cancelled and nothing more will be charged. Any refund due " +
-			"goes back to the card you paid with; the cancellation email gives the amount.")
+			"goes back to the card you paid with.")
 		return
 	}
 

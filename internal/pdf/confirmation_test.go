@@ -183,7 +183,9 @@ func TestACancelledBookingIsARecordNotAPromise(t *testing.T) {
 	if strings.Contains(text, "Booking confirmation") {
 		t.Error("a cancelled booking is still titled a confirmation")
 	}
-	for _, bad := range []string{"charged automatically", "12pm Eastern", "Balance"} {
+	// Nor does it send the guest to the cancellation email for a figure: a
+	// stay cancelled with nothing to refund gets an email with no figure in it.
+	for _, bad := range []string{"charged automatically", "12pm Eastern", "Balance", "gives the amount"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("a cancelled booking's document says %q", bad)
 		}
