@@ -52,6 +52,12 @@ type Confirmation struct {
 	PaidCents       int64
 	BalanceCents    int64
 	BalanceChargeOn time.Time
+
+	// Cancelled turns the document into a record of a stay that will not
+	// happen: titled as one, and saying nothing about a balance, because a
+	// cancelled booking has none to take and a sentence promising a charge on
+	// it is the one thing this document must never print.
+	Cancelled bool
 }
 
 // Page geometry, in millimetres. A4 because the inn is more likely to email this
@@ -75,6 +81,10 @@ var (
 	barn  = [3]int{168, 36, 30} // #a8241e
 )
 
+// compress is off only in tests, which read the page's text back out of the
+// content stream rather than trusting that a sentence they cannot see is right.
+var compress = true
+
 // Render produces the confirmation as PDF bytes.
 func Render(in Confirmation) ([]byte, error) {
 	if in.InnName == "" {
@@ -82,13 +92,18 @@ func Render(in Confirmation) ([]byte, error) {
 	}
 
 	doc := fpdf.New("P", "mm", "A4", "")
+	doc.SetCompression(compress)
 	doc.SetMargins(marginX, 18, marginX)
 	doc.SetAutoPageBreak(true, 18)
 	doc.AddPage()
 
 	d := &render{doc: doc}
 
-	doc.SetTitle(in.InnName+" booking "+in.Code, true)
+	title := in.InnName + " booking " + in.Code
+	if in.Cancelled {
+		title = in.InnName + " cancelled booking " + in.Code
+	}
+	doc.SetTitle(title, true)
 
 	d.letterhead(in)
 	d.summary(in)
@@ -132,11 +147,19 @@ func (d *render) letterhead(in Confirmation) {
 	d.doc.SetFont("Helvetica", "", 9)
 	d.doc.SetTextColor(faint[0], faint[1], faint[2])
 	d.doc.SetX(marginX)
-	d.text(contentWide, 5, "Booking confirmation", 1, "L")
+	d.text(contentWide, 5, kindOf(in), 1, "L")
 
 	d.doc.Ln(4)
 	d.line()
 	d.doc.Ln(6)
+}
+
+// kindOf is the line under the inn's name that says what this document is.
+func kindOf(in Confirmation) string {
+	if in.Cancelled {
+		return "Cancellation record: this booking was cancelled"
+	}
+	return "Booking confirmation"
 }
 
 // markOutline is the inn's mark: three connected buildings, as one closed ring
@@ -182,14 +205,18 @@ func mark(doc *fpdf.Fpdf, x, y, width float64) {
 
 // summary is who the stay is for and when.
 func (d *render) summary(in Confirmation) {
-	pairs := [][2]string{
+	var pairs [][2]string
+	if in.Cancelled {
+		pairs = append(pairs, [2]string{"Status", "Cancelled"})
+	}
+	pairs = append(pairs, [][2]string{
 		{"Guest", in.Guest},
 		{"Room", in.RoomName},
 		{"Arriving", day(in.Checkin)},
 		{"Departing", day(in.Checkout)},
 		{"Nights", strconv.Itoa(len(in.Nights))},
 		{"Party", plural(in.Guests, "guest", "guests")},
-	}
+	}...)
 
 	d.doc.SetFont("Helvetica", "", 10)
 	for _, p := range pairs {
@@ -244,6 +271,15 @@ func (d *render) payment(in Confirmation) {
 	d.heading("Payment")
 
 	d.doc.SetFont("Helvetica", "", 10)
+
+	if in.Cancelled {
+		d.row("Paid before cancelling", money(in.PaidCents), true)
+		d.doc.Ln(2)
+		d.note("This booking was cancelled and nothing more will be charged. Any refund due " +
+			"goes back to the card you paid with; the cancellation email gives the amount.")
+		return
+	}
+
 	d.row("Paid", money(in.PaidCents), false)
 
 	if in.BalanceCents <= 0 {
@@ -257,12 +293,23 @@ func (d *render) payment(in Confirmation) {
 	d.doc.Ln(2)
 
 	// The one sentence in this document a guest is likely to be surprised by, so
-	// it says the date and says it is automatic (decision #6). They are also
-	// emailed the day before.
+	// it says the date, the hour and that it is automatic (decision #6), in the
+	// words the confirmation email and the policies page use. Nothing is sent
+	// beforehand: the day-before warning was withdrawn, and this used to promise it.
 	if !in.BalanceChargeOn.IsZero() {
-		d.note("The balance is charged automatically to the card you paid with on " +
-			day(in.BalanceChargeOn) + ". We will email you the day before.")
+		d.note(balanceNote(in.BalanceChargeOn))
 	}
+}
+
+// balanceNote is the sentence about the automatic charge.
+//
+// The hour is payments.ChargeHour and the lead is pricing.BalanceLeadDays.
+// Written out, the way the confirmation email writes them, so the document and
+// the message beside it say the same sentence; a change to either constant is
+// a change to both pieces of copy.
+func balanceNote(chargeOn time.Time) string {
+	return "The balance is charged automatically to the card you paid with on " +
+		day(chargeOn) + " at 12pm Eastern time, seven days before you arrive."
 }
 
 func (d *render) footer(in Confirmation) {

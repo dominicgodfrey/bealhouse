@@ -97,7 +97,7 @@ func Sample(name string) any {
 			Checkin:      in,
 			Checkout:     out,
 			Nights:       "2",
-			CheckoutTime: "11:00 AM",
+			CheckoutTime: "11am",
 		}
 
 	case PaymentRequest:

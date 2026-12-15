@@ -31,7 +31,7 @@
     </tr>
     <tr>
       <td style="padding:6px 0;color:#78716c;">Dates</td>
-      <td style="padding:6px 0;">{{.Data.Checkin}} → {{.Data.Checkout}} ({{.Data.Nights}} nights)</td>
+      <td style="padding:6px 0;">{{.Data.Checkin}} → {{.Data.Checkout}} ({{.Data.Nights}} night{{if ne .Data.Nights "1"}}s{{end}})</td>
     </tr>
     <tr>
       <td style="padding:6px 0;color:#78716c;">Total for the stay</td>

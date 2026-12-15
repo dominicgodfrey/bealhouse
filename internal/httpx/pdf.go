@@ -110,6 +110,13 @@ func confirmationFor(b booking.Booking, paid db.GetBookingForPaymentRow) pdf.Con
 		}
 	}
 
+	// A cancelled stay is a record, not a confirmation, and has no balance
+	// to take whatever the arithmetic below would say (UX-2).
+	if b.Status == booking.StatusCancelled {
+		out.Cancelled = true
+		return out
+	}
+
 	// What is left, not the snapshotted balance: if the T-7 charge has already
 	// landed, this is zero and the document says paid in full.
 	if outstanding := b.Quote.TotalCents - paid.AmountPaidCents; outstanding > 0 {

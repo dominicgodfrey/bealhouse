@@ -140,9 +140,9 @@ WHERE b.status = 'pending'
 -- Confirmed stays leaving on a given day that have not had their departure
 -- email yet.
 --
--- **Equality on the date, not a threshold.** The T-8 balance warning uses
--- `<=` so a server that was switched off catches up and sends it late, because
--- a late warning still does its job. This message does not survive that: it
+-- **Equality on the date, not a threshold.** The T-7 balance charge uses
+-- `<=` so a server that was switched off catches up and takes it late, because
+-- a late charge still does its job. This message does not survive that: it
 -- says the guest is leaving today, and a copy that arrives three days after
 -- they got home is a lie the inn told them. A day the server spent entirely off
 -- is a departure note that does not go out, which is the honest outcome.

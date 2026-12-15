@@ -95,7 +95,7 @@ func getBooking(q *db.Queries) http.HandlerFunc {
 			serverError(w, r, err)
 		default:
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, found)
+			writeJSON(w, http.StatusOK, guestView(found))
 		}
 	}
 }

@@ -62,6 +62,11 @@ type Config struct {
 	ResendAPIKey string
 	EmailFrom    string
 
+	// EmailReplyTo is where a guest's reply to any message goes. Empty means
+	// the inn's public address, the one the site publishes; set it only to
+	// send replies somewhere else.
+	EmailReplyTo string
+
 	// OwnerEmail gets the inn's own copy of every confirmed booking. Empty
 	// sends none, which is today's state.
 	//
@@ -156,6 +161,7 @@ func Load() Config {
 
 		ResendAPIKey: env("RESEND_API_KEY", ""),
 		EmailFrom:    env("EMAIL_FROM", ""),
+		EmailReplyTo: env("EMAIL_REPLY_TO", ""),
 
 		SiteURL:           siteURL,
 		WebAuthnRPID:      env("WEBAUTHN_RP_ID", ""),

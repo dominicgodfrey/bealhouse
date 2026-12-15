@@ -25,7 +25,7 @@ func resendStub(t *testing.T, status int, body string, seen *http.Request, gotBo
 	}))
 	t.Cleanup(srv.Close)
 
-	sender := NewResend("re_test_key", "Beal House <stay@bealhouse.com>")
+	sender := NewResend("re_test_key", "Beal House <stay@bealhouse.com>", "info@example.test")
 	sender.endpoint = srv.URL
 	return sender
 }
@@ -63,6 +63,11 @@ func TestResendSendsTheMessageItWasGiven(t *testing.T) {
 	// which it rejects.
 	if len(sent.To) != 1 || sent.To[0] != "guest@example.com" {
 		t.Errorf("to = %v, want one recipient", sent.To)
+	}
+	// Replies reach the inn's mailbox rather than the sending address, which
+	// may have no mailbox behind it at all (EMAIL-4).
+	if sent.ReplyTo != "info@example.test" {
+		t.Errorf("reply_to = %q, want the inn's address", sent.ReplyTo)
 	}
 	if sent.Subject != msg.Subject {
 		t.Errorf("subject = %q, want %q", sent.Subject, msg.Subject)
@@ -115,5 +120,46 @@ func TestResendKeepsTheKeyOutOfItsErrors(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "re_test_key") {
 		t.Errorf("error leaks the API key: %v", err)
+	}
+}
+
+// No reply address configured sends no reply_to at all, rather than an empty
+// one Resend would reject.
+func TestResendOmitsAnEmptyReplyTo(t *testing.T) {
+	var req http.Request
+	var body []byte
+	sender := resendStub(t, http.StatusOK, `{"id":"x"}`, &req, &body)
+	sender.replyTo = ""
+
+	if err := sender.Send(context.Background(), "guest@example.com",
+		Message{Subject: "s", HTML: "<p>h</p>"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if strings.Contains(string(body), "reply_to") {
+		t.Errorf("body carries a reply_to with nothing in it: %s", body)
+	}
+}
+
+// The key reaches Resend in its documented header, and a message with none
+// sends no header (EMAIL-6).
+func TestResendSendsTheIdempotencyKey(t *testing.T) {
+	var req http.Request
+	var body []byte
+	sender := resendStub(t, http.StatusOK, `{"id":"x"}`, &req, &body)
+
+	if err := sender.Send(context.Background(), "guest@example.com",
+		Message{Subject: "s", HTML: "<p>h</p>", IdempotencyKey: "email/abc/123"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if got := req.Header.Get("Idempotency-Key"); got != "email/abc/123" {
+		t.Errorf("Idempotency-Key = %q", got)
+	}
+
+	if err := sender.Send(context.Background(), "guest@example.com",
+		Message{Subject: "s", HTML: "<p>h</p>"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if _, ok := req.Header["Idempotency-Key"]; ok {
+		t.Error("a message with no key sent an empty Idempotency-Key header")
 	}
 }

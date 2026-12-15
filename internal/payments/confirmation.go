@@ -186,7 +186,7 @@ func confirmationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaym
 // balanceReceipt tells a guest the T-7 charge went through.
 //
 // Queued in the transaction that recorded the money, like every other message
-// here. The guest was warned a day earlier that this was coming (decision #6);
+// here. The guest's confirmation named the date and the hour (decision #6);
 // this is what closes that loop, and a charge with no receipt behind it is what
 // a disputed transaction looks like from the guest's side.
 func balanceReceipt(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, in Charge) error {

@@ -30,6 +30,12 @@ type Resend struct {
 	from   string
 	client *http.Client
 
+	// replyTo is where a guest's reply goes. Several messages end "simply reply
+	// to this message", and the from address is often a send-only one; without
+	// this, those replies bounce or land in a mailbox nobody reads. Empty sends
+	// no Reply-To and replies go to from.
+	replyTo string
+
 	// endpoint is resendEndpoint everywhere but the tests, which point it at an
 	// httptest server. This code cannot be exercised against the real thing
 	// until the account exists, and the request it builds — the bearer header,
@@ -41,13 +47,15 @@ type Resend struct {
 // NewResend builds a sender.
 //
 // from must be a verified sender on a domain whose DNS carries Resend's DKIM,
-// and reads best in display form: `Beal House <stay@bealhouse.com>`. Resend
-// rejects anything else, which is a 422 on the first send rather than something
-// that fails quietly later.
-func NewResend(apiKey, from string) *Resend {
+// and reads best in display form: `The Beal House <bookings@thebealhouse.com>`.
+// Resend rejects anything else, which is a 422 on the first send rather than
+// something that fails quietly later. replyTo is the inn's own mailbox, and may
+// be empty.
+func NewResend(apiKey, from, replyTo string) *Resend {
 	return &Resend{
 		apiKey:   apiKey,
 		from:     from,
+		replyTo:  replyTo,
 		endpoint: resendEndpoint,
 
 		// Bounded on its own rather than left to the caller's context. This runs
@@ -62,6 +70,7 @@ func NewResend(apiKey, from string) *Resend {
 type resendRequest struct {
 	From    string   `json:"from"`
 	To      []string `json:"to"`
+	ReplyTo string   `json:"reply_to,omitempty"`
 	Subject string   `json:"subject"`
 	HTML    string   `json:"html"`
 }
@@ -79,6 +88,7 @@ func (r *Resend) Send(ctx context.Context, to string, msg Message) error {
 	body, err := json.Marshal(resendRequest{
 		From:    r.from,
 		To:      []string{to},
+		ReplyTo: r.replyTo,
 		Subject: msg.Subject,
 		HTML:    msg.HTML,
 	})
@@ -92,6 +102,11 @@ func (r *Resend) Send(ctx context.Context, to string, msg Message) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+r.apiKey)
 	req.Header.Set("Content-Type", "application/json")
+	// Resend's own header for this. A send it has already accepted under this
+	// key, within a day, is answered with the original rather than sent again.
+	if msg.IdempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", msg.IdempotencyKey)
+	}
 
 	resp, err := r.client.Do(req)
 	if err != nil {

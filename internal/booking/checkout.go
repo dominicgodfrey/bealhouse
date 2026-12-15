@@ -19,32 +19,41 @@ const CheckoutJobKind = "checkout.remind"
 
 // CheckoutInterval is how often the scan runs.
 //
-// Fifteen minutes rather than the hour the balance jobs use, and the difference
-// is the promise this message makes. The T-8 warning only has to arrive before
-// the T-7 charge, so landing anywhere inside the right day is fine; this one is
-// meant to be in the inbox when the guest wakes up on the day they leave, and
-// an hourly job phased by whenever the server last restarted can put it as much
-// as an hour into the day. Fifteen minutes puts it within a quarter of an hour
-// of midnight at the inn, every time.
+// Fifteen minutes rather than an hour, because the message is meant to be in
+// the inbox when the guest wakes up on the day they leave, and an hourly job
+// phased by whenever the server last restarted can put it as much as an hour
+// late. Fifteen minutes puts it within a quarter of an hour of CheckoutHour.
 //
-// The cost of the other ninety-five runs a day is one indexed lookup that
-// matches nothing, against a partial index over a seven-room inn.
+// The cost of the other runs a day is one indexed lookup that matches nothing,
+// against a partial index over a seven-room inn.
 const CheckoutInterval = 15 * time.Minute
+
+// CheckoutHour is when on the day of departure the note goes out: 7am at the
+// inn, America/New_York. Not midnight, which is when the day first matches and
+// when it used to go — a phone buzzing beside a sleeping guest to say they are
+// leaving in eleven hours is not a kindness.
+const CheckoutHour = 7
+
+// CheckoutDue reports whether it is late enough in the day at the inn to write
+// to today's departures.
+func CheckoutDue(now time.Time) bool {
+	return now.In(civil.Location()).Hour() >= CheckoutHour
+}
 
 // SendCheckoutEmails writes to every guest leaving today, and reports how many
 // messages went out.
 //
 // `on` is today at the inn — America/New_York, like every other date a guest
-// sees. **The scan matches that day exactly**, where the balance warning uses a
+// sees. **The scan matches that day exactly**, where the balance charge uses a
 // threshold so a missed day catches up: this message tells a guest they are
 // leaving today, and one that arrives after they got home is worse than one
 // that never arrives. A day the server spent entirely off is a departure note
 // that does not go out.
 //
-// One transaction per guest, for the reason the T-8 warning has one: the
-// message and the note that it was sent commit together, so a crash between
-// them can neither lose it nor send it every quarter of an hour until midnight
-// — and one bad row does not take everybody else's message down with it.
+// One transaction per guest: the message and the note that it was sent commit
+// together, so a crash between them can neither lose it nor send it every
+// quarter of an hour until midnight — and one bad row does not take everybody
+// else's message down with it.
 func SendCheckoutEmails(ctx context.Context, q *db.Queries, beginner Beginner, on time.Time) (int, error) {
 	due, err := q.ListBookingsDueForCheckoutEmail(ctx, pgtype.Date{Time: on, Valid: true})
 	if err != nil {
@@ -133,9 +142,12 @@ func remindOne(
 //
 // Today at the inn is resolved here rather than passed in, because "who is
 // leaving today" is a question about the calendar in New Hampshire and the
-// answer changes between runs.
+// answer changes between runs. Runs before CheckoutHour do nothing.
 func CheckoutJob(q *db.Queries, beginner Beginner) func(context.Context, []byte) error {
 	return func(ctx context.Context, _ []byte) error {
+		if !CheckoutDue(time.Now()) {
+			return nil
+		}
 		sent, err := SendCheckoutEmails(ctx, q, beginner, civil.Today())
 		if sent > 0 {
 			slog.Info("wrote to guests leaving today", "count", sent)
