@@ -85,7 +85,10 @@ func TestABookingWithNothingTakenIsNotCalledPaid(t *testing.T) {
 	if strings.Contains(guest, "Paid today") {
 		t.Error("the guest's confirmation of a console booking shows a $0.00 payment")
 	}
-	if !strings.Contains(guest, "still to pay") {
+	if !strings.Contains(guest, "The total of <strong>$500.00</strong> is still to pay") {
 		t.Error("the guest's confirmation of a console booking does not say the total is outstanding")
+	}
+	if strings.Contains(guest, "balance") {
+		t.Error("the guest's confirmation of a console booking calls the whole stay a balance")
 	}
 }

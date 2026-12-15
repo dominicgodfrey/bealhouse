@@ -53,12 +53,18 @@
     </tr>
   </table>
 
+  {{/*
+    With nothing taken (a booking made by the inn, PaidNow "$0.00") what is
+    owed is the whole stay, and calling it "the balance" implies a payment the
+    guest never made.
+  */}}
   {{with .Data}}{{if .BalanceDue}}
     <p style="margin:0 0 16px 0;">
       {{if .BalanceChargeOn}}The balance of <strong>{{.BalanceDue}}</strong> will be charged
       automatically to the same card on {{.BalanceChargeOn}} at 12pm Eastern time,
-      seven days before you arrive.{{else}}The balance of <strong>{{.BalanceDue}}</strong>
-      is still to pay; we will be in touch about it.{{end}}
+      seven days before you arrive.{{else}}{{if eq .PaidNow "$0.00"}}The total of{{else}}The
+      balance of{{end}} <strong>{{.BalanceDue}}</strong> is still to pay; we will be in touch
+      about it.{{end}}
     </p>
   {{else}}
     <p style="margin:0 0 16px 0;">Your stay is paid in full. There is nothing further to pay.</p>
