@@ -611,8 +611,11 @@ func (o *Ops) queuePaymentRequest(ctx context.Context, q *db.Queries, code strin
 		names = append(names, r.Name)
 	}
 
+	// Stay: a request to pay that is still queued when the stay is cancelled
+	// is not sent after the cancellation.
 	return email.Queue(ctx, q, email.Envelope{
 		To:       b.GuestEmail,
+		Stay:     b.Code,
 		Template: email.PaymentRequest,
 		Data: email.PaymentRequestData{
 			Code:      b.Code,

@@ -591,6 +591,7 @@ func flagRefusedBalance(ctx context.Context, q *db.Queries, b db.GetBookingForPa
 	}
 	return email.Queue(ctx, q, email.Envelope{
 		To:       ownerEmail,
+		Stay:     b.Code,
 		Template: email.OwnerBalanceFailed,
 		Data: email.OwnerBalanceFailedData{
 			Code:        b.Code,

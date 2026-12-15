@@ -130,10 +130,14 @@ func confirmationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaym
 		confirmation.ManageURL = in.ManageURL(b.Code, civil.AddDays(b.Checkout.Time, manageLinkGraceDays))
 	}
 
+	// Stay: a confirmation still in the queue when the stay is cancelled — a
+	// backlog clearing, an owner undoing a phone booking — is not sent after
+	// the message that cancels it.
 	if err := email.Queue(ctx, q, email.Envelope{
 		To:       b.GuestEmail,
 		Template: email.BookingConfirmation,
 		Data:     confirmation,
+		Stay:     b.Code,
 	}); err != nil {
 		return err
 	}
@@ -213,6 +217,7 @@ func balanceReceipt(ctx context.Context, q *db.Queries, b db.GetBookingForPaymen
 func balanceFailed(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow) error {
 	return email.Queue(ctx, q, email.Envelope{
 		To:       b.GuestEmail,
+		Stay:     b.Code,
 		Template: email.BalanceFailed,
 		Data: email.BalanceFailedData{
 			Code:      b.Code,

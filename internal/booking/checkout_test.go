@@ -201,3 +201,29 @@ func TestCheckoutEmailWaitsForTheMorning(t *testing.T) {
 		}
 	}
 }
+
+// The departure note is true for the day it names and no longer. Queued with
+// the end of that day at the inn, so a backlog that clears tomorrow drops it
+// rather than telling somebody at home they are leaving today.
+func TestCheckoutEmailExpiresWithItsDay(t *testing.T) {
+	ctx, q, b := setup(t)
+	made := leaving(t, ctx, b)
+
+	if _, err := SendCheckoutEmails(ctx, q, b, day(202)); err != nil {
+		t.Fatalf("sending the checkout emails: %v", err)
+	}
+
+	var notAfter time.Time
+	if err := conn(t, b).QueryRow(ctx, `
+		SELECT (payload->>'not_after')::timestamptz FROM jobs
+		WHERE kind = $1 AND payload->'data'->>'Code' = $2`,
+		email.JobKind, made.Code).Scan(&notAfter); err != nil {
+		t.Fatalf("reading the expiry: %v", err)
+	}
+
+	out := day(203)
+	want := time.Date(out.Year(), out.Month(), out.Day(), 0, 0, 0, 0, civil.Location())
+	if !notAfter.Equal(want) {
+		t.Errorf("expires %s, want midnight at the inn after the checkout day (%s)", notAfter, want)
+	}
+}

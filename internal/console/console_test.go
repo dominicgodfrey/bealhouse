@@ -306,6 +306,11 @@ func TestChoosingAPaymentLinkQueuesOne(t *testing.T) {
 	if got := field(t, queued[0], "PayURL"); got == "" {
 		t.Error("the payment request carries no link to pay at")
 	}
+	// Named, so a request still queued when the stay is cancelled is dropped
+	// rather than asking for money after the cancellation.
+	if got, _ := queued[0]["stay"].(string); got != made.Code {
+		t.Errorf("the payment request names stay %q, want %q", got, made.Code)
+	}
 
 	// The default sends nothing. An owner who is taking cash must not have the
 	// guest emailed an invoice behind their back.

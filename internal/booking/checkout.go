@@ -109,8 +109,15 @@ func remindOne(
 		names = append(names, r.Name)
 	}
 
+	// "Leaving us today" is true until the day is out at the inn, and only
+	// then. A message held in the queue past that — the provider down, or no
+	// key configured — is dropped rather than sent to somebody already home.
+	c := d.Checkout.Time
+	dayOut := time.Date(c.Year(), c.Month(), c.Day()+1, 0, 0, 0, 0, civil.Location())
+
 	if err := email.Queue(ctx, q, email.Envelope{
 		To:       d.GuestEmail,
+		NotAfter: &dayOut,
 		Template: email.CheckoutReminder,
 		Data: email.CheckoutReminderData{
 			Code:         d.Code,

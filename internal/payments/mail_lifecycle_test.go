@@ -177,3 +177,56 @@ func TestABalanceThatLandsAfterCancellingIsExplained(t *testing.T) {
 		t.Errorf("the second notice repeats the goodbye: %s", second.Text)
 	}
 }
+
+// The messages that assume a stay is still going ahead say which stay, so a
+// backlog clearing after it was cancelled drops them instead of sending a pay
+// link or "your room is still yours" after "your booking has been cancelled".
+// The ones that are true whatever happens next — a receipt, the cancellation —
+// say none, and the owner's own copy of a new booking stays a record.
+func TestMessagesThatAssumeTheStayIsOnNameIt(t *testing.T) {
+	ctx, _, tx := setup(t)
+	code, balance, _ := dueForCharge(t, ctx, tx)
+
+	if _, err := RecordFailure(ctx, tx, Charge{
+		BookingCode: code,
+		StripeID:    "pi_refused_" + code,
+		Kind:        KindBalance,
+		AmountCents: balance,
+		OffSession:  true,
+		OwnerEmail:  "owner@example.test",
+	}); err != nil {
+		t.Fatalf("refusing the balance: %v", err)
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT payload->>'template', coalesce(payload->>'stay', '')
+		FROM jobs WHERE kind = $1 AND payload->'data'->>'Code' = $2`, email.JobKind, code)
+	if err != nil {
+		t.Fatalf("reading queued mail: %v", err)
+	}
+	defer rows.Close()
+
+	want := map[string]bool{
+		email.BookingConfirmation: true,
+		email.BalanceFailed:       true,
+		email.OwnerBalanceFailed:  true,
+	}
+	seen := map[string]bool{}
+	for rows.Next() {
+		var template, stay string
+		if err := rows.Scan(&template, &stay); err != nil {
+			t.Fatalf("scanning: %v", err)
+		}
+		seen[template] = true
+		if names := stay != ""; names != want[template] {
+			t.Errorf("%s names stay %q; want it named: %v", template, stay, want[template])
+		} else if names && stay != code {
+			t.Errorf("%s names stay %q, want %q", template, stay, code)
+		}
+	}
+	for template := range want {
+		if !seen[template] {
+			t.Errorf("no %s queued", template)
+		}
+	}
+}
