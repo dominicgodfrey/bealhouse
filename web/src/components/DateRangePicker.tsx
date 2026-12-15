@@ -1,11 +1,46 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
 import { fetchCalendar } from '../lib/api'
-import { addMonths, dayOfMonth, formatLong, formatMonth, monthGrid, startOfMonth, today } from '../lib/dates'
+import {
+  addDays,
+  addMonths,
+  dayOfMonth,
+  formatLong,
+  formatMonth,
+  monthGrid,
+  startOfMonth,
+  today,
+} from '../lib/dates'
 import { indexSpans } from '../lib/spans'
 import { useAsync } from '../lib/useAsync'
 
+/**
+ * Column heads. Hidden from a screen reader, because every day already says its
+ * own weekday in full ("Friday, January 29, 2027") and seven bare letters read
+ * out as "S, M, T, W, T, F, S" tell nobody anything.
+ */
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+
+/** A day as it is read aloud: "Friday, January 29, 2027". */
+const spoken = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+})
+
+function speak(date: string): string {
+  return spoken.format(new Date(`${date}T00:00:00Z`))
+}
+
+/** The same day of the month `months` away, or that month's last day. */
+function sameDayInMonth(date: string, months: number): string {
+  const first = addMonths(startOfMonth(date), months)
+  const last = addDays(addMonths(first, 1), -1)
+  const same = first.slice(0, 8) + date.slice(8)
+  return same > last ? last : same
+}
 
 /** How far ahead the picker will let a guest browse. */
 const MONTHS_AHEAD = 12
@@ -41,6 +76,16 @@ type Props = {
   checkout: string | null
   guests: number
   onChange: (checkin: string | null, checkout: string | null) => void
+  /**
+   * Escape. The form that opened the picker closes it and puts focus back on
+   * the field it came from.
+   */
+  onClose?: () => void
+  /**
+   * Move focus into the calendar once it has loaded, so a keyboard user who
+   * opened it is in it rather than still on the button that opened it.
+   */
+  focusOnOpen?: boolean
 }
 
 /**
@@ -56,7 +101,14 @@ type Props = {
  * Which is why the API hands over spans per room. Greying from the union of
  * free nights across seven rooms would offer ranges that no single room covers.
  */
-export function DateRangePicker({ checkin, checkout, guests, onChange }: Props) {
+export function DateRangePicker({
+  checkin,
+  checkout,
+  guests,
+  onChange,
+  onClose,
+  focusOnOpen = false,
+}: Props) {
   const start = today()
   const shown = useMonthsShown()
   // The first month the arrows may land on: far enough back that the last month
@@ -100,10 +152,76 @@ export function DateRangePicker({ checkin, checkout, guests, onChange }: Props) 
 
   const months = Array.from({ length: shown }, (_, i) => addMonths(month, i))
 
+  /*
+   * Keyboard: the calendar is one Tab stop, not sixty. The day that holds it is
+   * `active`; the arrow keys move it a day or a week, Page Up and Page Down a
+   * month, Home and End to the ends of the week — the date-grid pattern every
+   * screen reader user already knows. Unavailable days can hold focus (and say
+   * they are unavailable), because skipping them would make the arrows jump
+   * unpredictably across a booked week.
+   */
+  const lastDay = addDays(startOfMonth(addMonths(start, MONTHS_AHEAD)), -1)
+  const [moved, setActive] = useState<string | null>(null)
+  // Until the keyboard has moved it: the check-in, or with nothing chosen the
+  // first day a stay can begin rather than today, which is often booked.
+  const firstArrival = useMemo(() => [...index.arrivals].sort()[0], [index])
+  const active = moved ?? checkin ?? firstArrival ?? start
+  const grid = useRef<HTMLDivElement>(null)
+  const wantFocus = useRef(focusOnOpen)
+
+  const lastShown = addMonths(month, shown - 1)
+  // The tab stop has to be a day on screen; after the month arrows have moved
+  // away from `active`, it is the first of the first month shown.
+  const tabStop = startOfMonth(active) >= month && startOfMonth(active) <= lastShown ? active : month
+
+  useEffect(() => {
+    if (!wantFocus.current || !calendar.data) return
+    wantFocus.current = false
+    grid.current?.querySelector<HTMLButtonElement>(`[data-date="${tabStop}"]`)?.focus()
+  }, [tabStop, month, calendar.data])
+
+  function moveTo(date: string) {
+    if (date < start) date = start
+    if (date > lastDay) date = lastDay
+    // Already there (the first or last day): nothing to move, and a focus
+    // request left pending would fire on the next unrelated render.
+    if (date === tabStop) return
+    const m = startOfMonth(date)
+    if (m < month) setMonth(m)
+    else if (m > lastShown) setMonth(addMonths(m, -(shown - 1)))
+    setActive(date)
+    wantFocus.current = true
+  }
+
+  function onKey(event: KeyboardEvent<HTMLDivElement>) {
+    const from = tabStop
+    const weekday = new Date(`${from}T00:00:00Z`).getUTCDay()
+    const moves: Record<string, () => string> = {
+      ArrowLeft: () => addDays(from, -1),
+      ArrowRight: () => addDays(from, 1),
+      ArrowUp: () => addDays(from, -7),
+      ArrowDown: () => addDays(from, 7),
+      Home: () => addDays(from, -weekday),
+      End: () => addDays(from, 6 - weekday),
+      PageUp: () => sameDayInMonth(from, -1),
+      PageDown: () => sameDayInMonth(from, 1),
+    }
+    // Only from a day: on the month arrows these keys are the arrows' own.
+    const onDay = Boolean((event.target as HTMLElement).dataset.date)
+    const move = onDay ? moves[event.key] : undefined
+    if (move) {
+      event.preventDefault()
+      moveTo(move())
+    } else if (event.key === 'Escape' && onClose) {
+      event.preventDefault()
+      onClose()
+    }
+  }
+
   return (
     // Same tint as the card it opens out of; a white panel hanging off a
     // coloured one read as a different control.
-    <div className="rounded-lg border border-neutral-300 bg-sienna/90 p-4">
+    <div className="rounded-lg border border-neutral-300 bg-sienna/90 p-4" onKeyDown={onKey}>
       {/* size-11 is 44px: the smallest thing a thumb reliably hits. These were
           28px, and a miss lands on a date. */}
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -116,7 +234,9 @@ export function DateRangePicker({ checkin, checkout, guests, onChange }: Props) 
         >
           ←
         </button>
-        <p className="text-sm font-medium">
+        {/* Announced when it changes, so choosing a check-in tells a screen
+            reader user that the next date they pick is the check-out. */}
+        <p className="text-sm font-medium" aria-live="polite">
           {choosing === 'checkout' ? 'Choose your check-out' : 'Choose your check-in'}
         </p>
         <button
@@ -140,15 +260,19 @@ export function DateRangePicker({ checkin, checkout, guests, onChange }: Props) 
 
       {calendar.data && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div ref={grid} className="grid gap-4 sm:grid-cols-2">
             {months.map((m) => (
               <Month
                 key={m}
                 month={m}
                 checkin={checkin}
                 checkout={checkout}
+                tabStop={tabStop}
                 selectable={selectable}
-                onSelect={select}
+                onSelect={(date) => {
+                  setActive(date)
+                  select(date)
+                }}
               />
             ))}
           </div>
@@ -197,11 +321,12 @@ type MonthProps = {
   month: string
   checkin: string | null
   checkout: string | null
+  tabStop: string
   selectable: (date: string) => boolean
   onSelect: (date: string) => void
 }
 
-function Month({ month, checkin, checkout, selectable, onSelect }: MonthProps) {
+function Month({ month, checkin, checkout, tabStop, selectable, onSelect }: MonthProps) {
   return (
     // Each month is boxed, which is what makes the grid readable while the
     // panel stays translucent: the border gives the dates an edge to sit
@@ -210,9 +335,9 @@ function Month({ month, checkin, checkout, selectable, onSelect }: MonthProps) {
     <div className="rounded-lg border border-neutral-300 bg-sienna/60 p-3">
       <p className="mb-2 text-center text-sm font-medium">{formatMonth(month)}</p>
 
-      <div className="grid grid-cols-7 gap-px">
+      <div className="grid grid-cols-7 gap-px" role="group" aria-label={formatMonth(month)}>
         {WEEKDAYS.map((day, i) => (
-          <div key={i} className="pb-1 text-center text-xs text-neutral-400">
+          <div key={i} aria-hidden="true" className="pb-1 text-center text-xs text-neutral-500">
             {day}
           </div>
         ))}
@@ -226,6 +351,7 @@ function Month({ month, checkin, checkout, selectable, onSelect }: MonthProps) {
               date={date}
               checkin={checkin}
               checkout={checkout}
+              focusable={date === tabStop}
               selectable={selectable(date)}
               onSelect={onSelect}
             />
@@ -240,11 +366,12 @@ type DayProps = {
   date: string
   checkin: string | null
   checkout: string | null
+  focusable: boolean
   selectable: boolean
   onSelect: (date: string) => void
 }
 
-function Day({ date, checkin, checkout, selectable, onSelect }: DayProps) {
+function Day({ date, checkin, checkout, focusable, selectable, onSelect }: DayProps) {
   const isEndpoint = date === checkin || date === checkout
   // The checkout date is not a night, so it caps the shaded range rather than
   // being inside it — the same half-open convention the database stores.
@@ -259,14 +386,28 @@ function Day({ date, checkin, checkout, selectable, onSelect }: DayProps) {
     tone = 'text-neutral-900 hover:bg-black/5'
   }
 
+  // Said in full, with what the day is to this stay: "Friday, January 29,
+  // 2027, check-in", "…, not available".
+  let label = speak(date)
+  if (date === checkin) label += ', check-in'
+  else if (date === checkout) label += ', check-out'
+  else if (inRange) label += ', in your stay'
+  else if (!selectable) label += ', not available'
+
+  // aria-disabled rather than disabled, so the arrow keys can rest on a booked
+  // day and hear that it is booked. A click on one does nothing — including on
+  // the chosen check-in while a check-out is being chosen, which used to make
+  // a stay of no nights.
   return (
     <button
       type="button"
-      disabled={!selectable && !isEndpoint}
-      onClick={() => onSelect(date)}
-      aria-label={date}
+      data-date={date}
+      tabIndex={focusable ? 0 : -1}
+      onClick={() => selectable && onSelect(date)}
+      aria-label={label}
+      aria-pressed={isEndpoint}
       aria-disabled={!selectable}
-      className={`aspect-square rounded text-sm disabled:cursor-not-allowed ${tone}`}
+      className={`aspect-square rounded text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-900 aria-disabled:cursor-not-allowed ${tone}`}
     >
       {dayOfMonth(date)}
     </button>

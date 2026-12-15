@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import type { Stay } from '../lib/api'
@@ -58,7 +58,13 @@ export function SearchForm({ initial, overlay = false }: Props) {
   const [checkout, setCheckout] = useState<string | null>(initial?.checkout ?? null)
   const [guests, setGuests] = useState(initial?.guests ?? 2)
   const [open, setOpen] = useState(false)
+  // Whether the calendar should take focus when it opens: yes from the
+  // keyboard, where focus left behind on the button would leave the user
+  // outside the thing they just opened.
+  const [focusCalendar, setFocusCalendar] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
+  const form = useRef<HTMLDivElement>(null)
+  const datesButton = useRef<HTMLButtonElement>(null)
 
   const complete = Boolean(checkin && checkout)
 
@@ -95,10 +101,28 @@ export function SearchForm({ initial, overlay = false }: Props) {
     return () => window.removeEventListener('resize', fit)
   }, [open, overlay, complete])
 
+  /** Close the calendar and put focus back on the field it belongs to. */
+  function close() {
+    setOpen(false)
+    datesButton.current?.focus()
+  }
+
+  // A floating calendar closes on a click anywhere outside the form, as any
+  // dropdown does. Inline (the search page) it is part of the page and stays.
+  useEffect(() => {
+    if (!open || !overlay) return
+    const outside = (event: PointerEvent) => {
+      if (!form.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open, overlay])
+
   function submit() {
     // Nothing to search for yet: show the calendar rather than refusing. This
     // is the "closed until Search is clicked" half of the picker's contract.
     if (!checkin || !checkout) {
+      setFocusCalendar(true)
       setOpen(true)
       return
     }
@@ -113,13 +137,19 @@ export function SearchForm({ initial, overlay = false }: Props) {
   return (
     // relative, so an overlaid calendar is positioned against the form rather
     // than against whatever ancestor happens to be positioned.
-    <div className="relative flex flex-col gap-3">
+    <div ref={form} className="relative flex flex-col gap-3">
       {/* Two columns on a phone with the dates spanning both, rather than three
           stacked rows: one field height saved on the screen with the least. */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_auto_auto]">
         <button
+          ref={datesButton}
           type="button"
-          onClick={() => setOpen((was) => !was)}
+          // detail is 0 for a keyboard activation and the click count for a
+          // pointer, which is what decides whether focus follows it in.
+          onClick={(event) => {
+            setFocusCalendar(event.detail === 0)
+            setOpen((was) => !was)
+          }}
           aria-expanded={open}
           className="col-span-2 rounded-lg border border-neutral-400 bg-white px-4 py-3 text-left hover:border-neutral-600 sm:col-span-1"
         >
@@ -178,11 +208,15 @@ export function SearchForm({ initial, overlay = false }: Props) {
             checkin={checkin}
             checkout={checkout}
             guests={guests}
+            focusOnOpen={focusCalendar}
+            onClose={close}
             onChange={(from, to) => {
               setCheckin(from)
               setCheckout(to)
-              // A completed range closes it: the dates are in the field above.
-              if (from && to) setOpen(false)
+              // A completed range closes it: the dates are in the field above,
+              // which is also where focus goes, rather than to the page itself
+              // when the day that had it disappears.
+              if (from && to) close()
             }}
           />
         </div>
