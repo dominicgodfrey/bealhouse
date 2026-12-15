@@ -129,6 +129,30 @@ func (q *Queries) EnqueueJob(ctx context.Context, arg EnqueueJobParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const repeatJob = `-- name: RepeatJob :exec
+UPDATE jobs
+SET run_at     = now() + ($1::int * interval '1 second'),
+    last_error = '',
+    attempts   = 0
+WHERE id = $2
+`
+
+type RepeatJobParams struct {
+	DelaySeconds int32
+	ID           int64
+}
+
+// Put a periodic job back for its next run after it worked.
+//
+// Its attempt count goes back to zero with the error. The count is what the
+// backoff grows from, and a counter that only ever climbed meant one failure
+// after a day of quarter-hour successes was retried an hour later rather than
+// seconds later — for the balance charge, an hour of noon charges landing late.
+func (q *Queries) RepeatJob(ctx context.Context, arg RepeatJobParams) error {
+	_, err := q.db.Exec(ctx, repeatJob, arg.DelaySeconds, arg.ID)
+	return err
+}
+
 const rescheduleJob = `-- name: RescheduleJob :exec
 UPDATE jobs
 SET run_at     = now() + ($1::int * interval '1 second'),

@@ -181,6 +181,10 @@ type Payment struct {
 	AmountCents int64
 	Status      string
 	CreatedAt   time.Time
+	// For a refund, the PaymentIntent it was taken from. NULL on charges, and on refunds recorded before 00027.
+	RefundOf *string
+	// For a refund, the refund request (one queued job) it belongs to, so a retried request skips its own finished slices and nobody else's.
+	RefundRequest *string
 }
 
 // Browsers that have agreed to receive notifications for the admin console.

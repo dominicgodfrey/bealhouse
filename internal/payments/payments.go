@@ -38,8 +38,10 @@ import (
 
 	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
+	"bealhouse/internal/email"
 	"bealhouse/internal/occupancy"
 	"bealhouse/internal/pricing"
+	"bealhouse/internal/push"
 )
 
 // The kinds of movement the ledger records, matching the CHECK on payments.kind.
@@ -104,6 +106,10 @@ const (
 	// confirmed room the inn was paid a dollar for, and one comparison against
 	// a number already in the row is a cheap thing to be sure about.
 	Underpaid Outcome = "underpaid"
+
+	// Refunded means a refund was written to the ledger. It says nothing about
+	// the stay, which a refund leaves exactly as it found it.
+	Refunded Outcome = "refunded"
 )
 
 // Charge is a successful payment as the webhook describes it.
@@ -154,6 +160,19 @@ type Charge struct {
 	// again (decision #7), and on the balance charge itself.
 	CustomerID      string
 	PaymentMethodID string
+
+	// OffSession says this is the T-7 job's own charge, attempted with nobody
+	// at a browser. Only a failure of that charge flags the booking and tells
+	// the guest their balance was refused: the same kind of failure reported by
+	// the webhook for a guest mistyping a card on a pay link, or an owner
+	// mistyping one on the console, is somebody still at the form, retrying.
+	OffSession bool
+
+	// RefundOf and RefundRequest are set on a refund only: the intent it was
+	// taken from and the refund request it belongs to (migration 00027). They
+	// are what lets a second refund see how much each intent has left.
+	RefundOf      string
+	RefundRequest string
 
 	// OwnerEmail gets the inn's own copy of a confirmed booking. Empty sends
 	// none, which is what the tests and the T-7 job want.
@@ -330,6 +349,14 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		}
 	}
 
+	// A balance the T-7 job could not take, now paid some other way — a card the
+	// owner keyed in, or a link the guest paid. The flag was there to get it
+	// collected, and leaving it up would keep a settled stay on the console's
+	// frame as one somebody still has to ring.
+	if err := q.ClearSettledBalanceFlag(ctx, found.ID); err != nil {
+		return Result{}, fmt.Errorf("payments: clearing the refused-balance flag: %w", err)
+	}
+
 	// Nothing is confirmed until the money due at booking has actually arrived.
 	// Checked against the booking's own snapshot rather than against anything
 	// in the request, so it holds even if whatever created the PaymentIntent
@@ -401,6 +428,16 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 // the stay pending and the hold running out on its own schedule, and a failed
 // T-7 balance charge leaves the stay confirmed — the guest is still arriving,
 // there is just money outstanding — with a flag the owner cannot miss.
+//
+// **Only the T-7 job's own failure raises that flag** (Charge.OffSession). The
+// webhook reports every failed attempt, including a guest mistyping a card on
+// a pay link or the owner mistyping one on the console, and each of those has
+// somebody still at the form: they get a ledger row and nothing else, rather
+// than an email saying the balance was refused while they are retrying it.
+//
+// The flag is raised even when the ledger row was already there. The job and
+// the webhook race to report the same refused intent, and if the webhook wins,
+// the job's report is the only one that knows it came from the T-7 charge.
 func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, error) {
 	if err := in.validate(); err != nil {
 		return Result{}, err
@@ -426,36 +463,21 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	if err != nil {
 		return Result{}, err
 	}
-	if seen {
-		if err := tx.Commit(ctx); err != nil {
-			return Result{}, fmt.Errorf("payments: committing: %w", err)
+
+	if !seen {
+		if _, err := q.RecordPayment(ctx, db.RecordPaymentParams{
+			BookingID:   found.ID,
+			StripeID:    in.StripeID,
+			Kind:        in.Kind,
+			AmountCents: in.AmountCents,
+			Status:      statusFailed,
+		}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Result{}, fmt.Errorf("payments: recording the failure: %w", err)
 		}
-		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
 	}
 
-	if _, err := q.RecordPayment(ctx, db.RecordPaymentParams{
-		BookingID:   found.ID,
-		StripeID:    in.StripeID,
-		Kind:        in.Kind,
-		AmountCents: in.AmountCents,
-		Status:      statusFailed,
-	}); errors.Is(err, pgx.ErrNoRows) {
-		if err := tx.Commit(ctx); err != nil {
-			return Result{}, fmt.Errorf("payments: committing: %w", err)
-		}
-		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
-	} else if err != nil {
-		return Result{}, fmt.Errorf("payments: recording the failure: %w", err)
-	}
-
-	if in.Kind == KindBalance {
-		if err := q.MarkBalanceChargeFailed(ctx, found.ID); err != nil {
-			return Result{}, fmt.Errorf("payments: flagging the failed balance charge: %w", err)
-		}
-		// The guest hears about it in the same transaction as the flag the owner
-		// sees, so the two can never disagree about whether the money is
-		// outstanding.
-		if err := balanceFailed(ctx, q, found); err != nil {
+	if in.Kind == KindBalance && in.OffSession && !found.BalanceChargeFailedAt.Valid {
+		if err := flagRefusedBalance(ctx, q, found, in.OwnerEmail); err != nil {
 			return Result{}, err
 		}
 	}
@@ -466,8 +488,58 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
 }
 
-// RecordRefund writes a refund down, cancels the stay and puts the room back on
-// sale.
+// flagRefusedBalance marks a balance the T-7 job could not take, tells the
+// guest, and tells the inn, all in the caller's transaction.
+//
+// The guest hears about it in the same transaction as the flag the owner sees,
+// so the two can never disagree about whether the money is outstanding. The inn
+// hears about it the way it hears about a new booking — a push to the handsets
+// signed in to the console, and the owner's address if one is configured —
+// because a flag nobody opens the console to see is found at the front door.
+func flagRefusedBalance(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, ownerEmail string) error {
+	if err := q.MarkBalanceChargeFailed(ctx, b.ID); err != nil {
+		return fmt.Errorf("payments: flagging the failed balance charge: %w", err)
+	}
+	if err := balanceFailed(ctx, q, b); err != nil {
+		return err
+	}
+
+	outstanding := email.Money(b.TotalCents - b.AmountPaidCents)
+	if err := push.Queue(ctx, q, push.Notification{
+		Title: "Balance refused",
+		Body: fmt.Sprintf("%s · %s · %s outstanding",
+			b.GuestName, email.Day(b.Checkin.Time), outstanding),
+		URL: "/admin/bookings/" + b.Code,
+		Tag: b.Code + "-balance",
+	}); err != nil {
+		return err
+	}
+
+	if ownerEmail == "" {
+		return nil
+	}
+	return email.Queue(ctx, q, email.Envelope{
+		To:       ownerEmail,
+		Template: email.OwnerBalanceFailed,
+		Data: email.OwnerBalanceFailedData{
+			Code:        b.Code,
+			GuestName:   b.GuestName,
+			GuestEmail:  b.GuestEmail,
+			Checkin:     email.Day(b.Checkin.Time),
+			Checkout:    email.Day(b.Checkout.Time),
+			Outstanding: outstanding,
+		},
+	})
+}
+
+// RecordRefund writes a refund down, and nothing else.
+//
+// **It does not cancel the stay or release the room.** A refund is not always a
+// cancellation: the console's manual refund is for a no-show, a shortened stay
+// or a goodwill gesture, and a $20 gesture on a stay still to come must leave
+// the guest their room. The two paths that do cancel — Cancel and refundDue —
+// release the room and cancel the booking in their own transaction, before the
+// refund is even queued, so nothing here needs to repeat it.
 //
 // The amount is decided by the caller from pricing.Refund, which derives it from
 // what was actually collected. It is not subtracted from amount_paid_cents:
@@ -505,12 +577,12 @@ func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
 	}
 
-	if _, err := q.RecordPayment(ctx, db.RecordPaymentParams{
-		BookingID:   found.ID,
-		StripeID:    in.StripeID,
-		Kind:        KindRefund,
-		AmountCents: in.AmountCents,
-		Status:      statusSucceeded,
+	if _, err := q.RecordRefundPayment(ctx, db.RecordRefundPaymentParams{
+		BookingID:     found.ID,
+		StripeID:      in.StripeID,
+		AmountCents:   in.AmountCents,
+		RefundOf:      optional(in.RefundOf),
+		RefundRequest: optional(in.RefundRequest),
 	}); errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.Commit(ctx); err != nil {
 			return Result{}, fmt.Errorf("payments: committing: %w", err)
@@ -518,13 +590,6 @@ func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
 	} else if err != nil {
 		return Result{}, fmt.Errorf("payments: recording the refund: %w", err)
-	}
-
-	if _, err := q.ReleaseBookingOccupancy(ctx, &found.ID); err != nil {
-		return Result{}, fmt.Errorf("payments: releasing the room: %w", err)
-	}
-	if err := q.CancelBooking(ctx, found.ID); err != nil {
-		return Result{}, fmt.Errorf("payments: cancelling the booking: %w", err)
 	}
 
 	// No mail here, deliberately. This runs once per intent being refunded, so a
@@ -537,11 +602,19 @@ func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{}, fmt.Errorf("payments: committing: %w", err)
 	}
 	return Result{
-		Outcome:     RefundDue,
+		Outcome:     Refunded,
 		BookingID:   found.ID,
 		Code:        found.Code,
 		RefundCents: in.AmountCents,
 	}, nil
+}
+
+// optional is a nullable text column's value: NULL for an empty string.
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // decodePayload reads a job's JSON payload.
@@ -676,7 +749,20 @@ func refundDue(
 	// Zero: this path returns everything, so the job works the figure out from
 	// the ledger when it runs and cannot be wrong about a payment that landed in
 	// between.
-	if err := QueueRefund(ctx, q, b.Code, 0); err != nil {
+	target := int64(0)
+
+	// Unless the stay was already cancelled before this money arrived. That is
+	// the T-7 charge racing the guest's own cancellation: the job read the stay
+	// as confirmed and called the processor, the guest cancelled meanwhile, and
+	// Cancel refunded what it could see — the deposit, less what the policy
+	// keeps. The balance landing now is owed back whole, and only it: the
+	// cancellation's refund is already queued and the policy's share of the
+	// deposit is not this payment's to return.
+	if b.Status == booking.StatusCancelled {
+		owed, target = justPaid, justPaid
+	}
+
+	if err := QueueRefund(ctx, q, b.Code, target); err != nil {
 		return Result{}, err
 	}
 
@@ -787,22 +873,28 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 	late := pricing.IsLateCancellation(on, found.Checkin.Time)
 	rate := pricing.Rate(settings.RefundProcessingRateScaled)
 
+	// Capped the way Cancel caps it, so the figure quoted is the figure sent.
+	refund, err := capAtRefundable(ctx, q, found, quote.Refund(found.AmountPaidCents, late, rate))
+	if err != nil {
+		return RefundQuote{}, err
+	}
+
 	return RefundQuote{
 		BookingID:     found.ID,
 		Code:          found.Code,
 		PaidCents:     found.AmountPaidCents,
 		Late:          late,
 		RetainedCents: quote.Retained(found.AmountPaidCents, late, rate),
-		RefundCents:   quote.Refund(found.AmountPaidCents, late, rate),
+		RefundCents:   refund,
 	}, nil
 }
 
 // Due is a stay with money still to collect.
 //
 // It carries the guest and the saved card as well as the amount, because the
-// only two callers are a job that emails the guest and a job that charges them.
-// Both scans fetch it in one query rather than looking each booking up again:
-// a per-row round trip is a batch that can fail halfway through.
+// job that charges them also emails the guest when the card is refused. The
+// scan fetches it in one query rather than looking each booking up again: a
+// per-row round trip is a batch that can fail halfway through.
 type Due struct {
 	BookingID   int64
 	Code        string

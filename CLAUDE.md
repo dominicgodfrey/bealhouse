@@ -307,7 +307,7 @@ owner, and a stale line in it is a job nobody does or one they do twice.
 
 **Email copy** (`internal/email/templates/`) shipped blank on the same reasoning
 and no longer does: the owner asked for a starting point rather than empty
-files, so all seven (eight until the T-8 warning was withdrawn) carry real sentences. **They are written to be edited,
+files, so all eight (the T-8 warning withdrawn, the owner's refused-balance notice added) carry real sentences. **They are written to be edited,
 not to be shipped unread** — the owner's own words replace them from the console,
 and the shipped file is what stands in until they do. Each keeps the branch that
 carries its meaning (the confirmation says nothing about a balance on a stay paid
@@ -794,7 +794,7 @@ only the last two steps need one.
   "charged tomorrow" email was withdrawn in 2026-12 at the owner's request; the
   confirmation email, the held page and the policies state the date and time
   instead. `bookings.balance_warned_at` is left in place, unused.
-- `internal/email` renders the seven messages and queues them as `email.send` jobs.
+- `internal/email` renders the eight messages and queues them as `email.send` jobs.
   **Never send inline** — the queue is the outbox, and its retry is why a Resend
   outage delays a confirmation instead of failing the booking that earned it.
   `Resend` implements `Sender` over plain `net/http` — one endpoint, one JSON
@@ -883,6 +883,17 @@ an outcome — flag the booking, mail the guest, leave the stay confirmed. Any
 other error is returned so the runner retries, because the money may have moved
 and this server does not know. Getting these the wrong way round either mails a
 guest hourly or tells them their card failed after it was charged.
+
+**Only the T-7 job's own refusal flags the stay** (`Charge.OffSession`). The
+webhook reports every failed attempt, including a guest mistyping a card on a pay
+link, and those get a ledger row and nothing else. The job flags even when the
+webhook's row got there first, since it is the only report that knows which
+charge it was. **A refused balance is collectable**: `payments.Outstanding`
+treats a confirmed stay with `balance_charge_failed_at` set as payable for what
+is left, so the console's "Take a card now" and "Email them a link" both work
+(the link is also the only way a guest whose bank wants 3-D Secure can pay), and
+the flag clears itself when the stay is paid in full. A stay whose charge is
+still to come stays unpayable, or the job charges a card for money already paid.
 
 Rules that hold whatever gets built on top:
 
@@ -1161,6 +1172,24 @@ there is a person on the other end who is allowed to do things a guest cannot.
   whole ledger" on purpose (decision #24's penalty-free path), but an owner
   leaving the amount box empty means *nothing*, and the gap between the two
   readings is a whole stay's money.
+- **A refund does not cancel.** `RecordRefund` writes the ledger row and
+  nothing else. The two paths that cancel — `Cancel` and `refundDue` — release
+  the room and cancel the booking in their own transaction; the console's
+  "Refund without cancelling" (a no-show, a shortened stay, a gesture) must
+  leave a stay still to come exactly as booked.
+  `TestAPartialRefundLeavesAConfirmedStayBooked` guards it.
+- **Every refund is its own request.** `QueueRefund` names each one, and the
+  name goes on the job's unique key, on every refund row it records
+  (`payments.refund_request`, with the intent it came from in `refund_of`,
+  migration 00027) and into Stripe's idempotency key. A second refund queued
+  while the first is still waiting is therefore a second refund rather than a
+  silently dropped one, two equal refunds are two refunds, and a retry skips
+  only its own finished slices. Allocation fills intents in ledger order from
+  what each has *left*, and a request bigger than what is left sends what is
+  left and logs, rather than failing at Stripe forever. `Cancel`, `RefundFor`
+  and the console's manual refund all cap at `payments.Refundable` — the gross
+  less what has gone back or is queued to — so the guest is told the figure
+  that is actually queued.
 - **The menu, the events list and a room's photos save as whole documents** in
   one transaction. That is how they are edited — reordered, moved between
   sections, repriced across a whole course in one sitting — and reconciling it as

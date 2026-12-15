@@ -58,6 +58,19 @@ func ChargeBalances(
 	gw Gateway,
 	on time.Time,
 ) (int, error) {
+	return chargeBalances(ctx, q, beginner, gw, on, "")
+}
+
+// chargeBalances is ChargeBalances with the owner's address for the notice
+// that a charge was refused. Empty sends none, which is what the tests want.
+func chargeBalances(
+	ctx context.Context,
+	q *db.Queries,
+	beginner Beginner,
+	gw Gateway,
+	on time.Time,
+	ownerEmail string,
+) (int, error) {
 	due, err := DueForBalanceCharge(ctx, q, on)
 	if err != nil {
 		return 0, err
@@ -66,7 +79,7 @@ func ChargeBalances(
 	var collected int
 	var failures []error
 	for _, d := range due {
-		charged, err := chargeOne(ctx, beginner, gw, d)
+		charged, err := chargeOne(ctx, beginner, gw, d, ownerEmail)
 		if err != nil {
 			failures = append(failures, err)
 			continue
@@ -84,7 +97,7 @@ func ChargeBalances(
 // flag attached, and returning it as one would have the runner retry the whole
 // batch hourly and mail the same guest every time. Anything else — a timeout, a
 // refused API key — is returned, because that is a job worth running again.
-func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due) (bool, error) {
+func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due, ownerEmail string) (bool, error) {
 	// No card on file. Nothing was ever attempted at the processor, so there is
 	// no payment to record — but the guest still owes the money and the owner
 	// still has to know, which is exactly what the failure path is for.
@@ -96,7 +109,7 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due) (bool,
 	if d.CustomerID == "" || d.PaymentMethodID == "" {
 		slog.Error("a stay due its balance has no card on file",
 			"booking", d.Code, "amount_cents", d.AmountCents)
-		return false, flagUncollectable(ctx, beginner, d)
+		return false, flagUncollectable(ctx, beginner, d, ownerEmail)
 	}
 
 	intent, err := gw.ChargeOffSession(ctx, OffSessionRequest{
@@ -127,6 +140,8 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due) (bool,
 			StripeID:    id,
 			Kind:        KindBalance,
 			AmountCents: d.AmountCents,
+			OffSession:  true,
+			OwnerEmail:  ownerEmail,
 		}); err != nil {
 			return false, err
 		}
@@ -149,7 +164,7 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due) (bool,
 
 // flagUncollectable marks a balance that cannot be charged and tells the guest,
 // without recording a payment nobody attempted.
-func flagUncollectable(ctx context.Context, beginner Beginner, d Due) error {
+func flagUncollectable(ctx context.Context, beginner Beginner, d Due, ownerEmail string) error {
 	tx, err := beginner.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("payments: flagging %s as uncollectable: %w", d.Code, err)
@@ -162,10 +177,7 @@ func flagUncollectable(ctx context.Context, beginner Beginner, d Due) error {
 	if err != nil {
 		return fmt.Errorf("payments: loading booking %q: %w", d.Code, err)
 	}
-	if err := q.MarkBalanceChargeFailed(ctx, found.ID); err != nil {
-		return fmt.Errorf("payments: flagging the failed balance charge: %w", err)
-	}
-	if err := balanceFailed(ctx, q, found); err != nil {
+	if err := flagRefusedBalance(ctx, q, found, ownerEmail); err != nil {
 		return err
 	}
 
@@ -176,9 +188,12 @@ func flagUncollectable(ctx context.Context, beginner Beginner, d Due) error {
 }
 
 // ChargeJob adapts ChargeBalances to the runner's handler signature.
-func ChargeJob(q *db.Queries, beginner Beginner, gw Gateway) func(context.Context, []byte) error {
+//
+// ownerEmail gets the inn's notice when a charge is refused, alongside the push
+// to the console's handsets. Empty sends no email.
+func ChargeJob(q *db.Queries, beginner Beginner, gw Gateway, ownerEmail string) func(context.Context, []byte) error {
 	return func(ctx context.Context, _ []byte) error {
-		collected, err := ChargeBalances(ctx, q, beginner, gw, ChargeDay(time.Now()))
+		collected, err := chargeBalances(ctx, q, beginner, gw, ChargeDay(time.Now()), ownerEmail)
 		if collected > 0 {
 			slog.Info("collected outstanding balances", "count", collected)
 		}

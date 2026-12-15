@@ -207,6 +207,8 @@ func TestEventWithoutABookingIsRefused(t *testing.T) {
 		t.Error("accepted a payment that names no booking")
 	} else if errors.Is(err, ErrBadSignature) {
 		t.Error("a well-signed but unusable event was reported as a signature failure")
+	} else if !errors.Is(err, ErrNotOurs) {
+		t.Errorf("got %v, want it marked as not this site's", err)
 	}
 }
 
@@ -220,6 +222,8 @@ func TestEventWithoutAKindIsRefused(t *testing.T) {
 
 	if _, err := ParseWebhook(body, sign(t, body, testSecret, time.Now()), testSecret); err == nil {
 		t.Error("accepted a payment that does not say which part of the money it is")
+	} else if !errors.Is(err, ErrNotOurs) {
+		t.Errorf("got %v, want it marked as not this site's", err)
 	}
 }
 

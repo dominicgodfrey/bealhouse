@@ -26,11 +26,67 @@ VALUES (
 ON CONFLICT (stripe_id, status) DO NOTHING
 RETURNING id;
 
+-- Record a refund, once, with where it came from.
+--
+-- Its own statement rather than two more arguments on RecordPayment, because
+-- only a refund names the intent it was taken from and the request it belongs
+-- to — the CHECK on payments says so — and the charge paths have no business
+-- passing either.
+-- name: RecordRefundPayment :one
+INSERT INTO payments (booking_id, stripe_id, kind, amount_cents, status, refund_of, refund_request)
+VALUES (
+  sqlc.arg(booking_id),
+  sqlc.arg(stripe_id),
+  'refund',
+  sqlc.arg(amount_cents),
+  'succeeded',
+  sqlc.arg(refund_of),
+  sqlc.arg(refund_request)
+)
+ON CONFLICT (stripe_id, status) DO NOTHING
+RETURNING id;
+
 -- name: ListPaymentsForBooking :many
-SELECT id, stripe_id, kind, amount_cents, status, created_at
+SELECT id, stripe_id, kind, amount_cents, status, created_at,
+       coalesce(refund_of, '')::text      AS refund_of,
+       coalesce(refund_request, '')::text AS refund_request
 FROM payments
 WHERE booking_id = sqlc.arg(booking_id)
 ORDER BY created_at, id;
+
+-- What has gone back on a booking, or is queued to.
+--
+-- The gross in amount_paid_cents never shrinks (decision #25), so "how much is
+-- left to refund" is that less this. The queued half matters as much as the
+-- recorded one: an owner's goodwill refund still waiting for the processor is
+-- money already promised, and a cancellation that ignored it would tell the
+-- guest a figure the jobs could not both send. A queued request counts for what
+-- it has not yet recorded under its own name, so one halfway through is not
+-- counted twice. A request for "everything" (no amountCents) is only ever
+-- queued for a stay that is already cancelled, and is left out.
+-- name: SumRefundsForBooking :one
+SELECT ((
+  SELECT coalesce(sum(p.amount_cents), 0)
+  FROM payments p
+  WHERE p.booking_id = sqlc.arg(booking_id)
+    AND p.kind = 'refund'
+    AND p.status = 'succeeded'
+) + (
+  SELECT coalesce(sum(greatest(
+    (j.payload->>'amountCents')::bigint - coalesce((
+      SELECT sum(p.amount_cents)
+      FROM payments p
+      WHERE p.booking_id = sqlc.arg(booking_id)
+        AND p.kind = 'refund'
+        AND p.status = 'succeeded'
+        AND p.refund_request = j.payload->>'request'
+    ), 0),
+    0)), 0)
+  FROM jobs j
+  WHERE j.kind = sqlc.arg(job_kind)::text
+    AND j.payload->>'code' = sqlc.arg(code)::text
+    AND j.payload ? 'amountCents'
+))::bigint AS total;
 
 -- Note this event as handled. Zero rows affected means it already was.
 -- name: RecordStripeEvent :execrows
@@ -103,6 +159,7 @@ SELECT
   b.balance_due_cents,
   b.amount_paid_cents,
   b.balance_charge_at,
+  b.balance_charge_failed_at,
   b.payment_intent_id,
   g.email AS guest_email,
   g.name  AS guest_name
@@ -138,6 +195,18 @@ UPDATE bookings
 SET balance_charge_failed_at = now(),
     updated_at               = now()
 WHERE id = sqlc.arg(id);
+
+-- The balance has now been paid in full, so the refusal flag has done its job.
+-- Cleared rather than left to sit on the console's frame as a stay somebody
+-- still has to ring: the failed attempt stays in the ledger as the record of
+-- what happened.
+-- name: ClearSettledBalanceFlag :exec
+UPDATE bookings
+SET balance_charge_failed_at = NULL,
+    updated_at               = now()
+WHERE id = sqlc.arg(id)
+  AND balance_charge_failed_at IS NOT NULL
+  AND amount_paid_cents >= total_cents;
 
 -- name: CancelBooking :exec
 UPDATE bookings

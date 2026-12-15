@@ -63,5 +63,18 @@ SET run_at     = now() + (sqlc.arg(delay_seconds)::int * interval '1 second'),
     last_error = sqlc.arg(last_error)
 WHERE id = sqlc.arg(id);
 
+-- Put a periodic job back for its next run after it worked.
+--
+-- Its attempt count goes back to zero with the error. The count is what the
+-- backoff grows from, and a counter that only ever climbed meant one failure
+-- after a day of quarter-hour successes was retried an hour later rather than
+-- seconds later — for the balance charge, an hour of noon charges landing late.
+-- name: RepeatJob :exec
+UPDATE jobs
+SET run_at     = now() + (sqlc.arg(delay_seconds)::int * interval '1 second'),
+    last_error = '',
+    attempts   = 0
+WHERE id = sqlc.arg(id);
+
 -- name: CountJobs :one
 SELECT count(*) FROM jobs;

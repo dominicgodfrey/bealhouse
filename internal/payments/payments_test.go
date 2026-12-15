@@ -509,6 +509,7 @@ func TestFailedBalanceChargeFlagsRatherThanCancels(t *testing.T) {
 		StripeID:    "pi_declined",
 		Kind:        KindBalance,
 		AmountCents: made.Quote.BalanceCents,
+		OffSession:  true,
 	}); err != nil {
 		t.Fatalf("recording the decline: %v", err)
 	}
@@ -533,10 +534,10 @@ func TestFailedBalanceChargeFlagsRatherThanCancels(t *testing.T) {
 	}
 }
 
-// Refunds are recorded, never subtracted from the gross. Reducing
-// amount_paid_cents would make a second cancellation compute a smaller refund
-// off an already-reduced figure.
-func TestRefundCancelsTheStayWithoutRewritingWhatWasCollected(t *testing.T) {
+// A refund is a row in the ledger and nothing more. It does not rewrite the
+// gross, and it does not touch the stay: the paths that cancel (Cancel,
+// refundDue) do that themselves, and the console's manual refund must not.
+func TestRecordingARefundLeavesTheStayAndTheGrossAlone(t *testing.T) {
 	ctx, q, tx := setup(t)
 	made := held(t, ctx, tx)
 
@@ -553,20 +554,20 @@ func TestRefundCancelsTheStayWithoutRewritingWhatWasCollected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("recording the refund: %v", err)
 	}
-	if got.Outcome != RefundDue {
-		t.Errorf("outcome %q, want %q", got.Outcome, RefundDue)
+	if got.Outcome != Refunded {
+		t.Errorf("outcome %q, want %q", got.Outcome, Refunded)
 	}
 
 	after := state(t, ctx, q, made.Code)
-	if after.Status != booking.StatusCancelled {
-		t.Errorf("status %q, want cancelled", after.Status)
+	if after.Status != booking.StatusConfirmed {
+		t.Errorf("status %q, want the stay still confirmed", after.Status)
 	}
 	if after.AmountPaidCents != made.Quote.DepositCents {
 		t.Errorf("gross collected is now %d; it must stay %d so a second refund cannot be computed off a reduced figure",
 			after.AmountPaidCents, made.Quote.DepositCents)
 	}
-	if kinds := occupancyKinds(t, ctx, tx, after.ID); len(kinds) != 0 {
-		t.Errorf("occupancy is %v, want the room back on sale", kinds)
+	if kinds := occupancyKinds(t, ctx, tx, after.ID); len(kinds) != 1 {
+		t.Errorf("occupancy is %v, want the room still held for the guest", kinds)
 	}
 
 	// The ledger carries both movements, which is what makes the net derivable.

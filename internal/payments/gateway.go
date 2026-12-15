@@ -108,6 +108,11 @@ type OffSessionRequest struct {
 type RefundRequest struct {
 	BookingCode string
 
+	// Request names the refund request this slice belongs to. It is part of the
+	// processor's idempotency key, so two separate refunds of the same amount
+	// from the same intent are two refunds, and a retry of one is still one.
+	Request string
+
 	// IntentID is the payment being refunded.
 	IntentID string
 

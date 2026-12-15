@@ -66,6 +66,14 @@ func (s *Stripe) CreateIntent(ctx context.Context, in payments.IntentRequest) (p
 	// outstanding, and a stay in that state has to be payable rather than stuck
 	// behind a 400 for the next day.
 	params.SetIdempotencyKey(fmt.Sprintf("intent:%s:%d", in.BookingCode, in.AmountCents))
+
+	// A balance asked for by link after the T-7 charge was refused can be the
+	// same amount as the deposit — an even total splits evenly — and Stripe
+	// would answer a reused key with the deposit's intent, or refuse it outright
+	// for the changed parameters. Its own key keeps the two apart.
+	if in.Kind == payments.KindBalance {
+		params.SetIdempotencyKey(fmt.Sprintf("intent:balance:%s:%d", in.BookingCode, in.AmountCents))
+	}
 	params.Context = ctx
 
 	if in.SaveCard {
@@ -180,11 +188,13 @@ func (s *Stripe) Refund(ctx context.Context, in payments.RefundRequest) (string,
 		Metadata:      map[string]string{metadataBookingCode: in.BookingCode},
 	}
 
-	// Not keyed on the booking alone: a stay can be refunded more than once in
-	// principle — a partial now, the rest after the owner talks to the guest —
-	// and a key that collapsed those into one would silently return the first
-	// refund's id and send no second payment.
-	params.SetIdempotencyKey(fmt.Sprintf("refund:%s:%s:%d", in.BookingCode, in.IntentID, in.AmountCents))
+	// Not keyed on the booking alone: a stay can be refunded more than once — a
+	// partial now, the rest after the owner talks to the guest — and a key that
+	// collapsed those into one would silently return the first refund's id and
+	// send no second payment. The request is in it for the same reason: two
+	// goodwill refunds of the same amount are two refunds, and only a retry of
+	// one of them should get the first one's answer.
+	params.SetIdempotencyKey(fmt.Sprintf("refund:%s:%s:%s:%d", in.BookingCode, in.Request, in.IntentID, in.AmountCents))
 	params.Context = ctx
 
 	refund, err := s.client.V1Refunds.Create(ctx, params)
@@ -203,7 +213,22 @@ func (s *Stripe) Refund(ctx context.Context, in payments.RefundRequest) (string,
 // failed, which is the id the ledger needs.
 func declined(err error, fallback error) error {
 	var se *stripe.Error
-	if !errors.As(err, &se) || se.Type != stripe.ErrorTypeCard {
+	if !errors.As(err, &se) {
+		return fallback
+	}
+
+	// The saved customer or card no longer exists: deleted in the dashboard, or
+	// an id from the sandbox left on a booking after the switch to live keys.
+	// No retry will ever change that, so it is an outcome like a decline — the
+	// stay is flagged and the guest and the inn are told — rather than a job
+	// that fails every quarter hour, unseen, while the arrival date comes
+	// closer.
+	if se.Type == stripe.ErrorTypeInvalidRequest && se.Code == stripe.ErrorCodeResourceMissing &&
+		(se.Param == "customer" || se.Param == "payment_method") {
+		return &payments.Declined{Reason: "the saved card is no longer on file"}
+	}
+
+	if se.Type != stripe.ErrorTypeCard {
 		return fallback
 	}
 

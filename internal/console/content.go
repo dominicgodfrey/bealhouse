@@ -1075,7 +1075,7 @@ func (o *Ops) SaveCopy(ctx context.Context, in PageCopy) error {
 // Email copy
 // ---------------------------------------------------------------------------
 
-// EmailCopy loads the seven messages, edited or not.
+// EmailCopy loads the eight messages, edited or not.
 func (o *Ops) EmailCopy(ctx context.Context) ([]email.Copy, error) {
 	if o.mail == nil {
 		return nil, badf("email is not configured on this deployment")

@@ -2,7 +2,8 @@
 
 {{define "payment_request_body"}}{{if .Data}}
   {{/*
-    For a booking the owner took over the telephone. It carries no deadline and
+    For a booking the owner took over the telephone, or a website booking whose
+    balance the card on file refused at T-7 (BalanceRefused). It carries no deadline and
     no expiry, deliberately: every other message about money here is attached to
     something running out — a hold, a T-7 date — and this one is not. The room is
     already the guest's and what is outstanding stays outstanding until somebody
@@ -14,10 +15,17 @@
   */}}
   <p style="margin:0 0 16px 0;">Dear {{.Data.GuestName}},</p>
 
+  {{if .Data.BalanceRefused}}
+  <p style="margin:0 0 16px 0;">
+    We were not able to take the rest of the payment for your stay from the card we have on
+    file. Your room is still yours. This is a link to settle the balance yourself.
+  </p>
+  {{else}}
   <p style="margin:0 0 16px 0;">
     Thank you for booking with us over the telephone. Your room is held in your name. This
     is simply the bill.
   </p>
+  {{end}}
 
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
          style="margin:0 0 16px 0;border-collapse:collapse;">

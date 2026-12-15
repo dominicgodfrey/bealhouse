@@ -23,6 +23,12 @@ const SignatureHeader = "Stripe-Signature"
 // the only thing standing between the two.
 var ErrBadSignature = errors.New("gateway: the webhook signature did not verify")
 
+// ErrNotOurs is a verified payment event that this site did not open: one
+// taken in the dashboard, by a Payment Link or by anything else on the same
+// Stripe account. It carries no booking to apply it to, and asking Stripe to
+// send it again would not give it one.
+var ErrNotOurs = errors.New("gateway: the payment was not opened by this site")
+
 // Action is what a delivery asks the server to do.
 type Action string
 
@@ -129,13 +135,13 @@ func ParseWebhook(payload []byte, signature, secret string) (Delivery, error) {
 		EventType: string(event.Type),
 	}
 	if charge.BookingCode == "" {
-		return Delivery{}, fmt.Errorf("gateway: event %s names no booking", event.ID)
+		return Delivery{}, fmt.Errorf("%w: event %s names no booking", ErrNotOurs, event.ID)
 	}
 	if charge.Kind == "" {
 		// Older intents, or one created by hand in the dashboard. A deposit is
 		// the wrong guess often enough to be worth refusing over: the ledger's
 		// kind is what an owner reconciles against.
-		return Delivery{}, fmt.Errorf("gateway: event %s does not say which part of the money it is", event.ID)
+		return Delivery{}, fmt.Errorf("%w: event %s does not say which part of the money it is", ErrNotOurs, event.ID)
 	}
 
 	if string(event.Type) == eventPaymentFailed {

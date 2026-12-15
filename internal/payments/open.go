@@ -87,57 +87,9 @@ func open(ctx context.Context, q *db.Queries, gw Gateway, code string, moto bool
 		return Opened{}, fmt.Errorf("payments: loading booking %q: %w", code, err)
 	}
 
-	// Two states can take money, and a cancelled or expired booking is neither:
-	// those have already put their room back on sale, and paying for one would
-	// create exactly the "paid for a room somebody else is standing in" case the
-	// rest of this package exists to prevent.
-	//
-	//   - **Pending.** A guest partway through checkout, which is the ordinary
-	//     case and the one the hold is protecting.
-	//   - **Confirmed with nothing scheduled to collect it.** That is a booking
-	//     the owner took on the phone: real, unpaid, and with no saved card, so
-	//     the only way money reaches it is somebody being asked for it.
-	//
-	// The second is narrow on purpose. A confirmed booking that *does* have a
-	// balance_charge_at is a website booking whose deposit landed and whose
-	// balance the T-7 job will take off-session; letting a page collect that
-	// early would leave the job to charge a card for money already paid.
-	// ErrNothingToPay below catches the short-notice stay that is confirmed,
-	// unscheduled and already settled in full.
-	payable := found.Status == booking.StatusPending ||
-		(found.Status == booking.StatusConfirmed && !found.BalanceChargeAt.Valid)
-	if !payable {
-		return Opened{}, ErrNotPayable
-	}
-
-	quote := pricing.Quote{
-		TotalCents:   found.TotalCents,
-		DepositCents: found.DepositCents,
-		BalanceCents: found.BalanceDueCents,
-	}
-	amount := quote.ChargeAtBooking(!found.BalanceChargeAt.Valid) - found.AmountPaidCents
-	if amount <= 0 {
-		return Opened{}, ErrNothingToPay
-	}
-
-	// The card is kept only when there is a second charge coming. A short-notice
-	// stay pays in full at booking (decision #7), so nothing is ever taken from
-	// it again and there is no reason to be holding on to a way to.
-	saveCard := found.BalanceChargeAt.Valid
-
-	kind := KindDeposit
-	if !saveCard {
-		kind = KindFull
-	}
-
-	// Money arriving against a stay that is already confirmed is its balance,
-	// whatever opened it. The label decides which message the guest gets when it
-	// lands: RecordCharge sends the confirmation only to a stay this payment
-	// confirmed, and a receipt to one that was already booked. Without this a
-	// guest paying an emailed link for a phone booking would be charged and told
-	// nothing at all.
-	if found.Status == booking.StatusConfirmed {
-		kind = KindBalance
+	amount, kind, saveCard, err := Outstanding(found)
+	if err != nil {
+		return Opened{}, err
 	}
 
 	intent, err := gw.CreateIntent(ctx, IntentRequest{
@@ -167,4 +119,83 @@ func open(ctx context.Context, q *db.Queries, gw Gateway, code string, moto bool
 		ClientSecret: intent.ClientSecret,
 		AmountCents:  amount,
 	}, nil
+}
+
+// Outstanding is what a payment opened now would take from a booking, which
+// part of the money it is, and whether its card should be kept for later.
+//
+// Exported so the development processor's stand-in payment derives the figure
+// exactly as the real pay page does, rather than from a second copy.
+//
+// Three states can take money, and a cancelled or expired booking is none of them:
+// those have already put their room back on sale, and paying for one would
+// create exactly the "paid for a room somebody else is standing in" case the
+// rest of this package exists to prevent.
+//
+//   - **Pending.** A guest partway through checkout, which is the ordinary
+//     case and the one the hold is protecting.
+//   - **Confirmed with nothing scheduled to collect it.** That is a booking
+//     the owner took on the phone: real, unpaid, and with no saved card, so
+//     the only way money reaches it is somebody being asked for it.
+//   - **Confirmed, and its scheduled charge was refused.** The T-7 job has
+//     flagged it and will not try the card again, so the balance has to be
+//     asked for — by the owner keying a card in, or by a link the guest pays
+//     themselves, which is also the only way a bank that wants the guest to
+//     authenticate the payment can be satisfied.
+//
+// The second case is narrow on purpose. A confirmed booking that *does* have a
+// balance_charge_at and no refusal is a website booking whose deposit landed
+// and whose balance the T-7 job will take off-session; letting a page collect
+// that early would leave the job to charge a card for money already paid.
+// ErrNothingToPay catches the short-notice stay that is confirmed, unscheduled
+// and already settled in full.
+func Outstanding(b db.GetBookingForPaymentRow) (amount int64, kind string, saveCard bool, err error) {
+	confirmed := b.Status == booking.StatusConfirmed
+	refused := b.BalanceChargeFailedAt.Valid
+
+	payable := b.Status == booking.StatusPending ||
+		(confirmed && (!b.BalanceChargeAt.Valid || refused))
+	if !payable {
+		return 0, "", false, ErrNotPayable
+	}
+
+	quote := pricing.Quote{
+		TotalCents:   b.TotalCents,
+		DepositCents: b.DepositCents,
+		BalanceCents: b.BalanceDueCents,
+	}
+
+	// A confirmed stay owes whatever is left of its total: its deposit landed
+	// long ago if it ever had one. A pending one owes what was due at booking
+	// — half, or the whole of a short-notice stay (decision #7).
+	due := quote.ChargeAtBooking(!b.BalanceChargeAt.Valid)
+	if confirmed {
+		due = b.TotalCents
+	}
+	amount = due - b.AmountPaidCents
+	if amount <= 0 {
+		return 0, "", false, ErrNothingToPay
+	}
+
+	// The card is kept only when there is a second charge coming, which is
+	// only ever true at checkout. A short-notice stay pays in full at booking
+	// (decision #7), and a confirmed stay is paying its last money now, so
+	// there is no reason to hold on to a way to charge either again.
+	saveCard = !confirmed && b.BalanceChargeAt.Valid
+
+	kind = KindDeposit
+	if !b.BalanceChargeAt.Valid {
+		kind = KindFull
+	}
+
+	// Money arriving against a stay that is already confirmed is its balance,
+	// whatever opened it. The label decides which message the guest gets when it
+	// lands: RecordCharge sends the confirmation only to a stay this payment
+	// confirmed, and a receipt to one that was already booked. Without this a
+	// guest paying an emailed link for a phone booking would be charged and told
+	// nothing at all.
+	if confirmed {
+		kind = KindBalance
+	}
+	return amount, kind, saveCard, nil
 }

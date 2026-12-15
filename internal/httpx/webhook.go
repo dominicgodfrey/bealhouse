@@ -56,9 +56,17 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "signature verification failed"})
 			return
 		}
+		if errors.Is(err, gateway.ErrNotOurs) {
+			// Verified, and somebody else's: a charge taken in the dashboard, a
+			// Payment Link. 200, because any other answer has Stripe redeliver
+			// it for days and nothing here would ever make it ours.
+			slog.Warn("ignored a payment this site did not open", "err", err)
+			writeJSON(w, http.StatusOK, map[string]string{"status": string(gateway.Ignored)})
+			return
+		}
 		if err != nil {
-			// Verified, but not something this server can act on — an event
-			// naming no booking, say. Retrying will not improve it.
+			// Verified, but unreadable. Not expected from Stripe at all, so it
+			// is answered as an error for somebody to look at.
 			slog.Error("could not read a verified webhook", "err", err)
 			badRequest(w, "the webhook could not be understood")
 			return
@@ -75,6 +83,10 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 			letters.attach(&delivery.Charge)
 
 			result, err := payments.RecordCharge(ctx, beginner, delivery.Charge)
+			if errors.Is(err, payments.ErrBookingNotFound) {
+				unknownBooking(w, delivery.Charge)
+				return
+			}
 			if err != nil {
 				// 500 on purpose. Stripe redelivers on any non-2xx, and a
 				// payment this server failed to record is exactly what the
@@ -87,7 +99,12 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 				"booking", result.Code, "outcome", result.Outcome, "event", delivery.Charge.EventID)
 
 		case gateway.Failed:
-			if _, err := payments.RecordFailure(ctx, beginner, delivery.Charge); err != nil {
+			_, err := payments.RecordFailure(ctx, beginner, delivery.Charge)
+			if errors.Is(err, payments.ErrBookingNotFound) {
+				unknownBooking(w, delivery.Charge)
+				return
+			}
+			if err != nil {
 				webhookFailed(w, r, err)
 				return
 			}
@@ -127,6 +144,17 @@ func (l letterhead) attach(c *payments.Charge) {
 	c.ManageURL = func(code string, expires time.Time) string {
 		return l.links.URL(l.siteURL, code, expires)
 	}
+}
+
+// unknownBooking answers 200 for a payment naming a booking this database does
+// not have, and logs it as an error. Money taken against a booking that is not
+// here needs a person, and a redelivery would only find the same nothing; a
+// sandbox booking's payment arriving after the switch to live keys is the
+// likely case.
+func unknownBooking(w http.ResponseWriter, c payments.Charge) {
+	slog.Error("a payment names a booking that does not exist",
+		"booking", c.BookingCode, "payment", c.StripeID, "event", c.EventID)
+	writeJSON(w, http.StatusOK, map[string]string{"status": string(gateway.Ignored)})
 }
 
 // webhookFailed answers 500 so the delivery is retried, and says nothing.

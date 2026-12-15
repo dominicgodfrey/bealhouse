@@ -45,6 +45,10 @@ const (
 	// OwnerNotification is the inn's own copy of a new booking.
 	OwnerNotification = "owner_notification"
 
+	// OwnerBalanceFailed tells the inn the T-7 charge was refused, so somebody
+	// rings the guest before they arrive rather than at the door.
+	OwnerBalanceFailed = "owner_balance_failed"
+
 	// CheckoutReminder reaches the guest at the start of the day they leave:
 	// the checkout time and the inn's goodbye. Sent by the checkout.remind scan
 	// rather than by anything the guest did, and only on the day itself.
@@ -66,6 +70,7 @@ func Names() []string {
 		BalanceFailed,
 		CancellationRefund,
 		OwnerNotification,
+		OwnerBalanceFailed,
 		CheckoutReminder,
 		PaymentRequest,
 	}

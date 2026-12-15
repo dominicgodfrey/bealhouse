@@ -75,6 +75,7 @@ SELECT
   b.balance_due_cents,
   b.amount_paid_cents,
   b.balance_charge_at,
+  b.balance_charge_failed_at,
   b.created_at,
   g.email AS guest_email,
   g.name  AS guest_name,

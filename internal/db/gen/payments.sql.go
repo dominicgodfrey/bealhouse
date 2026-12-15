@@ -52,6 +52,24 @@ func (q *Queries) CancelBooking(ctx context.Context, id int64) error {
 	return err
 }
 
+const clearSettledBalanceFlag = `-- name: ClearSettledBalanceFlag :exec
+UPDATE bookings
+SET balance_charge_failed_at = NULL,
+    updated_at               = now()
+WHERE id = $1
+  AND balance_charge_failed_at IS NOT NULL
+  AND amount_paid_cents >= total_cents
+`
+
+// The balance has now been paid in full, so the refusal flag has done its job.
+// Cleared rather than left to sit on the console's frame as a stay somebody
+// still has to ring: the failed attempt stays in the ledger as the record of
+// what happened.
+func (q *Queries) ClearSettledBalanceFlag(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, clearSettledBalanceFlag, id)
+	return err
+}
+
 const confirmBooking = `-- name: ConfirmBooking :exec
 UPDATE bookings
 SET status     = 'confirmed',
@@ -93,6 +111,7 @@ SELECT
   b.balance_due_cents,
   b.amount_paid_cents,
   b.balance_charge_at,
+  b.balance_charge_failed_at,
   b.payment_intent_id,
   g.email AS guest_email,
   g.name  AS guest_name
@@ -102,19 +121,20 @@ WHERE b.code = $1
 `
 
 type GetBookingForPaymentRow struct {
-	ID              int64
-	Code            string
-	Status          string
-	Checkin         pgtype.Date
-	Checkout        pgtype.Date
-	TotalCents      int64
-	DepositCents    int64
-	BalanceDueCents int64
-	AmountPaidCents int64
-	BalanceChargeAt pgtype.Date
-	PaymentIntentID string
-	GuestEmail      string
-	GuestName       string
+	ID                    int64
+	Code                  string
+	Status                string
+	Checkin               pgtype.Date
+	Checkout              pgtype.Date
+	TotalCents            int64
+	DepositCents          int64
+	BalanceDueCents       int64
+	AmountPaidCents       int64
+	BalanceChargeAt       pgtype.Date
+	BalanceChargeFailedAt pgtype.Timestamptz
+	PaymentIntentID       string
+	GuestEmail            string
+	GuestName             string
 }
 
 // What the payment path needs to know about a booking.
@@ -140,6 +160,7 @@ func (q *Queries) GetBookingForPayment(ctx context.Context, code string) (GetBoo
 		&i.BalanceDueCents,
 		&i.AmountPaidCents,
 		&i.BalanceChargeAt,
+		&i.BalanceChargeFailedAt,
 		&i.PaymentIntentID,
 		&i.GuestEmail,
 		&i.GuestName,
@@ -229,19 +250,23 @@ func (q *Queries) ListBookingsDueForBalanceCharge(ctx context.Context, onDate pg
 }
 
 const listPaymentsForBooking = `-- name: ListPaymentsForBooking :many
-SELECT id, stripe_id, kind, amount_cents, status, created_at
+SELECT id, stripe_id, kind, amount_cents, status, created_at,
+       coalesce(refund_of, '')::text      AS refund_of,
+       coalesce(refund_request, '')::text AS refund_request
 FROM payments
 WHERE booking_id = $1
 ORDER BY created_at, id
 `
 
 type ListPaymentsForBookingRow struct {
-	ID          int64
-	StripeID    string
-	Kind        string
-	AmountCents int64
-	Status      string
-	CreatedAt   time.Time
+	ID            int64
+	StripeID      string
+	Kind          string
+	AmountCents   int64
+	Status        string
+	CreatedAt     time.Time
+	RefundOf      string
+	RefundRequest string
 }
 
 func (q *Queries) ListPaymentsForBooking(ctx context.Context, bookingID int64) ([]ListPaymentsForBookingRow, error) {
@@ -260,6 +285,8 @@ func (q *Queries) ListPaymentsForBooking(ctx context.Context, bookingID int64) (
 			&i.AmountCents,
 			&i.Status,
 			&i.CreatedAt,
+			&i.RefundOf,
+			&i.RefundRequest,
 		); err != nil {
 			return nil, err
 		}
@@ -356,6 +383,48 @@ func (q *Queries) RecordPayment(ctx context.Context, arg RecordPaymentParams) (i
 	return id, err
 }
 
+const recordRefundPayment = `-- name: RecordRefundPayment :one
+INSERT INTO payments (booking_id, stripe_id, kind, amount_cents, status, refund_of, refund_request)
+VALUES (
+  $1,
+  $2,
+  'refund',
+  $3,
+  'succeeded',
+  $4,
+  $5
+)
+ON CONFLICT (stripe_id, status) DO NOTHING
+RETURNING id
+`
+
+type RecordRefundPaymentParams struct {
+	BookingID     int64
+	StripeID      string
+	AmountCents   int64
+	RefundOf      *string
+	RefundRequest *string
+}
+
+// Record a refund, once, with where it came from.
+//
+// Its own statement rather than two more arguments on RecordPayment, because
+// only a refund names the intent it was taken from and the request it belongs
+// to — the CHECK on payments says so — and the charge paths have no business
+// passing either.
+func (q *Queries) RecordRefundPayment(ctx context.Context, arg RecordRefundPaymentParams) (int64, error) {
+	row := q.db.QueryRow(ctx, recordRefundPayment,
+		arg.BookingID,
+		arg.StripeID,
+		arg.AmountCents,
+		arg.RefundOf,
+		arg.RefundRequest,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const recordStripeEvent = `-- name: RecordStripeEvent :execrows
 INSERT INTO stripe_events (id, type)
 VALUES ($1, $2)
@@ -432,4 +501,52 @@ type StartPaymentParams struct {
 func (q *Queries) StartPayment(ctx context.Context, arg StartPaymentParams) error {
 	_, err := q.db.Exec(ctx, startPayment, arg.PaymentIntentID, arg.ID)
 	return err
+}
+
+const sumRefundsForBooking = `-- name: SumRefundsForBooking :one
+SELECT ((
+  SELECT coalesce(sum(p.amount_cents), 0)
+  FROM payments p
+  WHERE p.booking_id = $1
+    AND p.kind = 'refund'
+    AND p.status = 'succeeded'
+) + (
+  SELECT coalesce(sum(greatest(
+    (j.payload->>'amountCents')::bigint - coalesce((
+      SELECT sum(p.amount_cents)
+      FROM payments p
+      WHERE p.booking_id = $1
+        AND p.kind = 'refund'
+        AND p.status = 'succeeded'
+        AND p.refund_request = j.payload->>'request'
+    ), 0),
+    0)), 0)
+  FROM jobs j
+  WHERE j.kind = $2::text
+    AND j.payload->>'code' = $3::text
+    AND j.payload ? 'amountCents'
+))::bigint AS total
+`
+
+type SumRefundsForBookingParams struct {
+	BookingID int64
+	JobKind   string
+	Code      string
+}
+
+// What has gone back on a booking, or is queued to.
+//
+// The gross in amount_paid_cents never shrinks (decision #25), so "how much is
+// left to refund" is that less this. The queued half matters as much as the
+// recorded one: an owner's goodwill refund still waiting for the processor is
+// money already promised, and a cancellation that ignored it would tell the
+// guest a figure the jobs could not both send. A queued request counts for what
+// it has not yet recorded under its own name, so one halfway through is not
+// counted twice. A request for "everything" (no amountCents) is only ever
+// queued for a stay that is already cancelled, and is left out.
+func (q *Queries) SumRefundsForBooking(ctx context.Context, arg SumRefundsForBookingParams) (int64, error) {
+	row := q.db.QueryRow(ctx, sumRefundsForBooking, arg.BookingID, arg.JobKind, arg.Code)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
 }

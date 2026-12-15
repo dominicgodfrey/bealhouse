@@ -10,6 +10,7 @@ import (
 	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
+	"bealhouse/internal/push"
 )
 
 // offSession is a Gateway that answers off-session charges and records them.
@@ -328,3 +329,219 @@ func TestAStayWithNoCardOnFileIsFlaggedRatherThanSkipped(t *testing.T) {
 var _ Gateway = (*offSession)(nil)
 
 var _ = db.GetBookingForPaymentRow{}
+
+// After the T-7 charge is refused the job never tries that card again, so the
+// balance has to be collectable some other way: a link the guest pays (the only
+// way a bank that wants them to authenticate can be satisfied) or a card the
+// owner keys in. Both used to refuse the booking as already scheduled.
+func TestARefusedBalanceCanBeCollectedByLinkOrByCard(t *testing.T) {
+	ctx, q, tx := setup(t)
+	code, balance, total := dueForCharge(t, ctx, tx)
+
+	if _, err := ChargeBalances(ctx, q, tx, &offSession{decline: true, declined: "pi_declined"}, day(0)); err != nil {
+		t.Fatalf("charging: %v", err)
+	}
+
+	link := &spy{}
+	opened, err := Open(ctx, q, link, code)
+	if err != nil {
+		t.Fatalf("opening a pay link for the refused balance: %v", err)
+	}
+	if opened.AmountCents != balance {
+		t.Errorf("the link asks for %d, want the %d balance", opened.AmountCents, balance)
+	}
+	if got := link.last(t); got.Kind != KindBalance || got.SaveCard || got.MOTO {
+		t.Errorf("opened %+v, want a balance payment that keeps no card and is not a telephone order", got)
+	}
+
+	card := &spy{}
+	if _, err := OpenKeyedIn(ctx, q, card, code); err != nil {
+		t.Fatalf("keying a card in for the refused balance: %v", err)
+	}
+	if got := card.last(t); got.Kind != KindBalance || got.AmountCents != balance || !got.MOTO {
+		t.Errorf("keyed in %+v, want the %d balance as a telephone order", got, balance)
+	}
+
+	// The guest pays. A receipt, not a second confirmation, and the flag comes
+	// down: the console must not keep showing a settled stay as one to ring.
+	if _, err := RecordCharge(ctx, tx, Charge{
+		BookingCode: code,
+		StripeID:    opened.IntentID,
+		Kind:        KindBalance,
+		AmountCents: balance,
+	}); err != nil {
+		t.Fatalf("recording the payment: %v", err)
+	}
+	after := state(t, ctx, q, code)
+	if after.AmountPaidCents != total || after.BalanceChargeFailedAt.Valid {
+		t.Errorf("paid %d, flagged=%v; want %d paid and the flag cleared",
+			after.AmountPaidCents, after.BalanceChargeFailedAt.Valid, total)
+	}
+	if got := queuedMail(t, ctx, tx, email.BalanceReceipt, code); len(got) != 1 {
+		t.Errorf("%d receipts, want 1", len(got))
+	}
+	if got := queuedMail(t, ctx, tx, email.BookingConfirmation, code); len(got) != 1 {
+		t.Errorf("%d confirmations, want only the one from booking", len(got))
+	}
+
+	// And now there is nothing to ask for.
+	if _, err := Open(ctx, q, &spy{}, code); !errors.Is(err, ErrNotPayable) && !errors.Is(err, ErrNothingToPay) {
+		t.Errorf("opening a settled stay gave %v, want a refusal", err)
+	}
+}
+
+// A balance still waiting for its T-7 charge must not be payable early, or the
+// job charges a card for money already paid.
+func TestABalanceStillScheduledCannotBePaidEarly(t *testing.T) {
+	ctx, q, tx := setup(t)
+	code, _, _ := dueForCharge(t, ctx, tx)
+
+	if _, err := Open(ctx, q, &spy{}, code); !errors.Is(err, ErrNotPayable) {
+		t.Errorf("opening a scheduled balance gave %v, want ErrNotPayable", err)
+	}
+	if _, err := OpenKeyedIn(ctx, q, &spy{}, code); !errors.Is(err, ErrNotPayable) {
+		t.Errorf("keying in a scheduled balance gave %v, want ErrNotPayable", err)
+	}
+}
+
+// A guest mistyping a card on their pay link is still at the form, retrying.
+// The webhook's failure gets a ledger row and nothing else — not the T-7
+// message saying their balance was refused, and not the owner's flag.
+func TestADeclineOnAPayLinkIsOnlyALedgerRow(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made, err := booking.Create(ctx, tx, booking.Request{
+		RoomSlug:         "rose-chamber",
+		Checkin:          day(stayStart),
+		Checkout:         day(stayEnd),
+		Guests:           2,
+		Guest:            booking.Guest{Name: "Ada Lovelace", Email: "ada@example.com", Phone: "603-555-0100"},
+		AcceptedPolicies: true,
+		Manual:           true,
+	})
+	if err != nil {
+		t.Fatalf("taking a phone booking: %v", err)
+	}
+
+	link := &spy{}
+	if _, err := Open(ctx, q, link, made.Code); err != nil {
+		t.Fatalf("opening the link: %v", err)
+	}
+	if _, err := RecordFailure(ctx, tx, Charge{
+		BookingCode: made.Code,
+		StripeID:    "pi_link",
+		EventID:     "evt_link_failed",
+		Kind:        link.last(t).Kind,
+		AmountCents: link.last(t).AmountCents,
+	}); err != nil {
+		t.Fatalf("recording the failed attempt: %v", err)
+	}
+
+	if got := queuedMail(t, ctx, tx, email.BalanceFailed, made.Code); len(got) != 0 {
+		t.Errorf("%d 'we could not take the balance' messages for a guest still at the form", len(got))
+	}
+	if after := state(t, ctx, q, made.Code); after.BalanceChargeFailedAt.Valid {
+		t.Error("a mistyped card on a pay link flagged the stay as a refused T-7 charge")
+	}
+}
+
+// The job and the webhook race to report the same refused intent. When the
+// webhook wins, the job's report finds the ledger row already there — and is
+// still the one that knows this was the T-7 charge, so it must still flag the
+// stay and tell the guest, once.
+func TestARefusalIsFlaggedEvenWhenTheWebhookGotThereFirst(t *testing.T) {
+	ctx, q, tx := setup(t)
+	code, balance, _ := dueForCharge(t, ctx, tx)
+
+	if _, err := RecordFailure(ctx, tx, Charge{
+		BookingCode: code,
+		StripeID:    "pi_declined",
+		EventID:     "evt_declined",
+		Kind:        KindBalance,
+		AmountCents: balance,
+	}); err != nil {
+		t.Fatalf("the webhook's report: %v", err)
+	}
+	if after := state(t, ctx, q, code); after.BalanceChargeFailedAt.Valid {
+		t.Fatal("the webhook alone flagged the stay")
+	}
+
+	if _, err := ChargeBalances(ctx, q, tx, &offSession{decline: true, declined: "pi_declined"}, day(0)); err != nil {
+		t.Fatalf("charging: %v", err)
+	}
+	if after := state(t, ctx, q, code); !after.BalanceChargeFailedAt.Valid {
+		t.Error("the job's report of the refusal did not flag the stay")
+	}
+	if got := queuedMail(t, ctx, tx, email.BalanceFailed, code); len(got) != 1 {
+		t.Errorf("%d failure notices, want 1", len(got))
+	}
+}
+
+// balanceNotices counts the pushes queued about one booking's refused balance.
+func balanceNotices(t *testing.T, ctx context.Context, tx pgx.Tx, code string) int {
+	t.Helper()
+
+	var n int
+	if err := tx.QueryRow(ctx,
+		"SELECT count(*) FROM jobs WHERE kind = $1 AND payload->>'tag' = $2",
+		push.JobKind, code+"-balance",
+	).Scan(&n); err != nil {
+		t.Fatalf("counting pushes: %v", err)
+	}
+	return n
+}
+
+// The inn hears about a refused balance the way it hears about a new booking:
+// a push to the console's handsets and the owner's own email. The flag on the
+// booking alone is found by whoever next opens the console, which may be the
+// day the guest arrives.
+func TestARefusedBalanceTellsTheInn(t *testing.T) {
+	ctx, q, tx := setup(t)
+	code, balance, _ := dueForCharge(t, ctx, tx)
+
+	// Yesterday, so the job's own noon rule finds it whatever time the suite
+	// runs.
+	if _, err := tx.Exec(ctx,
+		"UPDATE bookings SET balance_charge_at = $2 WHERE code = $1", code, day(-1),
+	); err != nil {
+		t.Fatalf("moving the charge date: %v", err)
+	}
+
+	job := ChargeJob(q, tx, &offSession{decline: true, declined: "pi_declined"}, "owner@example.test")
+	if err := job(ctx, nil); err != nil {
+		t.Fatalf("running the charge job: %v", err)
+	}
+
+	if n := balanceNotices(t, ctx, tx, code); n != 1 {
+		t.Errorf("%d pushes about the refused balance, want 1", n)
+	}
+	owner := queuedMail(t, ctx, tx, email.OwnerBalanceFailed, code)
+	if len(owner) != 1 {
+		t.Fatalf("%d owner notices, want 1", len(owner))
+	}
+	if got := field(t, owner[0], "Outstanding"); got != email.Money(balance) {
+		t.Errorf("owner told %s is outstanding, want %s", got, email.Money(balance))
+	}
+}
+
+// A stay with no card on file is the same news by another road.
+func TestAStayWithNoCardOnFileTellsTheInnToo(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := held(t, ctx, tx)
+	if _, err := RecordCharge(ctx, tx, deposit(made, "pi_deposit_nocard")); err != nil {
+		t.Fatalf("recording the deposit: %v", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"UPDATE bookings SET balance_charge_at = $2 WHERE code = $1", made.Code, day(-1),
+	); err != nil {
+		t.Fatalf("moving the charge date: %v", err)
+	}
+	if err := ChargeJob(q, tx, &offSession{}, "")(ctx, nil); err != nil {
+		t.Fatalf("running the charge job: %v", err)
+	}
+	if n := balanceNotices(t, ctx, tx, made.Code); n != 1 {
+		t.Errorf("%d pushes about a stay with no card, want 1", n)
+	}
+	if got := queuedMail(t, ctx, tx, email.OwnerBalanceFailed, made.Code); len(got) != 0 {
+		t.Errorf("%d owner emails with no owner address configured", len(got))
+	}
+}

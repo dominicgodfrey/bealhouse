@@ -156,16 +156,24 @@ func (r *Runner) Once(ctx context.Context) (bool, error) {
 	if err := run(ctx, reg.fn, job.Payload); err != nil {
 		slog.Error("job failed",
 			"kind", job.Kind, "id", job.ID, "attempts", job.Attempts, "err", err)
-		return true, r.fail(ctx, job.ID, backoff(job.Attempts), err.Error())
+
+		// A periodic job is never retried later than its own next run would
+		// have been. Backing the balance charge off by the full hour cap would
+		// leave every other stay's noon charge waiting behind one failure.
+		delay := backoff(job.Attempts)
+		if reg.repeat > 0 && delay > reg.repeat {
+			delay = reg.repeat
+		}
+		return true, r.fail(ctx, job.ID, delay, err.Error())
 	}
 
 	if reg.repeat > 0 {
 		// Periodic work: put it back rather than deleting it, and clear the
-		// error from any previous failure now that it has worked.
-		if err := r.q.RescheduleJob(ctx, db.RescheduleJobParams{
+		// error and the attempt count from any previous failure now that it has
+		// worked, so the next failure backs off from the start.
+		if err := r.q.RepeatJob(ctx, db.RepeatJobParams{
 			ID:           job.ID,
 			DelaySeconds: int32(reg.repeat.Seconds()),
-			LastError:    "",
 		}); err != nil {
 			return true, fmt.Errorf("jobs: rescheduling %s: %w", job.Kind, err)
 		}

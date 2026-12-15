@@ -163,6 +163,7 @@ SELECT
   b.balance_due_cents,
   b.amount_paid_cents,
   b.balance_charge_at,
+  b.balance_charge_failed_at,
   b.created_at,
   g.email AS guest_email,
   g.name  AS guest_name,
@@ -181,25 +182,26 @@ WHERE b.code = $1
 `
 
 type GetBookingByCodeRow struct {
-	ID                int64
-	Code              string
-	Status            string
-	Checkin           pgtype.Date
-	Checkout          pgtype.Date
-	Guests            int32
-	RoomSubtotalCents int64
-	TaxCents          int64
-	TaxRateScaled     int64
-	TotalCents        int64
-	DepositCents      int64
-	BalanceDueCents   int64
-	AmountPaidCents   int64
-	BalanceChargeAt   pgtype.Date
-	CreatedAt         time.Time
-	GuestEmail        string
-	GuestName         string
-	GuestPhone        string
-	HoldExpiresAt     pgtype.Timestamptz
+	ID                    int64
+	Code                  string
+	Status                string
+	Checkin               pgtype.Date
+	Checkout              pgtype.Date
+	Guests                int32
+	RoomSubtotalCents     int64
+	TaxCents              int64
+	TaxRateScaled         int64
+	TotalCents            int64
+	DepositCents          int64
+	BalanceDueCents       int64
+	AmountPaidCents       int64
+	BalanceChargeAt       pgtype.Date
+	BalanceChargeFailedAt pgtype.Timestamptz
+	CreatedAt             time.Time
+	GuestEmail            string
+	GuestName             string
+	GuestPhone            string
+	HoldExpiresAt         pgtype.Timestamptz
 }
 
 // One booking as the confirm page needs it.
@@ -230,6 +232,7 @@ func (q *Queries) GetBookingByCode(ctx context.Context, code string) (GetBooking
 		&i.BalanceDueCents,
 		&i.AmountPaidCents,
 		&i.BalanceChargeAt,
+		&i.BalanceChargeFailedAt,
 		&i.CreatedAt,
 		&i.GuestEmail,
 		&i.GuestName,

@@ -117,6 +117,21 @@ type BalanceFailedData struct {
 	Checkout string `json:"Checkout"`
 }
 
+// OwnerBalanceFailedData tells the inn a T-7 balance charge was refused.
+//
+// The guest's contact details are here for the same reason they are on the
+// owner's copy of a booking: whoever reads it is about to ring them.
+type OwnerBalanceFailedData struct {
+	Code       string `json:"Code"`
+	GuestName  string `json:"GuestName"`
+	GuestEmail string `json:"GuestEmail"`
+	Checkin    string `json:"Checkin"`
+	Checkout   string `json:"Checkout"`
+
+	// Outstanding is what is still owed.
+	Outstanding string `json:"Outstanding"`
+}
+
 // CheckoutReminderData reaches the guest on the morning they leave.
 //
 // It carries no money at all, deliberately. A stay that gets this far has been
@@ -165,6 +180,12 @@ type PaymentRequestData struct {
 	// address configured, so the template has to check before offering a button
 	// that would go nowhere — the same shape as ManageURL on the confirmation.
 	PayURL string `json:"PayURL"`
+
+	// BalanceRefused is true when this is a website booking whose balance the
+	// card on file refused at T-7, rather than a booking taken by telephone. The
+	// opening line differs: thanking this guest for a phone booking they never
+	// made would be false.
+	BalanceRefused bool `json:"BalanceRefused"`
 }
 
 // Money renders integer cents the way a guest reads them: "$1,234.56".

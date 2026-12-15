@@ -130,7 +130,7 @@ function Stay({ detail }: { detail: Detail }) {
         {stay.chargeFailed && (
           <p className="text-sm font-medium text-red-900">
             The balance charge was refused on {formatInstant(stay.chargeFailed)}. The stay is still
-            confirmed and the guest has been emailed. Somebody has to ring them.
+            confirmed and the guest has been emailed. Ring them, or collect it below.
           </p>
         )}
       </Card>
@@ -166,7 +166,11 @@ function Quote({ detail }: { detail: Detail }) {
 
         {stay.balanceChargeOn ? (
           <p className="text-sm text-neutral-600">
-            The balance comes off the saved card on {formatShort(stay.balanceChargeOn)}.
+            {stay.chargeFailed
+              ? `The saved card was refused for the balance due on ${formatShort(stay.balanceChargeOn)}.`
+              : stay.outstandingCents > 0
+                ? `The balance comes off the saved card on ${formatShort(stay.balanceChargeOn)}.`
+                : `Paid in full. The balance was due on ${formatShort(stay.balanceChargeOn)}.`}
           </p>
         ) : (
           <p className="text-sm text-neutral-600">
@@ -193,10 +197,11 @@ function Line({ label, cents, strong }: { label: string; cents: number; strong?:
 /**
  * Getting the money in on a stay that still owes some.
  *
- * Only shown when there is something outstanding and nothing already scheduled
- * to collect it — which is exactly a booking taken over the telephone. A website
- * booking's balance comes off the card on file at T-7 and needs no button, and
- * offering one would be how a guest ends up paying twice.
+ * Only shown when there is something outstanding and nothing still scheduled
+ * to collect it: a booking taken over the telephone, or a website booking whose
+ * T-7 charge was refused and will not be tried again. A website booking whose
+ * charge is still to come needs no button, and offering one would be how a
+ * guest ends up paying twice.
  */
 function Collecting({ detail, onSignedOut }: { detail: Detail; onSignedOut: () => void }) {
   const { stay } = detail
@@ -205,7 +210,9 @@ function Collecting({ detail, onSignedOut }: { detail: Detail; onSignedOut: () =
   const [error, setError] = useState<Error | null>(null)
 
   const collectable =
-    stay.status === 'confirmed' && stay.outstandingCents > 0 && !stay.balanceChargeOn
+    stay.status === 'confirmed' &&
+    stay.outstandingCents > 0 &&
+    (!stay.balanceChargeOn || !!stay.chargeFailed)
 
   if (!collectable) return null
 
@@ -225,7 +232,11 @@ function Collecting({ detail, onSignedOut }: { detail: Detail; onSignedOut: () =
   return (
     <Section
       title="Collecting what is owed"
-      note="Nothing is scheduled against a card for this booking, so it is settled by hand."
+      note={
+        stay.chargeFailed
+          ? 'The card on file was refused and will not be tried again, so it is settled by hand.'
+          : 'Nothing is scheduled against a card for this booking, so it is settled by hand.'
+      }
     >
       <Card>
         <p className="text-sm">
@@ -397,7 +408,7 @@ function Refund({
   const [error, setError] = useState<Error | null>(null)
   const [sent, setSent] = useState(false)
 
-  if (detail.stay.paidCents === 0) return null
+  if (detail.refundableCents <= 0 && !sent) return null
 
   async function submit() {
     setWorking(true)
@@ -432,7 +443,8 @@ function Refund({
           label="How much?"
           hint={
             <>
-              At most <Money cents={detail.stay.paidCents} />, which is what has been collected.
+              At most <Money cents={detail.refundableCents} />: what has been collected, less what
+              has already gone back.
             </>
           }
         >

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	stripe "github.com/stripe/stripe-go/v86"
+
 	"bealhouse/internal/config"
 	"bealhouse/internal/payments"
 )
@@ -183,5 +185,34 @@ func TestFakeDeclineIsRecognisableAsOne(t *testing.T) {
 	}
 	if len(f.Charged()) != 1 {
 		t.Errorf("%d charges recorded, want 1", len(f.Charged()))
+	}
+}
+
+// A card the processor says is gone — deleted in the dashboard, or a sandbox id
+// left behind after the switch to live keys — can never be charged, so it is an
+// outcome to flag rather than an error to retry forever. Anything else that is
+// not a card error stays retryable, because the money may have moved.
+func TestAMissingSavedCardIsTreatedAsADecline(t *testing.T) {
+	fallback := errors.New("retry me")
+
+	for _, param := range []string{"customer", "payment_method"} {
+		err := declined(&stripe.Error{
+			Type:  stripe.ErrorTypeInvalidRequest,
+			Code:  stripe.ErrorCodeResourceMissing,
+			Param: param,
+		}, fallback)
+		if _, ok := payments.IsDeclined(err); !ok {
+			t.Errorf("a missing %s came back as %v, want a decline", param, err)
+		}
+	}
+
+	for _, se := range []*stripe.Error{
+		{Type: stripe.ErrorTypeInvalidRequest, Code: stripe.ErrorCodeResourceMissing, Param: "payment_intent"},
+		{Type: stripe.ErrorTypeInvalidRequest, Code: stripe.ErrorCodeParameterInvalidInteger},
+		{Type: stripe.ErrorTypeAPI},
+	} {
+		if err := declined(se, fallback); err != fallback {
+			t.Errorf("%+v came back as %v, want it left retryable", se, err)
+		}
 	}
 }

@@ -13,7 +13,6 @@ import (
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/gateway"
 	"bealhouse/internal/payments"
-	"bealhouse/internal/pricing"
 )
 
 // devPay serves POST /api/dev/pay/{code}: it pretends the guest completed the
@@ -52,16 +51,15 @@ func devPay(fake *gateway.Fake, beginner payments.Beginner, secret string, lette
 		}
 		_ = tx.Rollback(r.Context())
 
-		// The same derivation payments.Open does, for the same reason: the
+		// The same derivation payments.Open does, from the same function: the
 		// amount is the booking's, never the caller's.
-		quote := pricing.Quote{
-			TotalCents:   found.TotalCents,
-			DepositCents: found.DepositCents,
-			BalanceCents: found.BalanceDueCents,
-		}
-		amount := quote.ChargeAtBooking(!found.BalanceChargeAt.Valid) - found.AmountPaidCents
-		if amount <= 0 {
+		amount, kind, saveCard, err := payments.Outstanding(found)
+		if errors.Is(err, payments.ErrNothingToPay) || errors.Is(err, payments.ErrNotPayable) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "nothing is outstanding on this booking"})
+			return
+		}
+		if err != nil {
+			serverError(w, r, err)
 			return
 		}
 
@@ -69,7 +67,7 @@ func devPay(fake *gateway.Fake, beginner payments.Beginner, secret string, lette
 			BookingCode: found.Code,
 			IntentID:    found.PaymentIntentID,
 			AmountCents: amount,
-			Kind:        payments.KindFull,
+			Kind:        kind,
 		}
 		if found.PaymentIntentID == "" {
 			// The pay page opens a payment before this is ever reached, so this
@@ -81,8 +79,7 @@ func devPay(fake *gateway.Fake, beginner payments.Beginner, secret string, lette
 		// A stay with a balance to come needs a card on file, or the T-7 job has
 		// nothing to charge and the second half of decision #6 cannot be walked
 		// through at all.
-		if found.BalanceChargeAt.Valid {
-			payment.Kind = payments.KindDeposit
+		if saveCard {
 			payment.CustomerID = "cus_fake_" + found.Code
 			payment.PaymentMethodID = "pm_fake_" + found.Code
 		}
