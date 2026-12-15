@@ -366,3 +366,74 @@ func TestBackoffGrowsAndIsCapped(t *testing.T) {
 		t.Errorf("backoff overflowed to %v", d)
 	}
 }
+
+// A periodic job's success resets its attempt count, and its failures are
+// never retried later than its own next run. The count used to climb with
+// every success, so after a few hours of quarter-hour runs one transient
+// failure pushed the balance charge out by the full hour cap.
+func TestAPeriodicJobRecoversFromOneFailureAtItsOwnPace(t *testing.T) {
+	ctx, q, tx := setup(t)
+
+	fail := false
+	r := New(q)
+	r.Every("test.periodic", 15*time.Minute, func(context.Context, []byte) error {
+		if fail {
+			return errors.New("one transient network error")
+		}
+		return nil
+	})
+	if err := r.ensurePeriodic(ctx); err != nil {
+		t.Fatalf("scheduling: %v", err)
+	}
+
+	due := func() {
+		t.Helper()
+		if _, err := tx.Exec(ctx,
+			"UPDATE jobs SET run_at = now() - interval '1 second' WHERE kind = 'test.periodic'",
+		); err != nil {
+			t.Fatalf("making the job due: %v", err)
+		}
+	}
+	next := func() (int32, float64) {
+		t.Helper()
+		var attempts int32
+		var delay float64
+		if err := tx.QueryRow(ctx,
+			"SELECT attempts, extract(epoch FROM run_at - now()) FROM jobs WHERE kind = 'test.periodic'",
+		).Scan(&attempts, &delay); err != nil {
+			t.Fatalf("reading the job: %v", err)
+		}
+		return attempts, delay
+	}
+
+	// Five hours of healthy quarter-hour runs.
+	for range 20 {
+		due()
+		if _, err := r.Once(ctx); err != nil {
+			t.Fatalf("running: %v", err)
+		}
+	}
+	if attempts, _ := next(); attempts != 0 {
+		t.Errorf("attempts = %d after twenty successes, want 0", attempts)
+	}
+
+	fail = true
+	due()
+	if _, err := r.Once(ctx); err != nil {
+		t.Fatalf("running: %v", err)
+	}
+	if attempts, delay := next(); attempts != 1 || delay > 10 {
+		t.Errorf("after one failure: attempts = %d, next run in %.0fs; want 1 and a retry within seconds", attempts, delay)
+	}
+
+	// However many times it fails, never later than its own interval.
+	for range 15 {
+		due()
+		if _, err := r.Once(ctx); err != nil {
+			t.Fatalf("running: %v", err)
+		}
+	}
+	if _, delay := next(); delay > (15 * time.Minute).Seconds() {
+		t.Errorf("after many failures the next run is %.0fs away, want no more than the 900s interval", delay)
+	}
+}
