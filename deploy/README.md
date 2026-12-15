@@ -259,13 +259,15 @@ printf 'BEAL_DOMAIN=new.thebealhouse.com\nBEAL_ADMIN_EMAIL=info@thebealhouse.com
 install -d /etc/systemd/system/caddy.service.d
 printf '[Service]\nEnvironmentFile=/etc/default/caddy\nLogsDirectory=caddy\n' > /etc/systemd/system/caddy.service.d/env.conf
 systemctl daemon-reload
-caddy validate --config /etc/caddy/Caddyfile
+bash -c 'set -a; . /etc/default/caddy; caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile'
 systemctl restart caddy
 ```
 
 The domain is the owner's, so it is read from the environment rather than
-committed here — and the drop-in is what makes that work: **the packaged unit
-does not read `/etc/default/caddy` on its own**, and without `LogsDirectory`
+committed here — which is also why `caddy validate` is run with
+`/etc/default/caddy` loaded: bare, it has no `BEAL_ADMIN_EMAIL` and stops at
+the `email` line. The drop-in is what makes that work for the service: **the
+packaged unit does not read `/etc/default/caddy` on its own**, and without `LogsDirectory`
 the unit's sandbox refuses to open the log file the Caddyfile names. Both
 were found on the live box.
 
@@ -525,18 +527,31 @@ systemctl status bealhouse-verify.service --no-pager
 systemctl list-timers bealhouse-\* --no-pager
 
 # Run one now, against the newest set. This is exactly what the timer runs.
-/usr/local/share/bealhouse/restore.sh drill
+sudo systemctl start --wait bealhouse-verify.service
 
-# Or against a particular set.
-/usr/local/share/bealhouse/restore.sh drill /var/backups/bealhouse/20260807T040000Z
+# Or against a particular set, as the service user with the service's settings.
+sudo systemd-run --pipe --wait --collect --property=User=bealhouse --property=EnvironmentFile=/etc/bealhouse/env /usr/local/share/bealhouse/restore.sh drill /var/backups/bealhouse/20260807T040000Z
 
 # The same integrity check against what is live right now.
-/usr/local/share/bealhouse/restore.sh verify
+sudo systemd-run --pipe --wait --collect --property=User=bealhouse --property=EnvironmentFile=/etc/bealhouse/env /usr/local/share/bealhouse/restore.sh verify
 
 # The bad morning. Stops the service, replaces the database and MEDIA_DIR,
-# re-checks, starts it again. Refuses without --yes.
-/usr/local/share/bealhouse/restore.sh restore /var/backups/bealhouse/20260807T040000Z --yes
+# re-checks, starts it again. Refuses without --yes. As root, because it stops
+# and starts the unit.
+sudo systemd-run --pipe --wait --collect --property=EnvironmentFile=/etc/bealhouse/env /usr/local/share/bealhouse/restore.sh restore /var/backups/bealhouse/20260807T040000Z --yes
 ```
+
+Every one of these needs `DATABASE_URL` and `MEDIA_DIR`, which live only in the
+root-only `/etc/bealhouse/env`, so the script run bare stops at "set
+DATABASE_URL". `systemd-run` reads that file the way the units do; sourcing it
+into a shell instead breaks on an unquoted value with spaces or `<`, such as
+`EMAIL_FROM` in display form.
+
+A restore throws away everything written since the set was taken — bookings,
+payments, refunds, queued emails — while the money behind them stays moved at
+Stripe. Read what happened since the set's `taken_at` first (the swapover
+runbook has the query), and start the binary that matches the set: a set taken
+before a migration needs the binary from before it.
 
 **A failed drill is a failed unit and nothing else** — it is in the journal and
 in `systemctl list-units --failed`, and nobody is told. That is the honest state
