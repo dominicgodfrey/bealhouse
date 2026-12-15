@@ -10,7 +10,16 @@ import {
   type CalendarRoom,
   type Occupancy,
 } from '../../lib/console'
-import { addDays, addMonths, dayOfMonth, formatMonth, nights, startOfMonth, today } from '../../lib/dates'
+import {
+  addDays,
+  addMonths,
+  dayOfMonth,
+  formatFull,
+  formatMonth,
+  nights,
+  startOfMonth,
+  today,
+} from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
@@ -220,13 +229,21 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
     }
   }
 
+  // Which block is on its way back on sale. A second tap while the first is
+  // in flight would otherwise come back "no such block" for one that was
+  // removed (P3-OWNER-8).
+  const [dropping, setDropping] = useState<number | null>(null)
+
   async function drop(id: number) {
     setError(null)
+    setDropping(id)
     try {
       await removeBlock(id)
       onChanged()
     } catch (err) {
       report(err, refresh, setError)
+    } finally {
+      setDropping(null)
     }
   }
 
@@ -310,11 +327,13 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-medium">{room.name}</span>
             <span className="text-sm text-neutral-600">
-              {block.startsOn} → {block.endsOn}
+              {formatFull(block.startsOn)} → back on sale {formatFull(block.endsOn)}
             </span>
           </div>
           {block.reason && <p className="text-sm text-neutral-600">{block.reason}</p>}
-          <Button onClick={() => drop(block.id)}>Put it back on sale</Button>
+          <Button onClick={() => drop(block.id)} disabled={dropping !== null}>
+            {dropping === block.id ? 'Putting it back…' : 'Put it back on sale'}
+          </Button>
         </Card>
       ))}
     </div>
