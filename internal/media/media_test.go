@@ -433,17 +433,45 @@ func TestAnImageClaimingAnEnormousSizeIsRefusedBeforeDecoding(t *testing.T) {
 	}
 }
 
+// A 16-bit PNG decodes at eight bytes a pixel, so a count of pixels that is
+// fine at eight bits is twice the memory at sixteen. Thirty megapixels passes
+// the pixel cap and is refused on what it would cost to decode.
+func TestASixteenBitImageIsPricedByItsBytes(t *testing.T) {
+	store := newStore(t)
+
+	if _, err := store.Save(bytes.NewReader(pngHeaderAtDepth(6000, 5000, 16))); err != ErrTooManyPixels {
+		t.Fatalf("16-bit, 30 MP: err = %v, want ErrTooManyPixels", err)
+	}
+
+	// The same dimensions at eight bits are allowed through to the decoder,
+	// which then fails on a file that is only a header — not on its size.
+	if _, err := store.Save(bytes.NewReader(pngHeaderAtDepth(6000, 5000, 8))); err != ErrNotAnImage {
+		t.Errorf("8-bit, 30 MP: err = %v, want the decoder's ErrNotAnImage", err)
+	}
+
+	entries, _ := os.ReadDir(store.Dir())
+	if len(entries) != 0 {
+		t.Errorf("%d files written for refused uploads, want none", len(entries))
+	}
+}
+
 // pngHeaderClaiming is a PNG signature and an IHDR chunk and nothing else. It
 // is enough for DecodeConfig to read the dimensions and nothing like a picture.
 func pngHeaderClaiming(width, height int) []byte {
+	return pngHeaderAtDepth(width, height, 8)
+}
+
+// pngHeaderAtDepth is pngHeaderClaiming for an RGBA image of the given bit
+// depth per channel.
+func pngHeaderAtDepth(width, height int, depth byte) []byte {
 	ihdr := make([]byte, 13)
 	binary.BigEndian.PutUint32(ihdr[0:], uint32(width))
 	binary.BigEndian.PutUint32(ihdr[4:], uint32(height))
-	ihdr[8] = 8  // bit depth
-	ihdr[9] = 6  // RGBA
-	ihdr[10] = 0 // compression
-	ihdr[11] = 0 // filter
-	ihdr[12] = 0 // interlace
+	ihdr[8] = depth // bit depth
+	ihdr[9] = 6     // RGBA
+	ihdr[10] = 0    // compression
+	ihdr[11] = 0    // filter
+	ihdr[12] = 0    // interlace
 
 	var out bytes.Buffer
 	out.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})

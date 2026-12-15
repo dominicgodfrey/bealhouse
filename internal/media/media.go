@@ -81,6 +81,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"io"
 	"os"
@@ -157,6 +158,17 @@ var ErrNotAnImage = errors.New("media: that file is not an image we can read")
 // phone produces and half again what the biggest cameras do.
 const maxPixels = 40_000_000
 
+// maxDecodedBytes is what decoding may allocate for the source picture, which
+// is maxPixels at four bytes each.
+//
+// Pixels alone are not the measure, because a 16-bit PNG decodes at eight bytes
+// a pixel: a 573 KB file of 40 megapixels took 1.4 GB to process, on a box with
+// four that is also taking bookings. So the claim is priced in bytes, by the
+// colour model the header declares, and a 16-bit picture is held to half the
+// pixels an ordinary one gets — twenty megapixels, still more than a phone
+// produces.
+const maxDecodedBytes = maxPixels * 4
+
 // ErrTooManyPixels is an image whose declared dimensions are past maxPixels.
 //
 // Separate from ErrNotAnImage because it is an image, and the sentence the
@@ -210,7 +222,8 @@ func (s *Store) Save(r io.Reader) (string, error) {
 	if err != nil {
 		return "", ErrNotAnImage
 	}
-	if config.Width <= 0 || config.Height <= 0 || config.Width*config.Height > maxPixels {
+	if config.Width <= 0 || config.Height <= 0 || config.Width*config.Height > maxPixels ||
+		config.Width*config.Height*bytesPerPixel(config.ColorModel) > maxDecodedBytes {
 		return "", ErrTooManyPixels
 	}
 
@@ -267,6 +280,20 @@ func (s *Store) Save(r io.Reader) (string, error) {
 	}
 
 	return URLPrefix + rung(stem, width, ".jpg"), nil
+}
+
+// bytesPerPixel is what image.Decode allocates per pixel for a colour model.
+//
+// Only the wide models need naming. Everything else is four bytes or fewer —
+// RGBA, YCbCr, paletted, grey — and is counted as four, which errs towards
+// refusing rather than towards allocating.
+func bytesPerPixel(m color.Model) int {
+	switch m {
+	case color.RGBA64Model, color.NRGBA64Model:
+		return 8
+	default:
+		return 4
+	}
 }
 
 // rung composes a name. One function, because the writer and [Sources] have to
