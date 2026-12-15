@@ -171,7 +171,7 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 	// Sent whether or not money is going back: a guest who cancels is owed the
 	// confirmation that it happened, and "$0.00" is the honest answer to what
 	// they are getting when they cancelled two days before arriving.
-	if err := cancellationMail(ctx, q, found, refund); err != nil {
+	if err := cancellationMail(ctx, q, found, refund, askedFor); err != nil {
 		return Cancellation{}, err
 	}
 

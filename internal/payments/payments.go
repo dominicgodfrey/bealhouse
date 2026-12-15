@@ -835,9 +835,9 @@ func refundDue(
 	// (decision #30). Filled in ledger order instead it would come partly off
 	// the deposit — the share the cancellation kept — refunding the deposit
 	// whole and leaving the card that paid the balance short.
-	from := ""
+	from, why := "", roomLost
 	if b.Status == booking.StatusCancelled {
-		owed, target, from = justPaid, justPaid, intentID
+		owed, target, from, why = justPaid, justPaid, intentID, paidAfterCancelling
 	}
 
 	if err := queueRefund(ctx, q, b.Code, target, from); err != nil {
@@ -847,7 +847,9 @@ func refundDue(
 	// The one message for this cancellation, naming the whole amount. Queued in
 	// the transaction that cancelled the stay, so a guest is never told money is
 	// coming back without a record of it, or left with a refund nobody mentioned.
-	if err := cancellationMail(ctx, q, b, owed); err != nil {
+	// It says which of the two this is: the room was gone, or the stay had been
+	// cancelled already and this is only the payment going back.
+	if err := cancellationMail(ctx, q, b, owed, why); err != nil {
 		return Result{}, err
 	}
 
