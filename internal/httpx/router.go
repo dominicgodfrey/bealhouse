@@ -296,7 +296,10 @@ func NewRouter(d Deps) http.Handler {
 	// secret is configured, so a deploy that forgets one must 404 and have
 	// Stripe retry rather than answer index.html and have it record every
 	// payment as delivered.
-	spa := serveSPA(d.SPA, pageMeta)
+	//
+	// The old WordPress site's addresses are answered first (legacy.go), so a
+	// link to the inn's previous site lands on the page that replaced it.
+	spa := legacy(serveSPA(d.SPA, pageMeta))
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
