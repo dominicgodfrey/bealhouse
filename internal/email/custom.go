@@ -17,7 +17,7 @@ import (
 // Room descriptions, photos, rate seasons and the accessibility notice are all
 // data the owner edits rather than code somebody deploys, and email copy is no
 // different: a sentence that reads badly to the person whose inn it is has to
-// be fixable that afternoon. So the seven templates ship as a starting point, and
+// be fixable that afternoon. So the eight templates ship as a starting point, and
 // the words that replace them live in `email_templates` — a row per message the owner has
 // actually written, with the shipped file standing in for every message they
 // have not.

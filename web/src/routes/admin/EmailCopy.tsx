@@ -16,11 +16,11 @@ import { Aside, Button, Card, Field, Input, Saved, Screen, Textarea, useReload, 
 /**
  * The eight messages the inn sends.
  *
- * The words are the owner's, the same way room descriptions and photos are, so
- * all eight ship blank — a subject marked PLACEHOLDER and one line saying what
- * the message is for. This screen is where the real sentences go, and it says
- * out loud which messages are still going out as placeholders, because a
- * placeholder presented as finished copy is one that reaches a guest.
+ * The words are the owner's, the same way room descriptions and photos are.
+ * All eight ship with a starting draft written to be edited (they used to ship
+ * blank), and this screen is where the owner's own sentences replace it. It
+ * says out loud which messages are still going out in that draft, because a
+ * draft nobody has read is one that reaches a guest.
  *
  * Two things are deliberately not editable here. The **layout** carries the
  * letterhead and the table scaffolding that survives Outlook, and one bad edit
@@ -66,6 +66,7 @@ const titles: Record<string, string> = {
   owner_notification: 'Your own copy of a new booking',
   owner_balance_failed: 'Your notice that a balance was refused',
   checkout_reminder: 'The morning they leave',
+  payment_request: 'A request to pay',
 }
 
 function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
