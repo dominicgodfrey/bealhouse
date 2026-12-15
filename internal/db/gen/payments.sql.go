@@ -40,6 +40,31 @@ func (q *Queries) AddPaymentToBooking(ctx context.Context, arg AddPaymentToBooki
 	return err
 }
 
+const bookingRoomTakenByAnother = `-- name: BookingRoomTakenByAnother :one
+SELECT EXISTS (
+  SELECT 1
+  FROM booking_rooms br
+  JOIN room_occupancy o
+    ON o.room_id = br.room_id
+   AND o.during && daterange(br.checkin, br.checkout, '[)')
+   AND o.booking_id IS DISTINCT FROM br.booking_id
+  WHERE br.booking_id = $1
+)::bool AS taken
+`
+
+// Whether anything other than this booking now occupies any of its nights.
+//
+// Asked before opening a payment for a pending booking (ADV-BOOK-2). Its hold
+// may have lapsed while the guest sat on the pay page, which the grace period
+// deliberately allows; but once somebody else has the room, a payment opened
+// now can only be taken and then sent back.
+func (q *Queries) BookingRoomTakenByAnother(ctx context.Context, bookingID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, bookingRoomTakenByAnother, bookingID)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
 const cancelBooking = `-- name: CancelBooking :exec
 UPDATE bookings
 SET status     = 'cancelled',

@@ -92,6 +92,21 @@ func open(ctx context.Context, q *db.Queries, gw Gateway, code string, moto bool
 		return Opened{}, err
 	}
 
+	// A pending booking whose hold lapsed is still payable while its room is
+	// free — the late payment re-claims it (decision #24). Once somebody else
+	// has the room, the money could only be taken and sent back, less the
+	// processor's fee, so it is not asked for (ADV-BOOK-2). A payment already
+	// open can still land, and that path still refunds it.
+	if found.Status == booking.StatusPending {
+		taken, err := q.BookingRoomTakenByAnother(ctx, found.ID)
+		if err != nil {
+			return Opened{}, fmt.Errorf("payments: checking the room is still free: %w", err)
+		}
+		if taken {
+			return Opened{}, ErrNotPayable
+		}
+	}
+
 	intent, err := gw.CreateIntent(ctx, IntentRequest{
 		BookingCode: found.Code,
 		AmountCents: amount,
