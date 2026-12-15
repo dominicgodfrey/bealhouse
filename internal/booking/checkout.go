@@ -19,12 +19,10 @@ const CheckoutJobKind = "checkout.remind"
 
 // CheckoutInterval is how often the scan runs.
 //
-// Fifteen minutes rather than the hour the balance jobs use, and the difference
-// is the promise this message makes. The T-8 warning only has to arrive before
-// the T-7 charge, so landing anywhere inside the right day is fine; this one is
-// meant to be in the inbox when the guest wakes up on the day they leave, and
-// an hourly job phased by whenever the server last restarted can put it as much
-// as an hour into the day. Fifteen minutes puts it within a quarter of an hour
+// Fifteen minutes, because of the promise this message makes. It is meant to
+// be in the inbox when the guest wakes up on the day they leave, and an hourly
+// job phased by whenever the server last restarted can put it as much as an
+// hour into the day. Fifteen minutes puts it within a quarter of an hour
 // of midnight at the inn, every time.
 //
 // The cost of the other ninety-five runs a day is one indexed lookup that
@@ -35,14 +33,13 @@ const CheckoutInterval = 15 * time.Minute
 // messages went out.
 //
 // `on` is today at the inn — America/New_York, like every other date a guest
-// sees. **The scan matches that day exactly**, where the balance warning uses a
+// sees. **The scan matches that day exactly**, where the balance charge uses a
 // threshold so a missed day catches up: this message tells a guest they are
 // leaving today, and one that arrives after they got home is worse than one
 // that never arrives. A day the server spent entirely off is a departure note
 // that does not go out.
 //
-// One transaction per guest, for the reason the T-8 warning has one: the
-// message and the note that it was sent commit together, so a crash between
+// One transaction per guest: the message and the note that it was sent commit together, so a crash between
 // them can neither lose it nor send it every quarter of an hour until midnight
 // — and one bad row does not take everybody else's message down with it.
 func SendCheckoutEmails(ctx context.Context, q *db.Queries, beginner Beginner, on time.Time) (int, error) {

@@ -892,9 +892,9 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 // Due is a stay with money still to collect.
 //
 // It carries the guest and the saved card as well as the amount, because the
-// only two callers are a job that emails the guest and a job that charges them.
-// Both scans fetch it in one query rather than looking each booking up again:
-// a per-row round trip is a batch that can fail halfway through.
+// job that charges them also emails the guest when the card is refused. The
+// scan fetches it in one query rather than looking each booking up again: a
+// per-row round trip is a batch that can fail halfway through.
 type Due struct {
 	BookingID   int64
 	Code        string
