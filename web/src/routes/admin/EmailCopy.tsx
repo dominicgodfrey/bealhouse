@@ -14,10 +14,10 @@ import { useConsole } from './Console'
 import { Aside, Button, Card, Field, Input, Saved, Screen, Textarea, useReload, useSaving } from './ui'
 
 /**
- * The seven messages the inn sends.
+ * The eight messages the inn sends.
  *
  * The words are the owner's, the same way room descriptions and photos are, so
- * all seven ship blank — a subject marked PLACEHOLDER and one line saying what
+ * all eight ship blank — a subject marked PLACEHOLDER and one line saying what
  * the message is for. This screen is where the real sentences go, and it says
  * out loud which messages are still going out as placeholders, because a
  * placeholder presented as finished copy is one that reaches a guest.
@@ -64,6 +64,7 @@ const titles: Record<string, string> = {
   balance_failed: 'The card was refused',
   cancellation_refund: 'Cancellation and refund',
   owner_notification: 'Your own copy of a new booking',
+  owner_balance_failed: 'Your notice that a balance was refused',
   checkout_reminder: 'The morning they leave',
 }
 

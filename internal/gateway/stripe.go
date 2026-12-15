@@ -213,7 +213,22 @@ func (s *Stripe) Refund(ctx context.Context, in payments.RefundRequest) (string,
 // failed, which is the id the ledger needs.
 func declined(err error, fallback error) error {
 	var se *stripe.Error
-	if !errors.As(err, &se) || se.Type != stripe.ErrorTypeCard {
+	if !errors.As(err, &se) {
+		return fallback
+	}
+
+	// The saved customer or card no longer exists: deleted in the dashboard, or
+	// an id from the sandbox left on a booking after the switch to live keys.
+	// No retry will ever change that, so it is an outcome like a decline — the
+	// stay is flagged and the guest and the inn are told — rather than a job
+	// that fails every quarter hour, unseen, while the arrival date comes
+	// closer.
+	if se.Type == stripe.ErrorTypeInvalidRequest && se.Code == stripe.ErrorCodeResourceMissing &&
+		(se.Param == "customer" || se.Param == "payment_method") {
+		return &payments.Declined{Reason: "the saved card is no longer on file"}
+	}
+
+	if se.Type != stripe.ErrorTypeCard {
 		return fallback
 	}
 

@@ -117,6 +117,21 @@ type BalanceFailedData struct {
 	Checkout string `json:"Checkout"`
 }
 
+// OwnerBalanceFailedData tells the inn a T-7 balance charge was refused.
+//
+// The guest's contact details are here for the same reason they are on the
+// owner's copy of a booking: whoever reads it is about to ring them.
+type OwnerBalanceFailedData struct {
+	Code       string `json:"Code"`
+	GuestName  string `json:"GuestName"`
+	GuestEmail string `json:"GuestEmail"`
+	Checkin    string `json:"Checkin"`
+	Checkout   string `json:"Checkout"`
+
+	// Outstanding is what is still owed.
+	Outstanding string `json:"Outstanding"`
+}
+
 // CheckoutReminderData reaches the guest on the morning they leave.
 //
 // It carries no money at all, deliberately. A stay that gets this far has been

@@ -178,6 +178,8 @@ func payload(name string) any {
 		return CancellationRefundData{}
 	case OwnerNotification:
 		return OwnerNotificationData{}
+	case OwnerBalanceFailed:
+		return OwnerBalanceFailedData{}
 	case CheckoutReminder:
 		return CheckoutReminderData{}
 	case PaymentRequest:

@@ -181,9 +181,9 @@ the inn's current site:
   lists only names and distances — so they are the rows most worth the owner's
   eye. An entry with no sentence shows as a name and a distance.
 
-### 7. The seven emails — `/admin/email`
+### 7. The eight emails — `/admin/email`
 
-**All seven are written and will send as they are.** They are a starting point
+**All eight are written and will send as they are.** They are a starting point
 written to be edited, not finished copy — read them in the inn's voice and change
 what does not sound like the inn.
 
@@ -193,9 +193,10 @@ what does not sound like the inn.
 | Owner notification | the inn's own copy of the same booking |
 | Balance receipt | seven days before arrival, when that charge succeeds |
 | Balance failed | when that card is refused |
+| Owner balance failed | the inn's own notice of the same refusal (with a push to the console's phones) |
 | Cancellation refund | when a stay is cancelled, refund or not |
 | Checkout reminder | the morning a guest leaves |
-| Payment request | when a phone booking is emailed a link to pay |
+| Payment request | when a phone booking, or a stay whose card was refused, is emailed a link to pay |
 
 - **Press Preview before saving.** It renders the draft — the words currently in
   the box, not the saved ones — against a made-up booking called Sample Guest, so

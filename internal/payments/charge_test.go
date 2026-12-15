@@ -10,6 +10,7 @@ import (
 	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
+	"bealhouse/internal/push"
 )
 
 // offSession is a Gateway that answers off-session charges and records them.
@@ -472,5 +473,75 @@ func TestARefusalIsFlaggedEvenWhenTheWebhookGotThereFirst(t *testing.T) {
 	}
 	if got := queuedMail(t, ctx, tx, email.BalanceFailed, code); len(got) != 1 {
 		t.Errorf("%d failure notices, want 1", len(got))
+	}
+}
+
+// balanceNotices counts the pushes queued about one booking's refused balance.
+func balanceNotices(t *testing.T, ctx context.Context, tx pgx.Tx, code string) int {
+	t.Helper()
+
+	var n int
+	if err := tx.QueryRow(ctx,
+		"SELECT count(*) FROM jobs WHERE kind = $1 AND payload->>'tag' = $2",
+		push.JobKind, code+"-balance",
+	).Scan(&n); err != nil {
+		t.Fatalf("counting pushes: %v", err)
+	}
+	return n
+}
+
+// The inn hears about a refused balance the way it hears about a new booking:
+// a push to the console's handsets and the owner's own email. The flag on the
+// booking alone is found by whoever next opens the console, which may be the
+// day the guest arrives.
+func TestARefusedBalanceTellsTheInn(t *testing.T) {
+	ctx, q, tx := setup(t)
+	code, balance, _ := dueForCharge(t, ctx, tx)
+
+	// Yesterday, so the job's own noon rule finds it whatever time the suite
+	// runs.
+	if _, err := tx.Exec(ctx,
+		"UPDATE bookings SET balance_charge_at = $2 WHERE code = $1", code, day(-1),
+	); err != nil {
+		t.Fatalf("moving the charge date: %v", err)
+	}
+
+	job := ChargeJob(q, tx, &offSession{decline: true, declined: "pi_declined"}, "owner@example.test")
+	if err := job(ctx, nil); err != nil {
+		t.Fatalf("running the charge job: %v", err)
+	}
+
+	if n := balanceNotices(t, ctx, tx, code); n != 1 {
+		t.Errorf("%d pushes about the refused balance, want 1", n)
+	}
+	owner := queuedMail(t, ctx, tx, email.OwnerBalanceFailed, code)
+	if len(owner) != 1 {
+		t.Fatalf("%d owner notices, want 1", len(owner))
+	}
+	if got := field(t, owner[0], "Outstanding"); got != email.Money(balance) {
+		t.Errorf("owner told %s is outstanding, want %s", got, email.Money(balance))
+	}
+}
+
+// A stay with no card on file is the same news by another road.
+func TestAStayWithNoCardOnFileTellsTheInnToo(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := held(t, ctx, tx)
+	if _, err := RecordCharge(ctx, tx, deposit(made, "pi_deposit_nocard")); err != nil {
+		t.Fatalf("recording the deposit: %v", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"UPDATE bookings SET balance_charge_at = $2 WHERE code = $1", made.Code, day(-1),
+	); err != nil {
+		t.Fatalf("moving the charge date: %v", err)
+	}
+	if err := ChargeJob(q, tx, &offSession{}, "")(ctx, nil); err != nil {
+		t.Fatalf("running the charge job: %v", err)
+	}
+	if n := balanceNotices(t, ctx, tx, made.Code); n != 1 {
+		t.Errorf("%d pushes about a stay with no card, want 1", n)
+	}
+	if got := queuedMail(t, ctx, tx, email.OwnerBalanceFailed, made.Code); len(got) != 0 {
+		t.Errorf("%d owner emails with no owner address configured", len(got))
 	}
 }

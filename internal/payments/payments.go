@@ -38,8 +38,10 @@ import (
 
 	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
+	"bealhouse/internal/email"
 	"bealhouse/internal/occupancy"
 	"bealhouse/internal/pricing"
+	"bealhouse/internal/push"
 )
 
 // The kinds of movement the ledger records, matching the CHECK on payments.kind.
@@ -475,7 +477,7 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	}
 
 	if in.Kind == KindBalance && in.OffSession && !found.BalanceChargeFailedAt.Valid {
-		if err := flagRefusedBalance(ctx, q, found); err != nil {
+		if err := flagRefusedBalance(ctx, q, found, in.OwnerEmail); err != nil {
 			return Result{}, err
 		}
 	}
@@ -486,16 +488,48 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
 }
 
-// flagRefusedBalance marks a balance the T-7 job could not take and tells the
-// guest, in the caller's transaction.
+// flagRefusedBalance marks a balance the T-7 job could not take, tells the
+// guest, and tells the inn, all in the caller's transaction.
 //
 // The guest hears about it in the same transaction as the flag the owner sees,
-// so the two can never disagree about whether the money is outstanding.
-func flagRefusedBalance(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow) error {
+// so the two can never disagree about whether the money is outstanding. The inn
+// hears about it the way it hears about a new booking — a push to the handsets
+// signed in to the console, and the owner's address if one is configured —
+// because a flag nobody opens the console to see is found at the front door.
+func flagRefusedBalance(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, ownerEmail string) error {
 	if err := q.MarkBalanceChargeFailed(ctx, b.ID); err != nil {
 		return fmt.Errorf("payments: flagging the failed balance charge: %w", err)
 	}
-	return balanceFailed(ctx, q, b)
+	if err := balanceFailed(ctx, q, b); err != nil {
+		return err
+	}
+
+	outstanding := email.Money(b.TotalCents - b.AmountPaidCents)
+	if err := push.Queue(ctx, q, push.Notification{
+		Title: "Balance refused",
+		Body: fmt.Sprintf("%s · %s · %s outstanding",
+			b.GuestName, email.Day(b.Checkin.Time), outstanding),
+		URL: "/admin/bookings/" + b.Code,
+		Tag: b.Code + "-balance",
+	}); err != nil {
+		return err
+	}
+
+	if ownerEmail == "" {
+		return nil
+	}
+	return email.Queue(ctx, q, email.Envelope{
+		To:       ownerEmail,
+		Template: email.OwnerBalanceFailed,
+		Data: email.OwnerBalanceFailedData{
+			Code:        b.Code,
+			GuestName:   b.GuestName,
+			GuestEmail:  b.GuestEmail,
+			Checkin:     email.Day(b.Checkin.Time),
+			Checkout:    email.Day(b.Checkout.Time),
+			Outstanding: outstanding,
+		},
+	})
 }
 
 // RecordRefund writes a refund down, and nothing else.

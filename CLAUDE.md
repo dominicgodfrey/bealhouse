@@ -307,7 +307,7 @@ owner, and a stale line in it is a job nobody does or one they do twice.
 
 **Email copy** (`internal/email/templates/`) shipped blank on the same reasoning
 and no longer does: the owner asked for a starting point rather than empty
-files, so all seven (eight until the T-8 warning was withdrawn) carry real sentences. **They are written to be edited,
+files, so all eight (the T-8 warning withdrawn, the owner's refused-balance notice added) carry real sentences. **They are written to be edited,
 not to be shipped unread** — the owner's own words replace them from the console,
 and the shipped file is what stands in until they do. Each keeps the branch that
 carries its meaning (the confirmation says nothing about a balance on a stay paid
@@ -794,7 +794,7 @@ only the last two steps need one.
   "charged tomorrow" email was withdrawn in 2026-12 at the owner's request; the
   confirmation email, the held page and the policies state the date and time
   instead. `bookings.balance_warned_at` is left in place, unused.
-- `internal/email` renders the seven messages and queues them as `email.send` jobs.
+- `internal/email` renders the eight messages and queues them as `email.send` jobs.
   **Never send inline** — the queue is the outbox, and its retry is why a Resend
   outage delays a confirmation instead of failing the booking that earned it.
   `Resend` implements `Sender` over plain `net/http` — one endpoint, one JSON

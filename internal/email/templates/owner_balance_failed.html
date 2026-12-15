@@ -1,0 +1,39 @@
+{{define "owner_balance_failed_subject"}}Balance refused{{if .Data}}: {{.Data.GuestName}}, {{.Data.Checkin}} ({{.Data.Code}}){{end}}{{end}}
+
+{{define "owner_balance_failed_body"}}{{if .Data}}
+  {{/*
+    The inn's own notice that the T-7 charge was refused, queued in the same
+    transaction as the flag on the booking and the guest's own message. Short,
+    because it is read on a phone and its only job is to get somebody to ring.
+  */}}
+  <p style="margin:0 0 16px 0;"><strong>The balance could not be taken from the card on file.</strong></p>
+
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
+         style="margin:0 0 16px 0;border-collapse:collapse;">
+    <tr>
+      <td style="padding:6px 0;color:#78716c;width:40%;">Guest</td>
+      <td style="padding:6px 0;"><strong>{{.Data.GuestName}}</strong></td>
+    </tr>
+    <tr>
+      <td style="padding:6px 0;color:#78716c;">Email</td>
+      <td style="padding:6px 0;">{{.Data.GuestEmail}}</td>
+    </tr>
+    <tr>
+      <td style="padding:6px 0;color:#78716c;">Reference</td>
+      <td style="padding:6px 0;">{{.Data.Code}}</td>
+    </tr>
+    <tr>
+      <td style="padding:6px 0;color:#78716c;">Dates</td>
+      <td style="padding:6px 0;">{{.Data.Checkin}} → {{.Data.Checkout}}</td>
+    </tr>
+    <tr>
+      <td style="padding:6px 0;color:#78716c;">Outstanding</td>
+      <td style="padding:6px 0;"><strong>{{.Data.Outstanding}}</strong></td>
+    </tr>
+  </table>
+
+  <p style="margin:0;">
+    The stay is still booked and the guest has been emailed. Ring them, or open the booking in
+    the console to take a card or send them a payment link.
+  </p>
+{{end}}{{end}}

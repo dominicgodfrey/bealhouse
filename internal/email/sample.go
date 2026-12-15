@@ -61,6 +61,16 @@ func Sample(name string) any {
 			Total:      "$325.50",
 		}
 
+	case OwnerBalanceFailed:
+		return OwnerBalanceFailedData{
+			Code:        code,
+			GuestName:   guest,
+			GuestEmail:  "sample.guest@example.test",
+			Checkin:     in,
+			Checkout:    out,
+			Outstanding: "$162.75",
+		}
+
 	case BalanceReceipt:
 		return BalanceReceiptData{
 			Code:      code,
