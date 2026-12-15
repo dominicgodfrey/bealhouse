@@ -409,6 +409,20 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{}, fmt.Errorf("payments: confirming the booking: %w", err)
 	}
 
+	// Paid twice. A balance asked for twice — the owner keying a card in on the
+	// console and the guest paying the emailed link — is two intents, because
+	// the console's has to be a telephone payment and the guest's cannot be, and
+	// once both are open nothing here can stop both being paid. The row lock
+	// above means this payment reads the first one's total, so what it adds past
+	// the stay's total is exact: that much goes back to this card, in full and
+	// queued in this transaction, and the inn is told. The stay is untouched.
+	excess := min(in.AmountCents, found.AmountPaidCents+in.AmountCents-found.TotalCents)
+	if excess > 0 {
+		if err := overpaid(ctx, q, found, in.StripeID, excess); err != nil {
+			return Result{}, err
+		}
+	}
+
 	// The confirmation is queued in the same transaction that confirmed the
 	// stay (CLAUDE.md): the queue is a table, so
 	// the message and the fact that earned it commit together. Queueing after
@@ -422,9 +436,12 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		}
 
 	// The stay was already confirmed and this is its balance landing. A receipt,
-	// not a second confirmation.
-	case in.Kind == KindBalance:
-		if err := balanceReceipt(ctx, q, found, in); err != nil {
+	// not a second confirmation, for what the stay kept of it: none for a
+	// payment that arrived only twice, whose receipt the guest already has.
+	case in.Kind == KindBalance && excess < in.AmountCents:
+		kept := in
+		kept.AmountCents -= max(excess, 0)
+		if err := balanceReceipt(ctx, q, found, kept); err != nil {
 			return Result{}, err
 		}
 	}
@@ -433,6 +450,21 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{}, fmt.Errorf("payments: committing: %w", err)
 	}
 	return Result{Outcome: Confirmed, BookingID: found.ID, Code: found.Code}, nil
+}
+
+// overpaid sends back what a payment added past the stay's total, from that
+// payment, and tells the inn on the console's handsets.
+func overpaid(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, intentID string, excess int64) error {
+	if err := queueRefund(ctx, q, b.Code, excess, intentID); err != nil {
+		return err
+	}
+	return push.Queue(ctx, q, push.Notification{
+		Title: "Paid twice",
+		Body: fmt.Sprintf("%s · %s · %s going back to the card automatically",
+			b.GuestName, email.Day(b.Checkin.Time), email.Money(excess)),
+		URL: "/admin/bookings/" + b.Code,
+		Tag: b.Code + "-overpaid",
+	})
 }
 
 // RecordFailure notes a declined charge.
@@ -887,8 +919,8 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 	rate := pricing.Rate(settings.RefundProcessingRateScaled)
 
 	// Capped the way Cancel caps it, so the figure quoted is the figure sent.
-	refund, err := capAtRefundable(ctx, q, found, quote.Refund(found.AmountPaidCents, late, rate),
-		pricing.ProcessingFee(found.AmountPaidCents, rate))
+	refund, err := capAtRefundable(ctx, q, found, quote.Refund(stayPaid(found), late, rate),
+		pricing.ProcessingFee(stayPaid(found), rate))
 	if err != nil {
 		return RefundQuote{}, err
 	}
@@ -896,9 +928,9 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 	return RefundQuote{
 		BookingID:     found.ID,
 		Code:          found.Code,
-		PaidCents:     found.AmountPaidCents,
+		PaidCents:     stayPaid(found),
 		Late:          late,
-		RetainedCents: quote.Retained(found.AmountPaidCents, late, rate),
+		RetainedCents: quote.Retained(stayPaid(found), late, rate),
 		RefundCents:   refund,
 	}, nil
 }

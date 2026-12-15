@@ -38,10 +38,16 @@ const RefundJobKind = "payment.refund"
 // and each has to be sent, and each retried, as itself. It is written on every
 // refund row the request produces, so a retry skips its own finished slices and
 // nobody else's.
+//
+// From names a payment to take the money from before any other. It is set only
+// for a payment that arrived on a stay already paid for (RecordCharge), whose
+// excess goes back to the card that paid it twice rather than to whichever card
+// paid first.
 type refundPayload struct {
 	Code        string `json:"code"`
 	AmountCents int64  `json:"amountCents,omitempty"`
 	Request     string `json:"request,omitempty"`
+	From        string `json:"from,omitempty"`
 }
 
 // legacyRequest stands in for a request id on a job queued before requests had
@@ -57,6 +63,11 @@ const legacyRequest = "legacy"
 // and its own job: a second refund for a booking whose first is still queued, or
 // still retrying, is a second refund, and is never folded into the first.
 func QueueRefund(ctx context.Context, q *db.Queries, code string, amountCents int64) error {
+	return queueRefund(ctx, q, code, amountCents, "")
+}
+
+// queueRefund is QueueRefund taking the money from one payment first.
+func queueRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, from string) error {
 	request, err := newRefundRequest()
 	if err != nil {
 		return err
@@ -64,7 +75,7 @@ func QueueRefund(ctx context.Context, q *db.Queries, code string, amountCents in
 
 	added, err := jobs.Enqueue(ctx, q, jobs.Job{
 		Kind:      RefundJobKind,
-		Payload:   refundPayload{Code: code, AmountCents: amountCents, Request: request},
+		Payload:   refundPayload{Code: code, AmountCents: amountCents, Request: request, From: from},
 		UniqueKey: RefundJobKind + ":" + code + ":" + request,
 	})
 	if err != nil {
@@ -103,7 +114,7 @@ func RefundJob(beginner Beginner, gw Gateway) func(context.Context, []byte) erro
 		if request == "" {
 			request = legacyRequest
 		}
-		return Refund(ctx, beginner, gw, in.Code, request, in.AmountCents)
+		return refund(ctx, beginner, gw, in.Code, request, in.AmountCents, in.From)
 	}
 }
 
@@ -128,12 +139,18 @@ func RefundJob(beginner Beginner, gw Gateway) func(context.Context, []byte) erro
 // and says so in the log, rather than failing at the processor and retrying
 // forever while every later refund for the booking waits behind it.
 func Refund(ctx context.Context, beginner Beginner, gw Gateway, code, request string, targetCents int64) error {
+	return refund(ctx, beginner, gw, code, request, targetCents, "")
+}
+
+// refund is Refund taking the money from one payment first, when from names
+// one.
+func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request string, targetCents int64, from string) error {
 	ledger, err := collectedPayments(ctx, beginner, code)
 	if err != nil {
 		return err
 	}
 
-	parts, short := ledger.allocate(request, targetCents)
+	parts, short := ledger.allocate(request, targetCents, from)
 	if short > 0 {
 		slog.Warn("a refund asked for more than is left to refund; sending what is left",
 			"booking", code, "request", request, "short_cents", short)
@@ -245,8 +262,18 @@ func (l ledger) left() []collected {
 // A target of zero means everything still held, which is decision #24's
 // penalty-free path: whatever the other requests have already sent stays sent,
 // and this one returns the rest.
-func (l ledger) allocate(request string, targetCents int64) ([]collected, int64) {
+//
+// from, when set, is filled first: a payment that arrived twice goes back to
+// the card that paid it. It is in the request's own payload, so a retry
+// divides the money the same way.
+func (l ledger) allocate(request string, targetCents int64, from string) ([]collected, int64) {
 	left := l.left()
+	for i, c := range left {
+		if from != "" && c.StripeID == from {
+			left = append(append([]collected{c}, left[:i]...), left[i+1:]...)
+			break
+		}
+	}
 
 	var available int64
 	for _, c := range left {

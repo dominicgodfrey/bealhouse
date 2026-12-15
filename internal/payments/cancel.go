@@ -116,7 +116,7 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 	// right when the T-7 charge failed: the guest has paid only the deposit, the
 	// penalty is the deposit, and the answer is zero rather than a negative the
 	// inn would try to collect (decision #25).
-	refund := quote.Refund(found.AmountPaidCents, late, rate)
+	refund := quote.Refund(stayPaid(found), late, rate)
 
 	// Never more than is still held. The policy works from the gross, which a
 	// refund never reduces (decision #25), so a stay the owner already refunded
@@ -125,7 +125,7 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 	// figure in the same transaction. The processor's cut stays back out of
 	// what is held, or a goodwill refund followed by a cancellation would return
 	// every cent collected (decision #26).
-	fee := pricing.ProcessingFee(found.AmountPaidCents, rate)
+	fee := pricing.ProcessingFee(stayPaid(found), rate)
 	if refund, err = capAtRefundable(ctx, q, found, refund, fee); err != nil {
 		return Cancellation{}, err
 	}
@@ -161,9 +161,17 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 		BookingID:     found.ID,
 		Code:          found.Code,
 		Late:          late,
-		RetainedCents: quote.Retained(found.AmountPaidCents, late, rate),
+		RetainedCents: quote.Retained(stayPaid(found), late, rate),
 		RefundCents:   refund,
 	}, nil
+}
+
+// stayPaid is what the cancellation policy works from: the gross collected, but
+// never more than the total. Anything past the total was paid twice, and
+// RecordCharge has already queued it back in full; counted here it would grow
+// a late cancellation's refund into the deposit the policy keeps.
+func stayPaid(b db.GetBookingForPaymentRow) int64 {
+	return min(b.AmountPaidCents, b.TotalCents)
 }
 
 // capAtRefundable limits a refund to what the booking still holds: the gross
