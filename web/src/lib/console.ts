@@ -110,6 +110,8 @@ export type BookingDetail = {
   cancellable: boolean
   reason?: string
   holdExpiresAt?: string
+  /** What a manual refund can still send: collected, less what has gone back or is queued to. */
+  refundableCents: number
 }
 
 export type BookingFilter = {

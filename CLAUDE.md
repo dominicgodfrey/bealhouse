@@ -1165,6 +1165,18 @@ there is a person on the other end who is allowed to do things a guest cannot.
   "Refund without cancelling" (a no-show, a shortened stay, a gesture) must
   leave a stay still to come exactly as booked.
   `TestAPartialRefundLeavesAConfirmedStayBooked` guards it.
+- **Every refund is its own request.** `QueueRefund` names each one, and the
+  name goes on the job's unique key, on every refund row it records
+  (`payments.refund_request`, with the intent it came from in `refund_of`,
+  migration 00027) and into Stripe's idempotency key. A second refund queued
+  while the first is still waiting is therefore a second refund rather than a
+  silently dropped one, two equal refunds are two refunds, and a retry skips
+  only its own finished slices. Allocation fills intents in ledger order from
+  what each has *left*, and a request bigger than what is left sends what is
+  left and logs, rather than failing at Stripe forever. `Cancel`, `RefundFor`
+  and the console's manual refund all cap at `payments.Refundable` — the gross
+  less what has gone back or is queued to — so the guest is told the figure
+  that is actually queued.
 - **The menu, the events list and a room's photos save as whole documents** in
   one transaction. That is how they are edited — reordered, moved between
   sections, repriced across a whole course in one sitting — and reconciling it as

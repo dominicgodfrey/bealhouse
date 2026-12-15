@@ -2,7 +2,9 @@ package payments
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -31,8 +33,9 @@ func (r *refunder) Refund(_ context.Context, in RefundRequest) (string, error) {
 		return "", r.err
 	}
 	// Keyed the way the real adapter keys its idempotency, so a retry after a
-	// partial failure produces the same id here too.
-	return "re_" + in.IntentID, nil
+	// partial failure produces the same id here too, and two separate requests
+	// produce two refunds.
+	return fmt.Sprintf("re_%s_%s_%d", in.Request, in.IntentID, in.AmountCents), nil
 }
 
 // The case decision #24 exists for. The guest did not change their mind — the
@@ -75,7 +78,7 @@ func TestMoneyForAResoldRoomIsQueuedForRefund(t *testing.T) {
 
 	// Now run it.
 	gw := &refunder{}
-	if err := Refund(ctx, tx, gw, made.Code, 0); err != nil {
+	if err := Refund(ctx, tx, gw, made.Code, "test", 0); err != nil {
 		t.Fatalf("refunding: %v", err)
 	}
 
@@ -129,7 +132,7 @@ func TestRefundingTwiceReturnsTheMoneyOnce(t *testing.T) {
 
 	gw := &refunder{}
 	for i := range 3 {
-		if err := Refund(ctx, tx, gw, made.Code, 0); err != nil {
+		if err := Refund(ctx, tx, gw, made.Code, "test", 0); err != nil {
 			t.Fatalf("refund run %d: %v", i+1, err)
 		}
 	}
@@ -176,7 +179,7 @@ func TestAFailedRefundStaysOwed(t *testing.T) {
 	}
 
 	gw := &refunder{err: errors.New("stripe is unreachable")}
-	if err := Refund(ctx, tx, gw, made.Code, 0); err == nil {
+	if err := Refund(ctx, tx, gw, made.Code, "test", 0); err == nil {
 		t.Fatal("an unreachable processor was reported as a completed refund")
 	}
 
@@ -232,7 +235,7 @@ func TestAPartialRefundLeavesAConfirmedStayBooked(t *testing.T) {
 	made := confirmed(t, ctx, tx)
 
 	gw := &refunder{}
-	if err := Refund(ctx, tx, gw, made.Code, 2000); err != nil {
+	if err := Refund(ctx, tx, gw, made.Code, "test", 2000); err != nil {
 		t.Fatalf("refunding $20: %v", err)
 	}
 	if len(gw.seen) != 1 || gw.seen[0].AmountCents != 2000 {
@@ -248,5 +251,295 @@ func TestAPartialRefundLeavesAConfirmedStayBooked(t *testing.T) {
 	}
 	if got := queuedMail(t, ctx, tx, email.CancellationRefund, made.Code); len(got) != 0 {
 		t.Errorf("%d cancellation emails for a stay nobody cancelled", len(got))
+	}
+}
+
+// queuedRefundJobs reads back the refund requests waiting for one booking.
+func queuedRefundJobs(t *testing.T, ctx context.Context, tx pgx.Tx, code string) []refundPayload {
+	t.Helper()
+
+	rows, err := tx.Query(ctx,
+		"SELECT payload FROM jobs WHERE kind = $1 AND payload->>'code' = $2 ORDER BY id",
+		RefundJobKind, code)
+	if err != nil {
+		t.Fatalf("reading queued refunds: %v", err)
+	}
+	defer rows.Close()
+
+	var out []refundPayload
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			t.Fatalf("scanning a queued refund: %v", err)
+		}
+		var p refundPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatalf("decoding a queued refund: %v", err)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// runQueuedRefunds runs every refund queued for a booking, as the runner would.
+func runQueuedRefunds(t *testing.T, ctx context.Context, tx pgx.Tx, gw Gateway, code string) {
+	t.Helper()
+
+	for _, p := range queuedRefundJobs(t, ctx, tx, code) {
+		payload, err := json.Marshal(p)
+		if err != nil {
+			t.Fatalf("encoding: %v", err)
+		}
+		if err := RefundJob(tx, gw)(ctx, payload); err != nil {
+			t.Fatalf("running the refund for %+v: %v", p, err)
+		}
+	}
+}
+
+// refundedTotal is what the ledger says has gone back on a booking.
+func refundedTotal(t *testing.T, ctx context.Context, tx pgx.Tx, code string) int64 {
+	t.Helper()
+
+	var total int64
+	if err := tx.QueryRow(ctx, `
+		SELECT coalesce(sum(p.amount_cents), 0)
+		FROM payments p JOIN bookings b ON b.id = p.booking_id
+		WHERE b.code = $1 AND p.kind = 'refund' AND p.status = 'succeeded'`, code,
+	).Scan(&total); err != nil {
+		t.Fatalf("reading the ledger: %v", err)
+	}
+	return total
+}
+
+// A second refund for a booking whose first is still queued is a second
+// refund. It used to share the first one's unique key and was dropped without
+// a word, while the guest was told it was coming.
+func TestASecondRefundIsQueuedBesideTheFirst(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+
+	// The owner's goodwill refund, not yet run...
+	if err := QueueRefund(ctx, q, made.Code, 1000); err != nil {
+		t.Fatalf("queueing the goodwill refund: %v", err)
+	}
+	// ...and then the guest cancels in good time.
+	got, err := Cancel(ctx, tx, made.Code, day(stayStart-30))
+	if err != nil {
+		t.Fatalf("cancelling: %v", err)
+	}
+
+	queued := queuedRefundJobs(t, ctx, tx, made.Code)
+	if len(queued) != 2 {
+		t.Fatalf("%d refunds queued, want the goodwill one and the cancellation's", len(queued))
+	}
+	if queued[0].AmountCents != 1000 || queued[1].AmountCents != got.RefundCents {
+		t.Errorf("queued %+v, want 1000 then %d", queued, got.RefundCents)
+	}
+	if queued[0].Request == "" || queued[0].Request == queued[1].Request {
+		t.Errorf("requests %q and %q, want two distinct names", queued[0].Request, queued[1].Request)
+	}
+
+	mail := queuedMail(t, ctx, tx, email.CancellationRefund, made.Code)
+	if len(mail) != 1 {
+		t.Fatalf("%d cancellation emails, want 1", len(mail))
+	}
+	if told := field(t, mail[0], "Refunded"); told != email.Money(got.RefundCents) {
+		t.Errorf("guest told %s, want the %s queued", told, email.Money(got.RefundCents))
+	}
+
+	gw := &refunder{}
+	runQueuedRefunds(t, ctx, tx, gw, made.Code)
+	if total := refundedTotal(t, ctx, tx, made.Code); total != 1000+got.RefundCents {
+		t.Errorf("refunded %d in all, want %d", total, 1000+got.RefundCents)
+	}
+}
+
+// Two refunds of the same amount are two refunds. Matching earlier refunds by
+// amount used to make the second look already done, so nothing was sent and
+// the owner was told it had been.
+func TestTheSameAmountRefundedTwiceIsSentTwice(t *testing.T) {
+	ctx, _, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+
+	gw := &refunder{}
+	if err := Refund(ctx, tx, gw, made.Code, "first", 1500); err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	if err := Refund(ctx, tx, gw, made.Code, "second", 1500); err != nil {
+		t.Fatalf("second: %v", err)
+	}
+	if len(gw.seen) != 2 {
+		t.Fatalf("%d refunds sent, want 2", len(gw.seen))
+	}
+	if total := refundedTotal(t, ctx, tx, made.Code); total != 3000 {
+		t.Errorf("refunded %d, want 3000", total)
+	}
+
+	// And each request is still idempotent on its own.
+	if err := Refund(ctx, tx, gw, made.Code, "second", 1500); err != nil {
+		t.Fatalf("second, again: %v", err)
+	}
+	if len(gw.seen) != 2 {
+		t.Errorf("a retried request sent again: %d refunds", len(gw.seen))
+	}
+}
+
+// A second partial refund comes out of what the intent still has. It used to
+// re-fill from the top and ask the deposit's intent for more than was left,
+// which Stripe refuses — and the job then retried forever, holding up every
+// later refund for the booking.
+func TestASecondPartialRefundNeverAsksForMoreThanIsLeft(t *testing.T) {
+	ctx, _, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+	dep := made.Quote.DepositCents
+
+	gw := &refunder{}
+	first := dep * 3 / 4
+	if err := Refund(ctx, tx, gw, made.Code, "first", first); err != nil {
+		t.Fatalf("first: %v", err)
+	}
+	if err := Refund(ctx, tx, gw, made.Code, "second", dep/2); err != nil {
+		t.Fatalf("a refund bigger than what is left must send what is left, not fail: %v", err)
+	}
+
+	var asked int64
+	for _, r := range gw.seen {
+		asked += r.AmountCents
+	}
+	if asked != dep {
+		t.Errorf("asked the deposit's intent for %d in all, want exactly the %d it collected", asked, dep)
+	}
+}
+
+// A request that got halfway — the deposit's slice sent, the balance's not —
+// sends only the rest when it runs again.
+func TestARetriedRefundSendsOnlyWhatItHasNotAlready(t *testing.T) {
+	ctx, q, tx := setup(t)
+	code, balance, total := dueForCharge(t, ctx, tx)
+	if _, err := ChargeBalances(ctx, q, tx, &offSession{}, day(0)); err != nil {
+		t.Fatalf("charging the balance: %v", err)
+	}
+	dep := total - balance
+
+	// More than the deposit, so it has to touch both intents.
+	target := dep + 500
+
+	flaky := &failSecond{}
+	if err := Refund(ctx, tx, flaky, code, "goodwill", target); err == nil {
+		t.Fatal("the second slice failed and the job reported success")
+	}
+	if total := refundedTotal(t, ctx, tx, code); total != dep {
+		t.Fatalf("after the failure %d is recorded, want the deposit's %d", total, dep)
+	}
+
+	gw := &refunder{}
+	if err := Refund(ctx, tx, gw, code, "goodwill", target); err != nil {
+		t.Fatalf("the retry: %v", err)
+	}
+	if len(gw.seen) != 1 || gw.seen[0].AmountCents != 500 || gw.seen[0].IntentID != "pi_balance_"+code {
+		t.Errorf("the retry sent %+v, want 500 against the balance's intent and nothing else", gw.seen)
+	}
+	if got := refundedTotal(t, ctx, tx, code); got != target {
+		t.Errorf("refunded %d in all, want %d", got, target)
+	}
+}
+
+// failSecond refunds once and then fails, the way a processor outage halfway
+// through a two-intent refund looks.
+type failSecond struct{ calls int }
+
+func (f *failSecond) CreateIntent(context.Context, IntentRequest) (Intent, error) {
+	return Intent{}, errors.New("not used here")
+}
+
+func (f *failSecond) ChargeOffSession(context.Context, OffSessionRequest) (Intent, error) {
+	return Intent{}, errors.New("not used here")
+}
+
+func (f *failSecond) Refund(_ context.Context, in RefundRequest) (string, error) {
+	f.calls++
+	if f.calls > 1 {
+		return "", errors.New("stripe is unreachable")
+	}
+	return fmt.Sprintf("re_%s_%s_%d", in.Request, in.IntentID, in.AmountCents), nil
+}
+
+// The race the noon charge opens: the job reads the stay as confirmed and calls
+// the processor, the guest cancels meanwhile, and the balance lands on a stay
+// that is already cancelled. The cancellation refunded the deposit it could
+// see; the balance has to go back whole, and the guest must be told that figure
+// and not one that counts the deposit twice.
+func TestABalanceLandingAfterTheGuestCancelledIsRefundedWhole(t *testing.T) {
+	ctx, _, tx := setup(t)
+	code, balance, _ := dueForCharge(t, ctx, tx)
+
+	cancelled, err := Cancel(ctx, tx, code, day(stayStart-30))
+	if err != nil {
+		t.Fatalf("cancelling: %v", err)
+	}
+
+	res, err := RecordCharge(ctx, tx, Charge{
+		BookingCode: code,
+		StripeID:    "pi_balance_" + code,
+		Kind:        KindBalance,
+		AmountCents: balance,
+	})
+	if err != nil {
+		t.Fatalf("recording the balance: %v", err)
+	}
+	if res.Outcome != RefundDue || res.RefundCents != balance {
+		t.Errorf("outcome %q owing %d, want %q owing the %d balance", res.Outcome, res.RefundCents, RefundDue, balance)
+	}
+
+	queued := queuedRefundJobs(t, ctx, tx, code)
+	if len(queued) != 2 || queued[0].AmountCents != cancelled.RefundCents || queued[1].AmountCents != balance {
+		t.Fatalf("queued %+v, want the cancellation's %d and the balance's %d", queued, cancelled.RefundCents, balance)
+	}
+
+	mail := queuedMail(t, ctx, tx, email.CancellationRefund, code)
+	if len(mail) != 2 {
+		t.Fatalf("%d cancellation emails, want the cancellation's and the balance's", len(mail))
+	}
+	if told := field(t, mail[1], "Refunded"); told != email.Money(balance) {
+		t.Errorf("second message says %s, want the %s balance", told, email.Money(balance))
+	}
+
+	runQueuedRefunds(t, ctx, tx, &refunder{}, code)
+	if total := refundedTotal(t, ctx, tx, code); total != cancelled.RefundCents+balance {
+		t.Errorf("refunded %d in all, want %d", total, cancelled.RefundCents+balance)
+	}
+}
+
+// What has already gone back comes off what a cancellation can promise. The
+// policy works from the gross, which a refund never reduces, so without this a
+// guest the owner had already refunded in part was told — and sent — money
+// that was no longer there.
+func TestACancellationAfterARefundPromisesOnlyWhatIsLeft(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+	dep := made.Quote.DepositCents
+
+	if err := Refund(ctx, tx, &refunder{}, made.Code, "goodwill", dep-100); err != nil {
+		t.Fatalf("the earlier refund: %v", err)
+	}
+
+	quote, err := RefundFor(ctx, q, made.Code, day(stayStart-30))
+	if err != nil {
+		t.Fatalf("quoting: %v", err)
+	}
+	if quote.RefundCents != 100 {
+		t.Errorf("quoted %d, want the 100 still held", quote.RefundCents)
+	}
+
+	got, err := Cancel(ctx, tx, made.Code, day(stayStart-30))
+	if err != nil {
+		t.Fatalf("cancelling: %v", err)
+	}
+	if got.RefundCents != 100 {
+		t.Errorf("cancellation refunds %d, want the 100 still held", got.RefundCents)
+	}
+	mail := queuedMail(t, ctx, tx, email.CancellationRefund, made.Code)
+	if len(mail) != 1 || field(t, mail[0], "Refunded") != email.Money(100) {
+		t.Errorf("guest told %v, want %s", mail, email.Money(100))
 	}
 }

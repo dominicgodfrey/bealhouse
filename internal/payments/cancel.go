@@ -106,6 +106,15 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 	// inn would try to collect (decision #25).
 	refund := quote.Refund(found.AmountPaidCents, late, rate)
 
+	// Never more than is still held. The policy works from the gross, which a
+	// refund never reduces (decision #25), so a stay the owner already refunded
+	// in part — or has a refund queued for — would otherwise promise the guest
+	// money that has already gone back to them, and the guest is told this
+	// figure in the same transaction.
+	if refund, err = capAtRefundable(ctx, q, found, refund); err != nil {
+		return Cancellation{}, err
+	}
+
 	if _, err := q.ReleaseBookingOccupancy(ctx, &found.ID); err != nil {
 		return Cancellation{}, fmt.Errorf("payments: releasing the room: %w", err)
 	}
@@ -140,4 +149,32 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 		RetainedCents: quote.Retained(found.AmountPaidCents, late, rate),
 		RefundCents:   refund,
 	}, nil
+}
+
+// capAtRefundable limits a refund to what the booking still holds: the gross
+// collected less every refund already recorded against it or queued to be.
+func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refund int64) (int64, error) {
+	already, err := q.SumRefundsForBooking(ctx, db.SumRefundsForBookingParams{
+		BookingID: b.ID,
+		JobKind:   RefundJobKind,
+		Code:      b.Code,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("payments: reading what has been refunded on %s: %w", b.Code, err)
+	}
+	return min(refund, max(b.AmountPaidCents-already, 0)), nil
+}
+
+// Refundable is what is left to send back on a booking: the gross collected
+// less every refund recorded or queued. The console's manual refund is capped
+// at it, so an owner cannot queue a refund the processor would refuse.
+func Refundable(ctx context.Context, q *db.Queries, code string) (int64, error) {
+	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(code)))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrBookingNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("payments: loading booking %q: %w", code, err)
+	}
+	return capAtRefundable(ctx, q, found, found.AmountPaidCents)
 }

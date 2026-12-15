@@ -397,7 +397,7 @@ function Refund({
   const [error, setError] = useState<Error | null>(null)
   const [sent, setSent] = useState(false)
 
-  if (detail.stay.paidCents === 0) return null
+  if (detail.refundableCents <= 0 && !sent) return null
 
   async function submit() {
     setWorking(true)
@@ -432,7 +432,8 @@ function Refund({
           label="How much?"
           hint={
             <>
-              At most <Money cents={detail.stay.paidCents} />, which is what has been collected.
+              At most <Money cents={detail.refundableCents} />: what has been collected, less what
+              has already gone back.
             </>
           }
         >

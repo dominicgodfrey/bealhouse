@@ -274,6 +274,10 @@ type BookingDetail struct {
 	Reason      string `json:"reason,omitempty"`
 
 	HoldExpiresAt *time.Time `json:"holdExpiresAt,omitempty"`
+
+	// RefundableCents is what a manual refund can still send: collected, less
+	// what has gone back or is queued to.
+	RefundableCents int64 `json:"refundableCents"`
 }
 
 // RefundQuote mirrors payments.RefundQuote on the wire.
@@ -340,6 +344,10 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 			StripeID:    p.StripeID,
 			At:          p.CreatedAt,
 		})
+	}
+
+	if out.RefundableCents, err = payments.Refundable(ctx, o.q, code); err != nil {
+		return BookingDetail{}, fmt.Errorf("console: reading what is refundable on %q: %w", code, err)
 	}
 
 	// The refund quote only means anything for a stay that could be cancelled,
@@ -422,12 +430,18 @@ func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error 
 		return badf("say how much to refund")
 	}
 
-	row, err := o.q.GetBookingByCode(ctx, code)
-	if err != nil {
-		return notFound(fmt.Errorf("console: loading %q: %w", code, err))
+	// What is left, not the gross: a refund never reduces amount_paid_cents
+	// (decision #25), so checking against it would let a second refund ask for
+	// money that has already gone back, which the processor refuses.
+	left, err := payments.Refundable(ctx, o.q, code)
+	if errors.Is(err, payments.ErrBookingNotFound) {
+		return ErrNotFound
 	}
-	if amountCents > row.AmountPaidCents {
-		return badf("only %s has been collected on this booking", email.Money(row.AmountPaidCents))
+	if err != nil {
+		return err
+	}
+	if amountCents > left {
+		return badf("only %s is left to refund on this booking", email.Money(left))
 	}
 
 	if err := payments.QueueRefund(ctx, o.q, code, amountCents); err != nil {

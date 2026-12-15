@@ -159,6 +159,12 @@ type Charge struct {
 	CustomerID      string
 	PaymentMethodID string
 
+	// RefundOf and RefundRequest are set on a refund only: the intent it was
+	// taken from and the refund request it belongs to (migration 00027). They
+	// are what lets a second refund see how much each intent has left.
+	RefundOf      string
+	RefundRequest string
+
 	// OwnerEmail gets the inn's own copy of a confirmed booking. Empty sends
 	// none, which is what the tests and the T-7 job want.
 	//
@@ -515,12 +521,12 @@ func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
 	}
 
-	if _, err := q.RecordPayment(ctx, db.RecordPaymentParams{
-		BookingID:   found.ID,
-		StripeID:    in.StripeID,
-		Kind:        KindRefund,
-		AmountCents: in.AmountCents,
-		Status:      statusSucceeded,
+	if _, err := q.RecordRefundPayment(ctx, db.RecordRefundPaymentParams{
+		BookingID:     found.ID,
+		StripeID:      in.StripeID,
+		AmountCents:   in.AmountCents,
+		RefundOf:      optional(in.RefundOf),
+		RefundRequest: optional(in.RefundRequest),
 	}); errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.Commit(ctx); err != nil {
 			return Result{}, fmt.Errorf("payments: committing: %w", err)
@@ -545,6 +551,14 @@ func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		Code:        found.Code,
 		RefundCents: in.AmountCents,
 	}, nil
+}
+
+// optional is a nullable text column's value: NULL for an empty string.
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // decodePayload reads a job's JSON payload.
@@ -679,7 +693,20 @@ func refundDue(
 	// Zero: this path returns everything, so the job works the figure out from
 	// the ledger when it runs and cannot be wrong about a payment that landed in
 	// between.
-	if err := QueueRefund(ctx, q, b.Code, 0); err != nil {
+	target := int64(0)
+
+	// Unless the stay was already cancelled before this money arrived. That is
+	// the T-7 charge racing the guest's own cancellation: the job read the stay
+	// as confirmed and called the processor, the guest cancelled meanwhile, and
+	// Cancel refunded what it could see — the deposit, less what the policy
+	// keeps. The balance landing now is owed back whole, and only it: the
+	// cancellation's refund is already queued and the policy's share of the
+	// deposit is not this payment's to return.
+	if b.Status == booking.StatusCancelled {
+		owed, target = justPaid, justPaid
+	}
+
+	if err := QueueRefund(ctx, q, b.Code, target); err != nil {
 		return Result{}, err
 	}
 
@@ -790,13 +817,19 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 	late := pricing.IsLateCancellation(on, found.Checkin.Time)
 	rate := pricing.Rate(settings.RefundProcessingRateScaled)
 
+	// Capped the way Cancel caps it, so the figure quoted is the figure sent.
+	refund, err := capAtRefundable(ctx, q, found, quote.Refund(found.AmountPaidCents, late, rate))
+	if err != nil {
+		return RefundQuote{}, err
+	}
+
 	return RefundQuote{
 		BookingID:     found.ID,
 		Code:          found.Code,
 		PaidCents:     found.AmountPaidCents,
 		Late:          late,
 		RetainedCents: quote.Retained(found.AmountPaidCents, late, rate),
-		RefundCents:   quote.Refund(found.AmountPaidCents, late, rate),
+		RefundCents:   refund,
 	}, nil
 }
 

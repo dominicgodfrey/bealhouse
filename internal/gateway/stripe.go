@@ -180,11 +180,13 @@ func (s *Stripe) Refund(ctx context.Context, in payments.RefundRequest) (string,
 		Metadata:      map[string]string{metadataBookingCode: in.BookingCode},
 	}
 
-	// Not keyed on the booking alone: a stay can be refunded more than once in
-	// principle — a partial now, the rest after the owner talks to the guest —
-	// and a key that collapsed those into one would silently return the first
-	// refund's id and send no second payment.
-	params.SetIdempotencyKey(fmt.Sprintf("refund:%s:%s:%d", in.BookingCode, in.IntentID, in.AmountCents))
+	// Not keyed on the booking alone: a stay can be refunded more than once — a
+	// partial now, the rest after the owner talks to the guest — and a key that
+	// collapsed those into one would silently return the first refund's id and
+	// send no second payment. The request is in it for the same reason: two
+	// goodwill refunds of the same amount are two refunds, and only a retry of
+	// one of them should get the first one's answer.
+	params.SetIdempotencyKey(fmt.Sprintf("refund:%s:%s:%s:%d", in.BookingCode, in.Request, in.IntentID, in.AmountCents))
 	params.Context = ctx
 
 	refund, err := s.client.V1Refunds.Create(ctx, params)

@@ -139,7 +139,7 @@ func TestTheRefundIsQueuedForTheAmountDecidedAtCancellation(t *testing.T) {
 	}
 
 	gw := &refunder{}
-	if err := Refund(ctx, tx, gw, made.Code, got.RefundCents); err != nil {
+	if err := Refund(ctx, tx, gw, made.Code, "test", got.RefundCents); err != nil {
 		t.Fatalf("refunding: %v", err)
 	}
 
@@ -170,7 +170,7 @@ func TestARetriedRefundJobDoesNotPayTwice(t *testing.T) {
 
 	gw := &refunder{}
 	for range 3 {
-		if err := Refund(ctx, tx, gw, made.Code, got.RefundCents); err != nil {
+		if err := Refund(ctx, tx, gw, made.Code, "test", got.RefundCents); err != nil {
 			t.Fatalf("refunding: %v", err)
 		}
 	}
