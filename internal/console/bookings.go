@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -458,10 +459,32 @@ func (o *Ops) Cancel(ctx context.Context, code string, on time.Time, quoted *int
 // leaves the amount box empty means nothing, not the entire booking, and the
 // difference is the whole stay's money.
 func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error {
+	return o.RefundOnce(ctx, code, amountCents, "")
+}
+
+// refundName is what a console refund may be called: the console makes one up
+// (a UUID) when the owner confirms the amount, and it ends up inside a job's
+// unique key and the processor's idempotency key, so nothing else gets in.
+var refundName = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+
+// RefundOnce is Refund under a name the console chose when the owner confirmed
+// it, so that the same refund arriving twice is sent once (P3-OWNER-2).
+//
+// The case it exists for is the answer that never arrives: the request reached
+// the inn and queued the money, the reply was lost on a phone between masts,
+// and the screen said it could not reach the inn — so the owner pressed again.
+// Without a name that second press was a second refund, and with what was left
+// to refund still covering it, nothing stopped it. With one, the second press
+// finds the first, queued or already sent, and answers as it did. An empty
+// name is an unnamed refund, every one its own, as before.
+func (o *Ops) RefundOnce(ctx context.Context, code string, amountCents int64, name string) error {
 	code = strings.ToUpper(strings.TrimSpace(code))
 
 	if amountCents <= 0 {
 		return badf("say how much to refund")
+	}
+	if name != "" && !refundName.MatchString(name) {
+		return badf("that refund request is not one this console made; reload and try again")
 	}
 
 	// Checked and queued under the booking's row lock, which payments.Cancel
@@ -473,6 +496,16 @@ func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error 
 			return ErrNotFound
 		} else if err != nil {
 			return fmt.Errorf("console: locking %q: %w", code, err)
+		}
+
+		if name != "" {
+			known, err := payments.RefundRequestKnown(ctx, q, code, name)
+			if err != nil {
+				return err
+			}
+			if known {
+				return nil
+			}
 		}
 
 		// What is left, not the gross: a refund never reduces amount_paid_cents
@@ -489,7 +522,13 @@ func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error 
 			return badf("only %s is left to refund on this booking", email.Money(left))
 		}
 
-		if err := payments.QueueRefund(ctx, q, code, amountCents); err != nil {
+		queue := payments.QueueRefund
+		if name != "" {
+			queue = func(ctx context.Context, q *db.Queries, code string, amountCents int64) error {
+				return payments.QueueNamedRefund(ctx, q, code, amountCents, name)
+			}
+		}
+		if err := queue(ctx, q, code, amountCents); err != nil {
 			return fmt.Errorf("console: queueing a refund for %q: %w", code, err)
 		}
 		return nil

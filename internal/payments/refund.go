@@ -66,13 +66,44 @@ func QueueRefund(ctx context.Context, q *db.Queries, code string, amountCents in
 	return queueRefund(ctx, q, code, amountCents, "")
 }
 
+// QueueNamedRefund is QueueRefund under a name the caller chose, for a request
+// that may arrive twice: the owner's button pressed again after the answer to
+// the first press was lost on the way back. RefundRequestKnown, asked under
+// the booking's lock first, is what turns the second arrival into nothing.
+//
+// The name is kept apart from the ones newRefundRequest makes, so no caller's
+// choice can ever land on a request this package named itself.
+func QueueNamedRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, name string) error {
+	return queueRefundAs(ctx, q, code, amountCents, "", namedRequest(name))
+}
+
+// RefundRequestKnown reports whether a refund QueueNamedRefund was given this
+// name for is already queued or already sent.
+func RefundRequestKnown(ctx context.Context, q *db.Queries, code, name string) (bool, error) {
+	known, err := q.RefundRequestKnown(ctx, db.RefundRequestKnownParams{
+		JobKind: RefundJobKind,
+		Code:    code,
+		Request: namedRequest(name),
+	})
+	if err != nil {
+		return false, fmt.Errorf("payments: looking for refund request %q on %s: %w", name, code, err)
+	}
+	return known, nil
+}
+
+func namedRequest(name string) string { return "named-" + name }
+
 // queueRefund is QueueRefund taking the money from one payment first.
 func queueRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, from string) error {
 	request, err := newRefundRequest()
 	if err != nil {
 		return err
 	}
+	return queueRefundAs(ctx, q, code, amountCents, from, request)
+}
 
+// queueRefundAs queues one refund request under the name given.
+func queueRefundAs(ctx context.Context, q *db.Queries, code string, amountCents int64, from, request string) error {
 	added, err := jobs.Enqueue(ctx, q, jobs.Job{
 		Kind:      RefundJobKind,
 		Payload:   refundPayload{Code: code, AmountCents: amountCents, Request: request, From: from},

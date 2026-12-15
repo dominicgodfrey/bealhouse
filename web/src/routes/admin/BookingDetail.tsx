@@ -410,17 +410,34 @@ function Refund({
   const [amount, setAmount] = useState('')
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
-  const [sent, setSent] = useState(false)
+  const [sent, setSent] = useState<number | null>(null)
 
-  if (detail.refundableCents <= 0 && !sent) return null
+  // The name of the refund being confirmed, picked when the owner says how
+  // much and kept until it is sent. Pressing "Yes" again after an answer that
+  // never arrived sends the same name, and the server takes the second arrival
+  // as the refund it already has rather than sending the money twice.
+  const [requestId, setRequestId] = useState<string | null>(null)
+
+  if (detail.refundableCents <= 0 && sent === null) return null
+
+  const cents = inputToCents(amount)
+  const tooMuch = cents > detail.refundableCents
+
+  function edit(value: string) {
+    setAmount(value)
+    setRequestId(null)
+    setError(null)
+  }
 
   async function submit() {
+    if (!requestId) return
     setWorking(true)
     setError(null)
     try {
-      await refundStay(detail.stay.code, inputToCents(amount))
-      setSent(true)
+      await refundStay(detail.stay.code, cents, requestId)
+      setSent(cents)
       setAmount('')
+      setRequestId(null)
       onDone()
     } catch (err) {
       report(err, onSignedOut, setError)
@@ -435,11 +452,10 @@ function Refund({
       note="For a no-show, a shortened stay, or a gesture: anything the cancellation policy does not describe."
     >
       <Card>
-        {error && <ErrorNote error={error} />}
-        {sent && (
+        {sent !== null && (
           <p className="text-sm text-emerald-900">
-            Queued. It goes back against the payments that collected it, in ledger order, and the
-            job retries if the processor is down.
+            <Money cents={sent} /> queued to go back to the guest. It goes back against the payments
+            that collected it, and is tried again by itself if the card processor is down.
           </p>
         )}
 
@@ -455,15 +471,62 @@ function Refund({
           <Input
             inputMode="decimal"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => edit(e.target.value)}
             placeholder="0.00"
+            disabled={working}
           />
         </Field>
 
-        <Button kind="danger" onClick={submit} disabled={working || inputToCents(amount) <= 0}>
-          {working ? 'Queueing…' : 'Send this back'}
-        </Button>
+        {tooMuch && (
+          <p className="text-sm text-red-900">
+            That is more than the <Money cents={detail.refundableCents} /> left to refund.
+          </p>
+        )}
+
+        {/* Beside the buttons rather than at the top of the card, which on a
+            phone is a screen away from where the owner just tapped. */}
+        {error && <ErrorNote error={error} />}
+
+        {requestId ? (
+          <>
+            <p className="text-sm font-medium">
+              Send <Money cents={cents} /> back to {detail.stay.guestName || 'the guest'}? Money
+              that has gone back cannot be taken again.
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button kind="danger" onClick={submit} disabled={working}>
+                {working ? 'Sending…' : error ? 'Try again' : 'Yes, send it back'}
+              </Button>
+              <Button onClick={() => edit(amount)} disabled={working}>
+                Not now
+              </Button>
+            </div>
+          </>
+        ) : (
+          <Button
+            kind="danger"
+            onClick={() => {
+              setSent(null)
+              setRequestId(newRequestId())
+            }}
+            disabled={cents <= 0 || tooMuch}
+          >
+            Send this back
+          </Button>
+        )}
       </Card>
     </Section>
   )
+}
+
+/**
+ * A name for one refund, random enough that two can never share one.
+ *
+ * getRandomValues rather than randomUUID, which a browser offers only on a
+ * secure page: the console is served over HTTPS, but a laptop reaching a
+ * development server by its address on the network is not.
+ */
+function newRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
