@@ -133,10 +133,31 @@ SELECT count(*) FROM room_occupancy WHERE booking_id = sqlc.arg(booking_id);
 -- violate it. Doing both in one statement is what makes the promotion legal
 -- without ever dropping the row — the room is never, for any instant,
 -- unoccupied and available to somebody else.
+--
+-- It takes the same per-room advisory lock CreateOccupancy does, first, and in
+-- room-id order (ADV-BOOK-1). An UPDATE of a row the exclusion constraint
+-- covers is checked against the constraint again, so without the lock a block
+-- or a re-claim inserted in the same instant could wait on this promotion
+-- while this promotion's re-check waited on it: a deadlock, which reached the
+-- owner as an error on the block and the webhook as a 500. Under the lock the
+-- insert simply queues behind the promotion and gets its clean 23P01.
+--
+-- The count() is what makes every lock be taken before the row is touched,
+-- whatever plan the join gets, rather than one per row as the update goes.
 -- name: PromoteHoldToBooking :execrows
-UPDATE room_occupancy
+WITH room_lock AS (
+  SELECT count(*) AS rooms
+  FROM (
+    SELECT pg_advisory_xact_lock(4771, h.room_id::int)
+    FROM room_occupancy h
+    WHERE h.booking_id = sqlc.arg(booking_id) AND h.kind = 'hold'
+    ORDER BY h.room_id
+  ) locked
+)
+UPDATE room_occupancy o
 SET kind = 'booking', expires_at = NULL
-WHERE booking_id = sqlc.arg(booking_id) AND kind = 'hold';
+FROM room_lock
+WHERE o.booking_id = sqlc.arg(booking_id) AND o.kind = 'hold';
 
 -- What the payment path needs to know about a booking.
 --

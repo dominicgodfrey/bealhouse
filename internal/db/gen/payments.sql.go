@@ -333,9 +333,19 @@ func (q *Queries) MarkBalanceChargeFailed(ctx context.Context, id int64) error {
 }
 
 const promoteHoldToBooking = `-- name: PromoteHoldToBooking :execrows
-UPDATE room_occupancy
+WITH room_lock AS (
+  SELECT count(*) AS rooms
+  FROM (
+    SELECT pg_advisory_xact_lock(4771, h.room_id::int)
+    FROM room_occupancy h
+    WHERE h.booking_id = $1 AND h.kind = 'hold'
+    ORDER BY h.room_id
+  ) locked
+)
+UPDATE room_occupancy o
 SET kind = 'booking', expires_at = NULL
-WHERE booking_id = $1 AND kind = 'hold'
+FROM room_lock
+WHERE o.booking_id = $1 AND o.kind = 'hold'
 `
 
 // Turn the checkout hold into the stay itself.
@@ -345,6 +355,17 @@ WHERE booking_id = $1 AND kind = 'hold'
 // violate it. Doing both in one statement is what makes the promotion legal
 // without ever dropping the row — the room is never, for any instant,
 // unoccupied and available to somebody else.
+//
+// It takes the same per-room advisory lock CreateOccupancy does, first, and in
+// room-id order (ADV-BOOK-1). An UPDATE of a row the exclusion constraint
+// covers is checked against the constraint again, so without the lock a block
+// or a re-claim inserted in the same instant could wait on this promotion
+// while this promotion's re-check waited on it: a deadlock, which reached the
+// owner as an error on the block and the webhook as a 500. Under the lock the
+// insert simply queues behind the promotion and gets its clean 23P01.
+//
+// The count() is what makes every lock be taken before the row is touched,
+// whatever plan the join gets, rather than one per row as the update goes.
 func (q *Queries) PromoteHoldToBooking(ctx context.Context, bookingID *int64) (int64, error) {
 	result, err := q.db.Exec(ctx, promoteHoldToBooking, bookingID)
 	if err != nil {
