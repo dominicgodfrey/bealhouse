@@ -495,8 +495,19 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
+	code := strings.ToUpper(strings.TrimSpace(in.BookingCode))
 
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(in.BookingCode)))
+	// The row lock Cancel and RecordCharge take, for the same reason: whether to
+	// flag a refused balance is decided from the status read next, and a status
+	// read while a cancellation is committing is one the cancellation has
+	// already changed.
+	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
+		return Result{}, ErrBookingNotFound
+	} else if err != nil {
+		return Result{}, fmt.Errorf("payments: locking booking %q: %w", in.BookingCode, err)
+	}
+
+	found, err := q.GetBookingForPayment(ctx, code)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Result{}, ErrBookingNotFound
 	}
@@ -521,7 +532,7 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 		}
 	}
 
-	if in.Kind == KindBalance && in.OffSession && !found.BalanceChargeFailedAt.Valid {
+	if in.Kind == KindBalance && in.OffSession && stillOwed(found) {
 		if err := flagRefusedBalance(ctx, q, found, in.OwnerEmail); err != nil {
 			return Result{}, err
 		}
@@ -531,6 +542,21 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 		return Result{}, fmt.Errorf("payments: committing: %w", err)
 	}
 	return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+}
+
+// stillOwed reports whether a refused T-7 charge still leaves a balance to
+// chase: a stay that is still booked, still short of its total, and not
+// already flagged.
+//
+// The job decides to charge from a scan read before it calls the processor,
+// and the guest can cancel in between. A refusal reported for a stay cancelled
+// meanwhile is a ledger row and nothing more: telling that guest their balance
+// was refused, and the inn that it is outstanding, asks somebody to pay for a
+// room they have given up.
+func stillOwed(b db.GetBookingForPaymentRow) bool {
+	return b.Status == booking.StatusConfirmed &&
+		b.AmountPaidCents < b.TotalCents &&
+		!b.BalanceChargeFailedAt.Valid
 }
 
 // flagRefusedBalance marks a balance the T-7 job could not take, tells the
