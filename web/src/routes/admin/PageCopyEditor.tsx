@@ -13,6 +13,7 @@ import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
 import { Photos } from './Photos'
+import { policySections, tokenNames } from '../../lib/policies'
 import { Aside, Button, Card, Field, Input, Saved, Screen, Textarea, useReload, useSaving } from './ui'
 
 /**
@@ -191,7 +192,11 @@ const titles: Record<string, string> = {
   events: 'Events',
   about: 'About us',
   'local-area': 'The local area',
-  policies: 'Policies',
+  policies: 'Policies (the introduction)',
+  'policies-booking': 'Policies: booking a room',
+  'policies-paying': 'Policies: paying',
+  'policies-cancelling': 'Policies: changing your mind',
+  'policies-privacy': 'Policies: your details',
 }
 
 // The home page takes photographs and nothing else. Kept as a list rather than
@@ -212,7 +217,11 @@ function Page({
   onSaved: () => void
 }) {
   const { refresh } = useConsole()
-  const [draft, setDraft] = useState(page)
+  // A policies section with nothing written opens with the wording the page shows.
+  const shipped = policySections.find((s) => s.slug === page.slug)
+  const [draft, setDraft] = useState(
+    shipped && !page.written ? { ...page, heading: shipped.title, body: shipped.body } : page,
+  )
   const saving = useSaving(refresh)
 
   const photos = photosOnly.has(page.slug)
@@ -252,6 +261,27 @@ function Page({
             second field that every page but one left blank was one more thing
             to scroll past and nothing to gain by filling in.
           */}
+          {shipped && (
+            <Field label="Section title">
+              <Input
+                value={draft.heading}
+                onChange={(e) => {
+                  setDraft({ ...draft, heading: e.target.value })
+                  saving.clear()
+                }}
+              />
+            </Field>
+          )}
+
+          {shipped && (
+            <Aside>
+              Each rule is a paragraph: its first line is the rule's name, the lines under it are the
+              rule. Figures in braces are filled in from Settings and the booking engine, so keep
+              them rather than typing the number: {tokenNames.map((t) => `{${t}}`).join(' ')}.
+              Emptying the section brings back the original wording.
+            </Aside>
+          )}
+
           {!photos && (
             <Field label="Words" hint="Leave a blank line between paragraphs.">
               <Textarea

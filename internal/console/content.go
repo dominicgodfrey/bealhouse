@@ -863,12 +863,14 @@ type PageCopy struct {
 // "home" keeps its slot even though it renders no prose: its photographs are the
 // backdrop behind the search, and its copy is still the meta description.
 //
-// "policies" is a slot on a page that mostly writes itself: the booking and
-// refund rules there are read from settings and from pricing, so they cannot
-// drift from what the code actually enforces. What this adds is the paragraphs
-// only the owner can write — smoking, children, parking, quiet hours.
+// "policies" is the intro on the policies page; the four "policies-*" slots are
+// its sections. Their figures are {tokens} filled from settings and pricing at
+// render, so edited wording still cannot drift from what the code enforces.
 func PageSlugs() []string {
-	return []string{"home", "rooms", "restaurant", "events", "about", "local-area", "policies"}
+	return []string{"home", "rooms", "restaurant", "events", "about", "local-area", "policies",
+		// The policies page's sections. Unwritten, each shows the wording shipped
+		// in web/src/lib/policies.ts, which must use these same slugs.
+		"policies-booking", "policies-paying", "policies-cancelling", "policies-privacy"}
 }
 
 // ---------------------------------------------------------------------------
