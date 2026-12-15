@@ -96,6 +96,13 @@ type Envelope struct {
 	// arriving after "your booking has been cancelled", is the system
 	// contradicting itself to a guest. Same backlog as NotAfter.
 	Stay string `json:"stay,omitempty"`
+
+	// Refunds, when set, are the processor's refunds a message says have gone
+	// back to the guest's card. If any of them has failed by the time the
+	// message would go, it is dropped: the inn deals with a refund that did
+	// not arrive itself, and the guest is not told money is coming that is
+	// not (decision #34).
+	Refunds []string `json:"refunds,omitempty"`
 }
 
 // StayStatus is how the sender learns whether a stay a message is about is
@@ -125,6 +132,26 @@ func (r *Renderer) stayOff(ctx context.Context, code string) (bool, error) {
 		return false, fmt.Errorf("email: checking booking %s is still on: %w", code, err)
 	}
 	return b.Status == "cancelled" || b.Status == "expired", nil
+}
+
+// RefundStatus is how the sender learns whether a refund a message announces
+// has since failed. *db.Queries satisfies it. Optional, like StayStatus.
+type RefundStatus interface {
+	AnyRefundFailed(ctx context.Context, stripeIDs []string) (bool, error)
+}
+
+// refundFailed reports whether any of the refunds a message announces has
+// come back undelivered since it was queued.
+func (r *Renderer) refundFailed(ctx context.Context, ids []string) (bool, error) {
+	lookup, ok := r.store.(RefundStatus)
+	if !ok || len(ids) == 0 {
+		return false, nil
+	}
+	failed, err := lookup.AnyRefundFailed(ctx, ids)
+	if err != nil {
+		return false, fmt.Errorf("email: checking the refunds are still sent: %w", err)
+	}
+	return failed, nil
 }
 
 // Queue schedules a message. It never sends inline.
@@ -183,6 +210,16 @@ func (r *Renderer) Handler(sender Sender) func(context.Context, []byte) error {
 		if off {
 			slog.Warn("email dropped: the stay it is about has been cancelled",
 				"template", env.Template, "booking", env.Stay)
+			return nil
+		}
+
+		failed, err := r.refundFailed(ctx, env.Refunds)
+		if err != nil {
+			return err
+		}
+		if failed {
+			slog.Warn("email dropped: the refund it announces has failed",
+				"template", env.Template, "refunds", env.Refunds)
 			return nil
 		}
 

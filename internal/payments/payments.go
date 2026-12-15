@@ -456,7 +456,9 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 // overpaid sends back what a payment added past the stay's total, from that
 // payment, and tells the inn on the console's handsets.
 func overpaid(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, intentID string, excess int64) error {
-	if err := queueRefund(ctx, q, b.Code, excess, intentID); err != nil {
+	// Announced to the guest once it is sent (decision #34): nothing else they
+	// get names this money.
+	if err := queueRefund(ctx, q, b.Code, excess, intentID, true); err != nil {
 		return err
 	}
 	return push.Queue(ctx, q, push.Notification{
@@ -619,6 +621,13 @@ func flagRefusedBalance(ctx context.Context, q *db.Queries, b db.GetBookingForPa
 // that column is the gross, and reducing it would make a second cancellation
 // compute a smaller refund off an already-reduced figure.
 func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, error) {
+	return recordRefund(ctx, beginner, in, false)
+}
+
+// recordRefund is RecordRefund, queueing the guest's refund_sent email in the
+// same transaction when announce is set and the row is new. A row already
+// there is a retry of one already recorded, whose email went with it.
+func recordRefund(ctx context.Context, beginner Beginner, in Charge, announce bool) (Result, error) {
 	if err := in.validate(); err != nil {
 		return Result{}, err
 	}
@@ -665,11 +674,18 @@ func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{}, fmt.Errorf("payments: recording the refund: %w", err)
 	}
 
-	// No mail here, deliberately. This runs once per intent being refunded, so a
-	// stay that paid a deposit and then a balance would get two "your stay is
-	// cancelled" messages, each naming a fraction of the money. The guest is told
-	// once, by whichever transaction decided to cancel — refundDue below, or
-	// Cancel — and both know the whole figure.
+	// No cancellation mail here, deliberately. This runs once per intent being
+	// refunded, so a stay that paid a deposit and then a balance would get two
+	// "your stay is cancelled" messages, each naming a fraction of the money.
+	// The guest is told once, by whichever transaction decided to cancel —
+	// refundDue below, or Cancel — and both know the whole figure. A refund no
+	// such letter names is announced by the request's last slice instead, with
+	// everything the request sent (decision #34).
+	if announce {
+		if err := refundSentMail(ctx, q, found, in.RefundRequest); err != nil {
+			return Result{}, err
+		}
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return Result{}, fmt.Errorf("payments: committing: %w", err)
@@ -854,7 +870,8 @@ func refundDue(
 		owed, target, from, why = justPaid, justPaid, intentID, paidAfterCancelling
 	}
 
-	if err := queueRefund(ctx, q, b.Code, target, from); err != nil {
+	// Not announced on its own: the letter below names it.
+	if err := queueRefund(ctx, q, b.Code, target, from, false); err != nil {
 		return Result{}, err
 	}
 

@@ -59,6 +59,13 @@ const (
 	// is an invoice rather than a countdown — unlike everything the booking flow
 	// sends, which is all attached to a hold.
 	PaymentRequest = "payment_request"
+
+	// RefundSent tells a guest money has gone back to their card, for a refund
+	// no other message announces: a goodwill or partial refund from the
+	// console, or a second payment sent back (decision #30). Queued in the
+	// transaction that records the refund as sent, and dropped if that refund
+	// has failed by the time it would go (decision #34).
+	RefundSent = "refund_sent"
 )
 
 // Names lists every template, so a test can render them all without a list that
@@ -73,6 +80,7 @@ func Names() []string {
 		OwnerBalanceFailed,
 		CheckoutReminder,
 		PaymentRequest,
+		RefundSent,
 	}
 }
 

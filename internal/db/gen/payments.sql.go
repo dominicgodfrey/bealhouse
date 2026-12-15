@@ -40,6 +40,25 @@ func (q *Queries) AddPaymentToBooking(ctx context.Context, arg AddPaymentToBooki
 	return err
 }
 
+const anyRefundFailed = `-- name: AnyRefundFailed :one
+SELECT EXISTS (
+  SELECT 1 FROM payments
+  WHERE kind = 'refund'
+    AND status = 'failed'
+    AND stripe_id = ANY($1::text[])
+)::bool AS failed
+`
+
+// Whether any of these refunds has since come back undelivered. The guest's
+// "a refund is on its way" email asks this just before it goes, and is dropped
+// when the answer is yes (decision #34).
+func (q *Queries) AnyRefundFailed(ctx context.Context, stripeIds []string) (bool, error) {
+	row := q.db.QueryRow(ctx, anyRefundFailed, stripeIds)
+	var failed bool
+	err := row.Scan(&failed)
+	return failed, err
+}
+
 const bookingRoomTakenByAnother = `-- name: BookingRoomTakenByAnother :one
 SELECT EXISTS (
   SELECT 1

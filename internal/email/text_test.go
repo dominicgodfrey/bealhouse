@@ -101,6 +101,8 @@ func sampleValues(p any) []string {
 		out = append(out, d.Code, d.GuestName, d.Refunded, d.Checkin, d.Checkout)
 	case CheckoutReminderData:
 		out = append(out, d.Code, d.GuestName, d.CheckoutTime)
+	case RefundSentData:
+		out = append(out, d.Code, d.GuestName, d.Refunded, d.Checkin, d.Checkout)
 	case PaymentRequestData:
 		out = append(out, d.Code, d.GuestName, d.Checkin, d.Checkout, d.Amount, d.Total, d.PayURL)
 		out = append(out, d.Rooms...)

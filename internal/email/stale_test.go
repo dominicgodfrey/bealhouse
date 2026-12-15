@@ -99,3 +99,42 @@ func TestAMessageForAStayCancelledSinceIsDropped(t *testing.T) {
 		t.Error("a message about no stay in particular was not sent")
 	}
 }
+
+// refunds is a store that also knows which refunds have come back undelivered.
+type refunds map[string]bool
+
+func (refunds) GetEmailTemplate(context.Context, string) (db.EmailTemplate, error) {
+	return db.EmailTemplate{}, pgx.ErrNoRows
+}
+
+func (f refunds) AnyRefundFailed(_ context.Context, ids []string) (bool, error) {
+	for _, id := range ids {
+		if f[id] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// "A refund is on its way" for a refund that has since failed is not sent
+// (decision #34): the inn deals with that guest itself.
+func TestARefundEmailForARefundThatFailedIsDropped(t *testing.T) {
+	r, err := New(Brand{}, refunds{"re_failed": true})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if got := handle(t, r, Envelope{
+		To: "ada@example.com", Template: RefundSent, Data: Sample(RefundSent),
+		Refunds: []string{"re_fine", "re_failed"},
+	}); len(got.sent) != 0 {
+		t.Error("a refund email was sent for a refund that failed")
+	}
+
+	if got := handle(t, r, Envelope{
+		To: "ada@example.com", Template: RefundSent, Data: Sample(RefundSent),
+		Refunds: []string{"re_fine"},
+	}); len(got.sent) != 1 {
+		t.Error("a refund email for a refund still sent was not sent")
+	}
+}

@@ -1,0 +1,29 @@
+{{define "refund_sent_subject"}}A refund is on its way{{if .Data}}: {{.Data.Code}}{{end}}{{end}}
+
+{{define "refund_sent_body"}}{{if .Data}}
+  {{/*
+    Sent once the processor has accepted a refund and it is recorded, for a
+    refund no other message announces: a goodwill or partial refund from the
+    console, or a second payment sent back (decision #30). A cancellation, a
+    room the inn could not honour and a payment that landed after cancelling
+    each name their refund in their own letter, so they never get this one
+    as well (decision #34).
+
+    Dropped rather than sent if the refund has failed by the time it would go:
+    the inn deals with that guest itself.
+  */}}
+  <p style="margin:0 0 16px 0;">Dear {{.Data.GuestName}},</p>
+
+  <p style="margin:0 0 16px 0;">
+    We have sent <strong>{{.Data.Refunded}}</strong> back to the card you paid with, for
+    booking {{.Data.Code}} ({{.Data.Checkin}} to {{.Data.Checkout}}).
+  </p>
+
+  <p style="margin:0 0 16px 0;">
+    Banks usually take 5 to 10 business days to show it.
+  </p>
+
+  <p style="margin:0;">
+    If you think anything here is wrong, reply and we will look into it.
+  </p>
+{{end}}{{end}}

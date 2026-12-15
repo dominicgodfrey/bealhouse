@@ -244,3 +244,82 @@ func TestARefusedBalanceCanBeCollectedFromTheConsole(t *testing.T) {
 		t.Error("the message reads as a telephone booking's bill, not a refused balance")
 	}
 }
+
+// runRefundJobs runs every refund queued for a booking, as the runner would,
+// and clears them.
+func runRefundJobs(t *testing.T, tx pgx.Tx, gw payments.Gateway, code string) {
+	t.Helper()
+	ctx := context.Background()
+
+	rows, err := tx.Query(ctx,
+		"SELECT payload FROM jobs WHERE kind = $1 AND payload->>'code' = $2 ORDER BY id",
+		payments.RefundJobKind, code)
+	if err != nil {
+		t.Fatalf("reading the refund jobs: %v", err)
+	}
+	var payloads [][]byte
+	for rows.Next() {
+		var p []byte
+		if err := rows.Scan(&p); err != nil {
+			t.Fatalf("scanning a refund job: %v", err)
+		}
+		payloads = append(payloads, p)
+	}
+	rows.Close()
+
+	for _, p := range payloads {
+		if err := payments.RefundJob(tx, gw)(ctx, p); err != nil {
+			t.Fatalf("running a refund: %v", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM jobs WHERE kind = $1 AND payload->>'code' = $2",
+		payments.RefundJobKind, code); err != nil {
+		t.Fatalf("clearing the refund jobs: %v", err)
+	}
+}
+
+// A refund from the console tells the guest once it has gone (decision #34),
+// named or not, one email per refund; a cancellation from the console names
+// its refund in its own letter and gets no second one.
+func TestAConsoleRefundIsAnnouncedAndACancellationsIsNot(t *testing.T) {
+	o, tx := ops(t)
+	ctx := context.Background()
+	fake := gateway.NewFake()
+	made := websiteStay(t, tx)
+
+	if err := o.Refund(ctx, made.Code, 2000); err != nil {
+		t.Fatalf("refunding $20: %v", err)
+	}
+	if err := o.RefundOnce(ctx, made.Code, 1000, "a1b2c3d4-mail"); err != nil {
+		t.Fatalf("refunding $10: %v", err)
+	}
+	if got := queuedMail(t, tx, email.RefundSent, made.Code); len(got) != 0 {
+		t.Fatalf("%d refund emails before anything was sent, want none", len(got))
+	}
+	runRefundJobs(t, tx, fake, made.Code)
+
+	mail := queuedMail(t, tx, email.RefundSent, made.Code)
+	if len(mail) != 2 {
+		t.Fatalf("%d refund emails for two refunds, want 2", len(mail))
+	}
+	var told []string
+	for _, m := range mail {
+		data, _ := m["data"].(map[string]any)
+		s, _ := data["Refunded"].(string)
+		told = append(told, s)
+	}
+	if told[0] != email.Money(2000) || told[1] != email.Money(1000) {
+		t.Errorf("the emails name %v, want $20.00 and $10.00", told)
+	}
+
+	if _, err := o.Cancel(ctx, made.Code, day(170), nil); err != nil {
+		t.Fatalf("cancelling: %v", err)
+	}
+	runRefundJobs(t, tx, fake, made.Code)
+	if got := queuedMail(t, tx, email.RefundSent, made.Code); len(got) != 2 {
+		t.Errorf("%d refund emails after the cancellation's refund went, want still 2", len(got))
+	}
+	if got := queuedMail(t, tx, email.CancellationRefund, made.Code); len(got) != 1 {
+		t.Errorf("%d cancellation emails, want 1", len(got))
+	}
+}

@@ -59,6 +59,17 @@ WHERE booking_id = sqlc.arg(booking_id)
   AND status = 'succeeded'
 RETURNING amount_cents;
 
+-- Whether any of these refunds has since come back undelivered. The guest's
+-- "a refund is on its way" email asks this just before it goes, and is dropped
+-- when the answer is yes (decision #34).
+-- name: AnyRefundFailed :one
+SELECT EXISTS (
+  SELECT 1 FROM payments
+  WHERE kind = 'refund'
+    AND status = 'failed'
+    AND stripe_id = ANY(sqlc.arg(stripe_ids)::text[])
+)::bool AS failed;
+
 -- name: ListPaymentsForBooking :many
 SELECT id, stripe_id, kind, amount_cents, status, created_at,
        coalesce(refund_of, '')::text      AS refund_of,

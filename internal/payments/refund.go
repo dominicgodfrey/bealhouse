@@ -43,11 +43,18 @@ const RefundJobKind = "payment.refund"
 // for a payment that arrived on a stay already paid for (RecordCharge), whose
 // excess goes back to the card that paid it twice rather than to whichever card
 // paid first.
+//
+// Announce asks for the guest's refund_sent email once the request is sent
+// (decision #34): set for a refund no other message names, which is the
+// console's manual refund and a second payment sent back. A cancellation's
+// refund is named in the cancellation's own letter and leaves it false, as
+// does every job queued before the field existed.
 type refundPayload struct {
 	Code        string `json:"code"`
 	AmountCents int64  `json:"amountCents,omitempty"`
 	Request     string `json:"request,omitempty"`
 	From        string `json:"from,omitempty"`
+	Announce    bool   `json:"announce,omitempty"`
 }
 
 // legacyRequest stands in for a request id on a job queued before requests had
@@ -57,24 +64,35 @@ const legacyRequest = "legacy"
 
 // QueueRefund schedules the money going back. Zero means everything still held.
 //
-// Called inside the transaction that decided it — the cancellation, or the
-// owner's manual refund — so a stay that was cancelled without a refund queued
-// behind it is not a state this system can reach. Every call is its own request
-// and its own job: a second refund for a booking whose first is still queued, or
-// still retrying, is a second refund, and is never folded into the first.
+// Called inside the transaction that decided it — the cancellation — so a stay
+// that was cancelled without a refund queued behind it is not a state this
+// system can reach. Every call is its own request and its own job: a second
+// refund for a booking whose first is still queued, or still retrying, is a
+// second refund, and is never folded into the first.
+//
+// The guest gets no email of its own for it: the caller's own message names
+// the figure. QueueManualRefund is the one that tells them.
 func QueueRefund(ctx context.Context, q *db.Queries, code string, amountCents int64) error {
-	return queueRefund(ctx, q, code, amountCents, "")
+	return queueRefund(ctx, q, code, amountCents, "", false)
 }
 
-// QueueNamedRefund is QueueRefund under a name the caller chose, for a request
-// that may arrive twice: the owner's button pressed again after the answer to
-// the first press was lost on the way back. RefundRequestKnown, asked under
-// the booking's lock first, is what turns the second arrival into nothing.
+// QueueManualRefund is the owner's refund from the console — a goodwill
+// gesture, a no-show, a shortened stay — and the guest is emailed when it has
+// been sent, since nothing else tells them (decision #34).
+//
+// A name, when given, is one the caller chose, for a request that may arrive
+// twice: the owner's button pressed again after the answer to the first press
+// was lost on the way back. RefundRequestKnown, asked under the booking's lock
+// first, is what turns the second arrival into nothing. Empty makes one up, so
+// every such call is its own refund.
 //
 // The name is kept apart from the ones newRefundRequest makes, so no caller's
 // choice can ever land on a request this package named itself.
-func QueueNamedRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, name string) error {
-	return queueRefundAs(ctx, q, code, amountCents, "", namedRequest(name))
+func QueueManualRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, name string) error {
+	if name == "" {
+		return queueRefund(ctx, q, code, amountCents, "", true)
+	}
+	return queueRefundAs(ctx, q, code, amountCents, "", namedRequest(name), true)
 }
 
 // RefundRequestKnown reports whether a refund QueueNamedRefund was given this
@@ -93,20 +111,23 @@ func RefundRequestKnown(ctx context.Context, q *db.Queries, code, name string) (
 
 func namedRequest(name string) string { return "named-" + name }
 
-// queueRefund is QueueRefund taking the money from one payment first.
-func queueRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, from string) error {
+// queueRefund is QueueRefund taking the money from one payment first, and
+// telling the guest once it is sent when announce is set.
+func queueRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, from string, announce bool) error {
 	request, err := newRefundRequest()
 	if err != nil {
 		return err
 	}
-	return queueRefundAs(ctx, q, code, amountCents, from, request)
+	return queueRefundAs(ctx, q, code, amountCents, from, request, announce)
 }
 
 // queueRefundAs queues one refund request under the name given.
-func queueRefundAs(ctx context.Context, q *db.Queries, code string, amountCents int64, from, request string) error {
+func queueRefundAs(ctx context.Context, q *db.Queries, code string, amountCents int64, from, request string, announce bool) error {
 	added, err := jobs.Enqueue(ctx, q, jobs.Job{
-		Kind:      RefundJobKind,
-		Payload:   refundPayload{Code: code, AmountCents: amountCents, Request: request, From: from},
+		Kind: RefundJobKind,
+		Payload: refundPayload{
+			Code: code, AmountCents: amountCents, Request: request, From: from, Announce: announce,
+		},
 		UniqueKey: RefundJobKind + ":" + code + ":" + request,
 	})
 	if err != nil {
@@ -145,7 +166,7 @@ func RefundJob(beginner Beginner, gw Gateway) func(context.Context, []byte) erro
 		if request == "" {
 			request = legacyRequest
 		}
-		return refund(ctx, beginner, gw, in.Code, request, in.AmountCents, in.From)
+		return refund(ctx, beginner, gw, in.Code, request, in.AmountCents, in.From, in.Announce)
 	}
 }
 
@@ -170,12 +191,18 @@ func RefundJob(beginner Beginner, gw Gateway) func(context.Context, []byte) erro
 // and says so in the log, rather than failing at the processor and retrying
 // forever while every later refund for the booking waits behind it.
 func Refund(ctx context.Context, beginner Beginner, gw Gateway, code, request string, targetCents int64) error {
-	return refund(ctx, beginner, gw, code, request, targetCents, "")
+	return refund(ctx, beginner, gw, code, request, targetCents, "", false)
 }
 
 // refund is Refund taking the money from one payment first, when from names
-// one.
-func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request string, targetCents int64, from string) error {
+// one, and telling the guest when announce is set.
+//
+// The guest's email is queued with the request's last slice, in the
+// transaction that records it, so it says what the whole request sent and
+// goes exactly once: a retry recomputes only the slices not yet recorded, so
+// its last one is still the request's last, and one that finds every slice
+// already recorded queues nothing, because the record that finished it did.
+func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request string, targetCents int64, from string, announce bool) error {
 	ledger, err := collectedPayments(ctx, beginner, code)
 	if err != nil {
 		return err
@@ -187,7 +214,7 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 			"booking", code, "request", request, "short_cents", short)
 	}
 
-	for _, part := range parts {
+	for i, part := range parts {
 		refundID, err := gw.Refund(ctx, RefundRequest{
 			BookingCode: code,
 			Request:     request,
@@ -202,14 +229,14 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 		// came with a cancellation already cancelled it, and one that did not
 		// (the console's manual refund) must not. The row's unique index is what
 		// makes running the whole job again cost nothing.
-		if _, err := RecordRefund(ctx, beginner, Charge{
+		if _, err := recordRefund(ctx, beginner, Charge{
 			BookingCode:   code,
 			StripeID:      refundID,
 			Kind:          KindRefund,
 			AmountCents:   part.AmountCents,
 			RefundOf:      part.StripeID,
 			RefundRequest: request,
-		}); err != nil {
+		}, announce && i == len(parts)-1); err != nil {
 			return err
 		}
 		slog.Info("refunded", "booking", code,
@@ -416,6 +443,45 @@ func cancellationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaym
 
 			RoomLost:            why == roomLost,
 			PaidAfterCancelling: why == paidAfterCancelling,
+		},
+	})
+}
+
+// refundSentMail tells a guest one refund request has gone back to their
+// card, naming everything the request sent, in the transaction that recorded
+// its last slice (decision #34).
+//
+// The envelope lists the request's refunds, so a refund that comes back
+// undelivered before the message leaves drops it: the inn is told about that
+// one, and the guest is not told money is coming that is not.
+func refundSentMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, request string) error {
+	rows, err := q.ListPaymentsForBooking(ctx, b.ID)
+	if err != nil {
+		return fmt.Errorf("payments: listing payments for %s: %w", b.Code, err)
+	}
+	var sent int64
+	var ids []string
+	for _, r := range rows {
+		if r.Kind != KindRefund || r.Status != statusSucceeded || r.RefundRequest != request {
+			continue
+		}
+		sent += r.AmountCents
+		ids = append(ids, r.StripeID)
+	}
+	if sent <= 0 {
+		return nil
+	}
+
+	return email.Queue(ctx, q, email.Envelope{
+		To:       b.GuestEmail,
+		Template: email.RefundSent,
+		Refunds:  ids,
+		Data: email.RefundSentData{
+			Code:      b.Code,
+			GuestName: b.GuestName,
+			Refunded:  email.Money(sent),
+			Checkin:   email.Day(b.Checkin.Time),
+			Checkout:  email.Day(b.Checkout.Time),
 		},
 	})
 }

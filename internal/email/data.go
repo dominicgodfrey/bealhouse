@@ -212,6 +212,23 @@ type PaymentRequestData struct {
 	BalanceRefused bool `json:"BalanceRefused"`
 }
 
+// RefundSentData tells a guest a refund has gone back to their card.
+//
+// Only for a refund no other message names: the cancellation notice already
+// states its own refund, and so do the resold-room and paid-after-cancelling
+// letters. This is for the console's goodwill or partial refund and for a
+// second payment sent back (decision #34).
+type RefundSentData struct {
+	Code      string `json:"Code"`
+	GuestName string `json:"GuestName"`
+
+	// Refunded is what this refund sent back, every slice of it, formatted.
+	Refunded string `json:"Refunded"`
+
+	Checkin  string `json:"Checkin"`
+	Checkout string `json:"Checkout"`
+}
+
 // Money renders integer cents the way a guest reads them: "$1,234.56".
 //
 // The dollars and the remainder are separated with integer division and printed

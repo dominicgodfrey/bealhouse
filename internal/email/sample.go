@@ -136,6 +136,15 @@ func Sample(name string) any {
 			PayURL:    "https://example.test/bookings/SAMPLE/pay",
 		}
 
+	case RefundSent:
+		return RefundSentData{
+			Code:      code,
+			GuestName: guest,
+			Refunded:  Money(5000),
+			Checkin:   in,
+			Checkout:  out,
+		}
+
 	default:
 		return nil
 	}

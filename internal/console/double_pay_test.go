@@ -131,6 +131,16 @@ func TestARefusedBalancePaidTwiceSendsTheSecondBack(t *testing.T) {
 	if from != link || sent != balance {
 		t.Errorf("refunded %d from %s, want %d from the second payment %s", sent, from, balance, link)
 	}
+
+	// No receipt for the second payment, but a word once it has gone back
+	// (decision #34), naming it.
+	mail := queuedMail(t, tx, email.RefundSent, made.Code)
+	if len(mail) != 1 {
+		t.Fatalf("%d refund emails, want 1", len(mail))
+	}
+	if data, _ := mail[0]["data"].(map[string]any); data["Refunded"] != email.Money(balance) {
+		t.Errorf("the refund email names %v, want %s", data["Refunded"], email.Money(balance))
+	}
 }
 
 // Both payments landing at the same instant. The booking's row lock puts one

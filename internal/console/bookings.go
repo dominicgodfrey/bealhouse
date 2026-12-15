@@ -531,13 +531,9 @@ func (o *Ops) RefundOnce(ctx context.Context, code string, amountCents int64, na
 			return badf("only %s is left to refund on this booking", email.Money(left))
 		}
 
-		queue := payments.QueueRefund
-		if name != "" {
-			queue = func(ctx context.Context, q *db.Queries, code string, amountCents int64) error {
-				return payments.QueueNamedRefund(ctx, q, code, amountCents, name)
-			}
-		}
-		if err := queue(ctx, q, code, amountCents); err != nil {
+		// The guest is emailed once it has been sent: nothing else tells
+		// them about a refund that cancels nothing (decision #34).
+		if err := payments.QueueManualRefund(ctx, q, code, amountCents, name); err != nil {
 			return fmt.Errorf("console: queueing a refund for %q: %w", code, err)
 		}
 		return nil
