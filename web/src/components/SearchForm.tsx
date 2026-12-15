@@ -121,7 +121,7 @@ export function SearchForm({ initial, overlay = false }: Props) {
           type="button"
           onClick={() => setOpen((was) => !was)}
           aria-expanded={open}
-          className="col-span-2 rounded-lg border border-neutral-300 bg-white px-4 py-3 text-left hover:border-neutral-400 sm:col-span-1"
+          className="col-span-2 rounded-lg border border-neutral-400 bg-white px-4 py-3 text-left hover:border-neutral-600 sm:col-span-1"
         >
           <span className="block text-xs uppercase tracking-wide text-neutral-500">Dates</span>
           <span className="block text-sm">
@@ -138,7 +138,10 @@ export function SearchForm({ initial, overlay = false }: Props) {
           </span>
         </button>
 
-        <label className="rounded-lg border border-neutral-300 bg-white px-4 py-3">
+        {/* The select has no outline of its own (it would draw inside the box),
+            so the box shows the focus instead — keyboard focus on it was
+            invisible. */}
+        <label className="rounded-lg border border-neutral-400 bg-white px-4 py-3 focus-within:border-neutral-900 focus-within:ring-2 focus-within:ring-neutral-900">
           <span className="block text-xs uppercase tracking-wide text-neutral-500">Guests</span>
           {/*
             text-base rather than text-sm: iOS zooms the whole page in when a

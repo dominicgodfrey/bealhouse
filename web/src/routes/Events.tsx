@@ -256,7 +256,8 @@ function InquiryForm() {
 
 // text-base, not text-sm: iOS zooms the whole page in when a focused field's
 // text is under 16px, and the page never zooms back out.
-const inputClass = 'rounded-lg border border-neutral-300 px-3 py-3 text-base'
+// Paper inside the sienna panel, with an edge dark enough to read as a field.
+const inputClass = 'rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base'
 
 function Field({
   label,

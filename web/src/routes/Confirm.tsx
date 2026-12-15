@@ -228,7 +228,7 @@ function Field({ label, value, onChange, type = 'text', autoComplete, required, 
         {!required && <span className="font-normal text-neutral-500"> (optional)</span>}
       </span>
       <input
-        className="rounded-lg border border-neutral-300 px-3 py-3 text-base outline-none focus:border-neutral-900"
+        className="rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 focus:ring-2 focus:ring-neutral-900"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         type={type}

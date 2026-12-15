@@ -421,8 +421,10 @@ than by rewriting the utilities.** Tailwind v4 compiles `text-neutral-700` to
 `var(--color-neutral-700)`, so `.site` — one class, on `Layout`'s root element —
 redefines `neutral-50…950` and `white` to the menu's paper (#f7f1e8), rule,
 muted and ink (#33201c), and everything underneath repaints. The dark end is
-checked and not eyeballed: `neutral-500` on paper is 5.1:1, which is where the
-small print lives.
+checked and not eyeballed, on both grounds: `neutral-500` is 5.9:1 on paper and 4.9:1 on the
+sienna panels, which is where the small print lives (it was 4.2 there until 2026-12), and
+`neutral-400` is a field's edge at 3:1 or better on either. Fields inside a sienna panel are
+`bg-white` (paper) with a `neutral-400` border, so they read as fields.
 
   **The console is a separate chunk** (`web/src/adminConsole.ts`, loaded lazily from
   `main.tsx`, as are `/bookings/:code/pay` with Stripe's components and `/health`), so a

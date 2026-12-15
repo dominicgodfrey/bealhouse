@@ -129,8 +129,12 @@
  * 500 and the ink at 900. `white` becomes the paper because that is what the
  * sheet is; `bg-white` on this site has always meant "the page", not "#fff".
  *
- * The dark end is checked rather than eyeballed: 500 on paper is 5.1:1, which
- * is where the small print lives, and every step below it is darker.
+ * The dark end is checked rather than eyeballed, against both grounds the
+ * small print sits on: 500 is 5.9:1 on paper and 4.9:1 on the sienna panels
+ * (it was 4.2 there, under AA's 4.5), and every step below it is darker. 400 is
+ * the edge of a field, and has to be 3:1 against either ground to read as one
+ * (WCAG 1.4.11): 4.0 on paper, 3.3 on sienna. 300 is decoration and the
+ * unavailable days in the calendar, which are exempt and should look it.
  */
 .site {
   /*
@@ -159,8 +163,8 @@
   --color-neutral-100: #f4ede4;
   --color-neutral-200: #e0ccc1;
   --color-neutral-300: #cdb4a7;
-  --color-neutral-400: #a8938c;
-  --color-neutral-500: #7a625c;
+  --color-neutral-400: #8c7268;
+  --color-neutral-500: #6f5852;
   --color-neutral-600: #66504b;
   --color-neutral-700: #533f3a;
   --color-neutral-800: #422f2a;

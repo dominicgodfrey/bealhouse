@@ -230,7 +230,8 @@ function ContactForm() {
 
 // py-3 rather than py-2: a 44px target is what a thumb can hit, and iOS zooms
 // the whole page in on focus if the text is under 16px.
-const contactInput = 'w-full rounded-lg border border-neutral-300 px-3 py-3 text-base'
+// Paper inside the sienna panel, with an edge dark enough to read as a field.
+const contactInput = 'w-full rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base'
 
 function ContactField({
   label,
