@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"bealhouse/internal/booking"
+	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/testdb"
 )
 
@@ -91,5 +93,75 @@ func cancelAtOnce(t *testing.T, ctx context.Context, pool *pgxpool.Pool, code st
 	}
 	if jobs != 1 {
 		t.Errorf("%d refund jobs queued, want 1", jobs)
+	}
+}
+
+// The T-7 balance landing at the same moment the guest cancels. Whichever
+// commits first, the stay ends cancelled with its room on sale and the balance
+// on its way back: the payment must never read the stay as still confirmed
+// after the cancellation released its room, re-claim the room and confirm it
+// again.
+func TestABalanceLandingAsTheGuestCancelsLeavesItCancelled(t *testing.T) {
+	pool := testdb.Connect(t)
+	testdb.Exclusive(t, pool)
+	ctx := context.Background()
+
+	for round := range 10 {
+		code, remove := committedConfirmed(t, ctx, pool)
+		before := state(t, ctx, db.New(pool), code)
+
+		var wg sync.WaitGroup
+		var cancelErr, chargeErr error
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, cancelErr = Cancel(ctx, pool, code, day(stayStart-30))
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, chargeErr = RecordCharge(ctx, pool, Charge{
+				BookingCode: code,
+				StripeID:    "pi_balance_" + code,
+				Kind:        KindBalance,
+				AmountCents: before.BalanceDueCents,
+			})
+		}()
+		close(start)
+		wg.Wait()
+		if cancelErr != nil || chargeErr != nil {
+			t.Fatalf("round %d: cancelling: %v; recording the balance: %v", round, cancelErr, chargeErr)
+		}
+
+		after := state(t, ctx, db.New(pool), code)
+		if after.Status != booking.StatusCancelled {
+			t.Errorf("round %d: the stay is %s after the guest cancelled it", round, after.Status)
+		}
+		var held int
+		if err := pool.QueryRow(ctx,
+			"SELECT count(*) FROM room_occupancy WHERE booking_id = $1", after.ID,
+		).Scan(&held); err != nil {
+			t.Fatalf("counting occupancy: %v", err)
+		}
+		if held != 0 {
+			t.Errorf("round %d: a cancelled stay still holds %d rooms", round, held)
+		}
+
+		// Everything that came in is accounted for: what the cancellation
+		// refunds plus what it keeps covers the deposit and the balance.
+		var queued int64
+		if err := pool.QueryRow(ctx,
+			"SELECT coalesce(sum(coalesce((payload->>'amountCents')::bigint, 0)), 0) FROM jobs WHERE kind = $1 AND payload->>'code' = $2",
+			RefundJobKind, code,
+		).Scan(&queued); err != nil {
+			t.Fatalf("summing refunds: %v", err)
+		}
+		if queued < before.BalanceDueCents {
+			t.Errorf("round %d: %d queued to go back, less than the %d balance that just landed",
+				round, queued, before.BalanceDueCents)
+		}
+		remove()
 	}
 }

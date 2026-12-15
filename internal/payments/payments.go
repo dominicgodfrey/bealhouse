@@ -291,8 +291,21 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
+	code := strings.ToUpper(strings.TrimSpace(in.BookingCode))
 
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(in.BookingCode)))
+	// The booking's row lock before anything is read from it, which Cancel
+	// takes too. Everything below decides from the status read next — confirm
+	// the stay, or refund a payment that landed on one already cancelled — and
+	// a status read while a cancellation was still committing is one the
+	// cancellation has already changed: the payment would re-claim the room the
+	// guest just gave up and confirm the stay again.
+	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
+		return Result{}, ErrBookingNotFound
+	} else if err != nil {
+		return Result{}, fmt.Errorf("payments: locking booking %q: %w", in.BookingCode, err)
+	}
+
+	found, err := q.GetBookingForPayment(ctx, code)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Result{}, ErrBookingNotFound
 	}
