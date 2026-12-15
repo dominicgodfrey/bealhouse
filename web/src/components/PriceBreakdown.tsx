@@ -55,13 +55,13 @@ export function PriceBreakdown({ quote, nightlyCents, checkin, payment }: Props)
         <div className="mt-2 flex flex-col gap-2 rounded-lg bg-white/60 p-3">
           <Row label="Due at booking" value={formatCents(payment.chargeNowCents)} strong />
           {payment.balanceChargeOn ? (
-            <p className="text-xs text-neutral-600">
-              The remaining {formatCents(quote.totalCents - payment.chargeNowCents)} is charged
-              automatically on {formatLong(payment.balanceChargeOn)}, seven days before you
-              arrive.
+            <p className="text-sm text-neutral-600">
+              The remaining {formatCents(quote.totalCents - payment.chargeNowCents)} will be
+              charged automatically to the same credit card at 12pm Eastern time on{' '}
+              {formatLong(payment.balanceChargeOn)}, seven days before you arrive.
             </p>
           ) : (
-            <p className="text-xs text-neutral-600">
+            <p className="text-sm text-neutral-600">
               Your stay begins soon, so it is paid in full at booking rather than split.
             </p>
           )}
