@@ -976,6 +976,14 @@ Rules that hold whatever gets built on top:
   a fresh refund. Allocations already in the ledger are matched off one for one,
   which is the guard that still holds after Stripe's own idempotency keys age out
   at twenty-four hours.
+- **A refund that comes back is taken off the money returned.** Stripe can
+  accept a refund and fail it days later (a closed card); the money returns to
+  the inn's balance, not the guest. `refund.failed` marks that ledger row
+  `failed` (`payments.RecordRefundFailure`), which puts the amount back into
+  what the console can refund, and pushes "Refund failed" to the handsets —
+  the guest was told it was on its way, so this needs a person. A refund
+  Stripe answers as already failed is an error in `gateway.Stripe.Refund`, not
+  a row. The webhook endpoint has to be subscribed to `refund.failed`.
 - **The sweeper leaves mid-payment bookings alone** for
   `settings.payment_grace_minutes`. That protects the booking's bookkeeping only —
   the hold is still reclaimed on its own TTL, so the room always goes back on sale.
@@ -1298,7 +1306,13 @@ neither cancelled nor refunded.
 **Quote before button.** The manage page shows what cancelling returns *today*
 before offering to do it, and both figures come from the same arithmetic against
 the same civil day (`payments.RefundFor`, then `payments.Cancel`). The browser
-never sends an amount.
+never sends an amount *to refund*. **It does send the figure it showed**
+(`refundCents`, on the guest's cancel and the console's), and
+`payments.CancelAsQuoted` cancels nothing if that is no longer exactly what
+cancelling returns — 409 for the guest, a 400 sentence in the console. The two
+figures came apart when the page was opened on T-7 and the button pressed after
+midnight (half the money, silently), or a refund was sent in between. A body
+with no figure cancels as before, for a tab opened before the deploy.
 
 **The confirmation PDF is rendered on demand, not stored.** `internal/pdf` is
 pure — no database, no clock — and does no arithmetic: every figure is the

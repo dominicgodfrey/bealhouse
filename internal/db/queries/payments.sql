@@ -46,6 +46,19 @@ VALUES (
 ON CONFLICT (stripe_id, status) DO NOTHING
 RETURNING id;
 
+-- A refund the processor accepted and then could not deliver: the card was
+-- closed, or the bank sent it back. The row stays, as the history of what was
+-- tried, and stops counting as money returned. Zero rows means there is no
+-- such refund recorded as succeeded on this booking.
+-- name: FailRefundPayment :one
+UPDATE payments
+SET status = 'failed'
+WHERE booking_id = sqlc.arg(booking_id)
+  AND stripe_id = sqlc.arg(stripe_id)
+  AND kind = 'refund'
+  AND status = 'succeeded'
+RETURNING amount_cents;
+
 -- name: ListPaymentsForBooking :many
 SELECT id, stripe_id, kind, amount_cents, status, created_at,
        coalesce(refund_of, '')::text      AS refund_of,
@@ -62,8 +75,8 @@ ORDER BY created_at, id;
 -- money already promised, and a cancellation that ignored it would tell the
 -- guest a figure the jobs could not both send. A queued request counts for what
 -- it has not yet recorded under its own name, so one halfway through is not
--- counted twice. A request for "everything" (no amountCents) is only ever
--- queued for a stay that is already cancelled, and is left out.
+-- counted twice. A request for "everything" (no amountCents) has no figure to
+-- add; QueuedFullRefund is how a caller sees one.
 -- name: SumRefundsForBooking :one
 SELECT ((
   SELECT coalesce(sum(p.amount_cents), 0)
@@ -87,6 +100,18 @@ SELECT ((
     AND j.payload->>'code' = sqlc.arg(code)::text
     AND j.payload ? 'amountCents'
 ))::bigint AS total;
+
+-- Whether a request for "everything still held" is waiting on a booking:
+-- decision #24's refund of a stay the inn could not honour. It carries no
+-- amount because the job reads the figure off the ledger when it runs, so
+-- while it waits nothing else is left to refund.
+-- name: QueuedFullRefund :one
+SELECT EXISTS (
+  SELECT 1 FROM jobs j
+  WHERE j.kind = sqlc.arg(job_kind)::text
+    AND j.payload->>'code' = sqlc.arg(code)::text
+    AND NOT j.payload ? 'amountCents'
+)::bool AS queued;
 
 -- Note this event as handled. Zero rows affected means it already was.
 -- name: RecordStripeEvent :execrows

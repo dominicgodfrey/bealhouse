@@ -227,6 +227,15 @@ func queuedRefunds(t *testing.T, ctx context.Context, tx pgx.Tx, code string) in
 
 var _ Gateway = (*refunder)(nil)
 
+// lastID is the id the last refund was given.
+func (r *refunder) lastID() (string, bool) {
+	if len(r.seen) == 0 {
+		return "", false
+	}
+	in := r.seen[len(r.seen)-1]
+	return fmt.Sprintf("re_%s_%s_%d", in.Request, in.IntentID, in.AmountCents), true
+}
+
 // The console's "Refund without cancelling" — a goodwill gesture, a no-show, a
 // shortened stay — runs this job with an amount. It must send the money and
 // leave the guest their room: a stay still to come that came back on sale

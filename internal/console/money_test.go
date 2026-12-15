@@ -128,7 +128,7 @@ func TestCancellingFromTheConsoleRefundsByThePolicyAndFreesTheRoom(t *testing.T)
 		t.Fatal("no refund quoted for a stay a month out")
 	}
 
-	got, err := o.Cancel(ctx, made.Code, day(170))
+	got, err := o.Cancel(ctx, made.Code, day(170), nil)
 	if err != nil {
 		t.Fatalf("cancelling: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestCancellingFromTheConsoleRefundsByThePolicyAndFreesTheRoom(t *testing.T)
 	}
 
 	var bad console.BadRequest
-	if _, err := o.Cancel(ctx, made.Code, day(170)); !errors.As(err, &bad) {
+	if _, err := o.Cancel(ctx, made.Code, day(170), nil); !errors.As(err, &bad) {
 		t.Errorf("cancelling twice: err = %v, want a BadRequest", err)
 	}
 }
@@ -171,7 +171,7 @@ func TestTheConsoleWillNotCancelAStayThatHasBegun(t *testing.T) {
 	made := websiteStay(t, tx)
 
 	var bad console.BadRequest
-	if _, err := o.Cancel(ctx, made.Code, day(200)); !errors.As(err, &bad) {
+	if _, err := o.Cancel(ctx, made.Code, day(200), nil); !errors.As(err, &bad) {
 		t.Fatalf("cancelling on the arrival day: err = %v, want a BadRequest", err)
 	}
 	detail, err := o.Booking(ctx, made.Code, day(200))

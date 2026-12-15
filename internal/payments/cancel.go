@@ -30,6 +30,13 @@ var (
 	// is worth is a conversation with the owner, and the admin console's manual
 	// refund is where that belongs.
 	ErrStayUnderway = errors.New("payments: the stay has already begun")
+
+	// ErrQuoteChanged means cancelling today would return a different figure
+	// from the one the caller showed before the button was pressed: the clock
+	// crossed into the last seven days, a balance landed, or the owner sent a
+	// refund in between. Nothing is cancelled; the caller shows the new figure
+	// and asks again (ADV-REFUND-1).
+	ErrQuoteChanged = errors.New("payments: what cancelling returns has changed since it was quoted")
 )
 
 // Cancellation is what cancelling did.
@@ -61,6 +68,18 @@ type Cancellation struct {
 // an argument rather than a clock read in here — a test that could not choose
 // which side of T-7 it was on could not test decision #9 at all.
 func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (Cancellation, error) {
+	return cancel(ctx, beginner, code, on, nil)
+}
+
+// CancelAsQuoted is Cancel for a caller that showed a refund before the button:
+// it cancels only if that is still exactly what cancelling returns, and refuses
+// with ErrQuoteChanged otherwise. Quote before button is a promise about the
+// figure, and the figure can move between the page loading and the press.
+func CancelAsQuoted(ctx context.Context, beginner Beginner, code string, on time.Time, quotedCents int64) (Cancellation, error) {
+	return cancel(ctx, beginner, code, on, &quotedCents)
+}
+
+func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, quoted *int64) (Cancellation, error) {
 	tx, err := beginner.Begin(ctx)
 	if err != nil {
 		return Cancellation{}, fmt.Errorf("payments: beginning transaction: %w", err)
@@ -129,6 +148,9 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 	if refund, err = capAtRefundable(ctx, q, found, refund, fee); err != nil {
 		return Cancellation{}, err
 	}
+	if quoted != nil && *quoted != refund {
+		return Cancellation{}, ErrQuoteChanged
+	}
 
 	if _, err := q.ReleaseBookingOccupancy(ctx, &found.ID); err != nil {
 		return Cancellation{}, fmt.Errorf("payments: releasing the room: %w", err)
@@ -179,6 +201,19 @@ func stayPaid(b db.GetBookingForPaymentRow) int64 {
 // less keep — the processor's cut on a guest's cancellation, which the inn
 // keeps whatever went back before it, and zero on the owner's manual refund.
 func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refund, keep int64) (int64, error) {
+	// A request for everything still held is already waiting, and it will
+	// send whatever any other refund would have (ADV-REFUND-3).
+	everything, err := q.QueuedFullRefund(ctx, db.QueuedFullRefundParams{
+		JobKind: RefundJobKind,
+		Code:    b.Code,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("payments: reading the refunds queued on %s: %w", b.Code, err)
+	}
+	if everything {
+		return 0, nil
+	}
+
 	already, err := q.SumRefundsForBooking(ctx, db.SumRefundsForBookingParams{
 		BookingID: b.ID,
 		JobKind:   RefundJobKind,

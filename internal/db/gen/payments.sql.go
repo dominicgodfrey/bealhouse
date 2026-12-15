@@ -124,6 +124,32 @@ func (q *Queries) CountBookingOccupancy(ctx context.Context, bookingID *int64) (
 	return count, err
 }
 
+const failRefundPayment = `-- name: FailRefundPayment :one
+UPDATE payments
+SET status = 'failed'
+WHERE booking_id = $1
+  AND stripe_id = $2
+  AND kind = 'refund'
+  AND status = 'succeeded'
+RETURNING amount_cents
+`
+
+type FailRefundPaymentParams struct {
+	BookingID int64
+	StripeID  string
+}
+
+// A refund the processor accepted and then could not deliver: the card was
+// closed, or the bank sent it back. The row stays, as the history of what was
+// tried, and stops counting as money returned. Zero rows means there is no
+// such refund recorded as succeeded on this booking.
+func (q *Queries) FailRefundPayment(ctx context.Context, arg FailRefundPaymentParams) (int64, error) {
+	row := q.db.QueryRow(ctx, failRefundPayment, arg.BookingID, arg.StripeID)
+	var amount_cents int64
+	err := row.Scan(&amount_cents)
+	return amount_cents, err
+}
+
 const getBookingForPayment = `-- name: GetBookingForPayment :one
 SELECT
   b.id,
@@ -399,6 +425,31 @@ func (q *Queries) PromoteHoldToBooking(ctx context.Context, bookingID *int64) (i
 	return result.RowsAffected(), nil
 }
 
+const queuedFullRefund = `-- name: QueuedFullRefund :one
+SELECT EXISTS (
+  SELECT 1 FROM jobs j
+  WHERE j.kind = $1::text
+    AND j.payload->>'code' = $2::text
+    AND NOT j.payload ? 'amountCents'
+)::bool AS queued
+`
+
+type QueuedFullRefundParams struct {
+	JobKind string
+	Code    string
+}
+
+// Whether a request for "everything still held" is waiting on a booking:
+// decision #24's refund of a stay the inn could not honour. It carries no
+// amount because the job reads the figure off the ledger when it runs, so
+// while it waits nothing else is left to refund.
+func (q *Queries) QueuedFullRefund(ctx context.Context, arg QueuedFullRefundParams) (bool, error) {
+	row := q.db.QueryRow(ctx, queuedFullRefund, arg.JobKind, arg.Code)
+	var queued bool
+	err := row.Scan(&queued)
+	return queued, err
+}
+
 const recordPayment = `-- name: RecordPayment :one
 
 INSERT INTO payments (booking_id, stripe_id, kind, amount_cents, status)
@@ -608,8 +659,8 @@ type SumRefundsForBookingParams struct {
 // money already promised, and a cancellation that ignored it would tell the
 // guest a figure the jobs could not both send. A queued request counts for what
 // it has not yet recorded under its own name, so one halfway through is not
-// counted twice. A request for "everything" (no amountCents) is only ever
-// queued for a stay that is already cancelled, and is left out.
+// counted twice. A request for "everything" (no amountCents) has no figure to
+// add; QueuedFullRefund is how a caller sees one.
 func (q *Queries) SumRefundsForBooking(ctx context.Context, arg SumRefundsForBookingParams) (int64, error) {
 	row := q.db.QueryRow(ctx, sumRefundsForBooking, arg.BookingID, arg.JobKind, arg.Code)
 	var total int64

@@ -4,31 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"testing"
-
-	stripe "github.com/stripe/stripe-go/v86"
 
 	"bealhouse/internal/payments"
 )
 
-// stripeAnswering is a Stripe client whose API answers every request with one
-// PaymentIntent in the given status, as an off-session create-and-confirm does.
-func stripeAnswering(t *testing.T, status string) *Stripe {
+// intentAnswering is the adapter talking to a stand-in for Stripe that answers
+// every request with one PaymentIntent in the given status, as an off-session
+// create-and-confirm does.
+func intentAnswering(t *testing.T, status string) *Stripe {
 	t.Helper()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"id":"pi_offsession","object":"payment_intent","amount":21700,"amount_received":0,"currency":"usd","status":%q}`, status)
-	}))
-	t.Cleanup(srv.Close)
-
-	backend := stripe.GetBackendWithConfig(stripe.APIBackend, &stripe.BackendConfig{
-		URL:               stripe.String(srv.URL),
-		MaxNetworkRetries: stripe.Int64(0),
-	})
-	return &Stripe{client: stripe.NewClient("sk_test_x", stripe.WithBackends(&stripe.Backends{API: backend}))}
+	return stripeAnswering(t, fmt.Sprintf(`{"id":"pi_offsession","object":"payment_intent","amount":21700,"amount_received":0,"currency":"usd","status":%q}`, status))
 }
 
 // ADV-HOOK-3. An off-session charge comes back without an error and still not
@@ -41,7 +27,7 @@ func TestAnOffSessionChargeThatHasNotSettledIsNotReportedAsTaken(t *testing.T) {
 		BookingCode: "BH-TEST22", AmountCents: 21700, CustomerID: "cus_x", PaymentMethodID: "pm_x",
 	}
 
-	_, err := stripeAnswering(t, "processing").ChargeOffSession(context.Background(), req)
+	_, err := intentAnswering(t, "processing").ChargeOffSession(context.Background(), req)
 	if !errors.Is(err, payments.ErrProcessing) {
 		t.Errorf("a processing charge came back as %v, want ErrProcessing", err)
 	}
@@ -49,13 +35,13 @@ func TestAnOffSessionChargeThatHasNotSettledIsNotReportedAsTaken(t *testing.T) {
 	// One that needs the guest is a refusal: nobody is there to act on it, and
 	// the refused-balance path is what gets them a link to pay by.
 	for _, status := range []string{"requires_action", "requires_payment_method", "canceled"} {
-		_, err := stripeAnswering(t, status).ChargeOffSession(context.Background(), req)
+		_, err := intentAnswering(t, status).ChargeOffSession(context.Background(), req)
 		if d, ok := payments.IsDeclined(err); !ok || d.IntentID != "pi_offsession" {
 			t.Errorf("a %s charge came back as %v, want a decline naming the intent", status, err)
 		}
 	}
 
-	if got, err := stripeAnswering(t, "succeeded").ChargeOffSession(context.Background(), req); err != nil || got.ID != "pi_offsession" {
+	if got, err := intentAnswering(t, "succeeded").ChargeOffSession(context.Background(), req); err != nil || got.ID != "pi_offsession" {
 		t.Errorf("a succeeded charge came back as %+v, %v", got, err)
 	}
 }

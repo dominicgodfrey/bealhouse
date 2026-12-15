@@ -3,6 +3,7 @@ package httpx
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -225,14 +226,22 @@ func consoleCreateBooking(ops *console.Ops) http.HandlerFunc {
 
 // consoleCancel cancels a stay and starts its refund.
 //
-// The browser sends no amount. What comes back is what the same arithmetic the
-// guest's own page uses decided, computed against the civil day at the inn —
-// so an owner and a guest cancelling the same booking on the same day get the
-// same number, which is the property that matters when one of them is on the
-// phone to the other.
+// The browser sends no amount to refund. What comes back is what the same
+// arithmetic the guest's own page uses decided, computed against the civil day
+// at the inn — so an owner and a guest cancelling the same booking on the same
+// day get the same number, which is the property that matters when one of them
+// is on the phone to the other. It may send the figure the screen showed, and
+// then the stay is cancelled only if that is still the figure.
 func consoleCancel(ops *console.Ops) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		done, err := ops.Cancel(r.Context(), chi.URLParam(r, "code"), console.Today())
+		var body struct {
+			RefundCents *int64 `json:"refundCents"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, consoleBodyLimit)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			consoleError(w, r, console.BadRequest{Reason: "that request body is not the JSON this endpoint expects"})
+			return
+		}
+		done, err := ops.Cancel(r.Context(), chi.URLParam(r, "code"), console.Today(), body.RefundCents)
 		if err != nil {
 			consoleError(w, r, err)
 			return

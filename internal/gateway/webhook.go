@@ -40,6 +40,10 @@ const (
 	// Failed is a card that said no.
 	Failed Action = "failed"
 
+	// RefundFailed is a refund the processor accepted and later could not
+	// deliver: take it off what the ledger counts as returned, and tell the inn.
+	RefundFailed Action = "refund_failed"
+
 	// Ignored is an event type this system does not act on. Answered 200 all
 	// the same — the delivery was genuine and there is nothing to retry.
 	Ignored Action = "ignored"
@@ -53,6 +57,9 @@ type Delivery struct {
 	// event and the payment one fact, committed together inside RecordCharge's
 	// own transaction.
 	Charge payments.Charge
+
+	// RefundFailure is filled for RefundFailed.
+	RefundFailure payments.RefundFailure
 }
 
 // The event types this system acts on. Everything else is genuine traffic that
@@ -60,6 +67,7 @@ type Delivery struct {
 const (
 	eventPaymentSucceeded = "payment_intent.succeeded"
 	eventPaymentFailed    = "payment_intent.payment_failed"
+	eventRefundFailed     = "refund.failed"
 )
 
 // ParseWebhook verifies a delivery and translates it.
@@ -115,6 +123,8 @@ func ParseWebhook(payload []byte, signature, secret string) (Delivery, error) {
 
 	switch string(event.Type) {
 	case eventPaymentSucceeded, eventPaymentFailed:
+	case eventRefundFailed:
+		return refundFailed(event)
 	default:
 		return Delivery{Action: Ignored}, nil
 	}
@@ -165,4 +175,29 @@ func ParseWebhook(payload []byte, signature, secret string) (Delivery, error) {
 	}
 
 	return Delivery{Action: Charged, Charge: charge}, nil
+}
+
+// refundFailed translates a refund that came back undelivered (ADV-REFUND-2).
+//
+// The booking comes off the refund's own metadata, which Refund sets on every
+// refund it asks for. One made by hand in the dashboard has none and is not
+// this site's to account for.
+func refundFailed(event stripe.Event) (Delivery, error) {
+	var refund stripe.Refund
+	if err := json.Unmarshal(event.Data.Raw, &refund); err != nil {
+		return Delivery{}, fmt.Errorf("gateway: reading the refund in event %s: %w", event.ID, err)
+	}
+	code := refund.Metadata[metadataBookingCode]
+	if code == "" {
+		return Delivery{}, fmt.Errorf("%w: refund event %s names no booking", ErrNotOurs, event.ID)
+	}
+	return Delivery{
+		Action: RefundFailed,
+		RefundFailure: payments.RefundFailure{
+			BookingCode: code,
+			RefundID:    refund.ID,
+			EventID:     event.ID,
+			Reason:      string(refund.FailureReason),
+		},
+	}, nil
 }

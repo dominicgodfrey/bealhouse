@@ -278,10 +278,22 @@ export function confirmationPdfUrl(code: string, token: string): string {
   return `/api/bookings/${encodeURIComponent(code)}/confirmation.pdf?${query}`
 }
 
-export function cancelBooking(code: string, token: string): Promise<RefundPreview> {
+/**
+ * Cancels the stay. `refundCents` is the figure the page showed beside the
+ * button, sent so the server can refuse if it has moved since (the clock
+ * crossing into the last seven days, a refund sent meanwhile) rather than
+ * cancel for a different amount. It is never the amount refunded: the server
+ * works that out.
+ */
+export function cancelBooking(
+  code: string,
+  token: string,
+  refundCents: number,
+): Promise<RefundPreview> {
   const query = new URLSearchParams({ t: token })
   return request<RefundPreview>(`/api/bookings/${encodeURIComponent(code)}/cancel?${query}`, {
     method: 'POST',
+    body: JSON.stringify({ refundCents }),
   })
 }
 
