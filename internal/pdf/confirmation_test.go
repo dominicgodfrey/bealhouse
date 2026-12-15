@@ -222,3 +222,21 @@ func TestABalanceWithNoChargeComingSaysHowItIsPaid(t *testing.T) {
 		})
 	}
 }
+
+// A stay booked by telephone with nothing paid owes its total, not a balance:
+// the email says "the total of", and the document beside it must not call it
+// the balance of a payment the guest never made.
+func TestNothingPaidIsTheTotalNotTheBalance(t *testing.T) {
+	phone := stay()
+	phone.PaidCents = 0
+	phone.BalanceCents = phone.TotalCents
+	phone.BalanceChargeOn = time.Time{}
+
+	text := pageText(t, phone)
+	if !strings.Contains(text, "The total is still to pay") {
+		t.Error("the document does not say the total is still to pay")
+	}
+	if strings.Contains(text, "Balance") || strings.Contains(text, "The balance") {
+		t.Error("the document calls an unpaid total a balance")
+	}
+}

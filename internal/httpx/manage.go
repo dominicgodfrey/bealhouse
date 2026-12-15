@@ -175,12 +175,17 @@ func authorised(r *http.Request, links *booking.Links, code string) bool {
 // One answer for all three, and the same answer for a booking that does not
 // exist would give away — without it, this endpoint would confirm which
 // six-character codes are real to anyone willing to try them.
+//
+// It sends the guest to the inn and promises nothing more. It used to say the
+// inn could send a new link, and nothing in the console can: an owner rung by
+// a guest quoting that sentence has no button to press.
 func forbidden(w http.ResponseWriter) {
-	writeJSON(w, http.StatusForbidden, map[string]string{
-		"error": "this link is not valid, or has expired; " +
-			"the inn can send you a new one",
-	})
+	writeJSON(w, http.StatusForbidden, map[string]string{"error": linkRefused})
 }
+
+// linkRefused is what a guest reads when their link no longer opens the stay.
+const linkRefused = "this link is not valid, or has expired. " +
+	"Please get in touch with the inn and we will help with your booking"
 
 // cancellable says whether the button should be offered, and why not.
 //

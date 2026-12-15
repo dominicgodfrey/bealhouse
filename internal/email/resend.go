@@ -73,6 +73,11 @@ type resendRequest struct {
 	ReplyTo string   `json:"reply_to,omitempty"`
 	Subject string   `json:"subject"`
 	HTML    string   `json:"html"`
+
+	// Text is sent whenever there is one. Left out, the provider makes its own
+	// from the HTML, or sends none; either way it is not the text this
+	// package checked.
+	Text string `json:"text,omitempty"`
 }
 
 // Send delivers one rendered message.
@@ -91,6 +96,7 @@ func (r *Resend) Send(ctx context.Context, to string, msg Message) error {
 		ReplyTo: r.replyTo,
 		Subject: msg.Subject,
 		HTML:    msg.HTML,
+		Text:    msg.Text,
 	})
 	if err != nil {
 		return fmt.Errorf("email: encoding the request: %w", err)

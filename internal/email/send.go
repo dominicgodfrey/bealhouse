@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/jobs"
@@ -74,6 +77,54 @@ type Envelope struct {
 	// by Queue; a message queued before it existed has none and is sent
 	// without a key, as everything was before.
 	ID string `json:"id,omitempty"`
+
+	// NotAfter is when the message stops being true, for one that is about a
+	// particular day: "leaving us today" is false the day after. A message
+	// still in the queue by then is dropped rather than sent. Nil never
+	// expires.
+	//
+	// Normally a message goes out within a minute and this never matters. It
+	// is for the backlog: a provider down for an afternoon, or a deploy with no
+	// key (HeldSender), keeps every message until it can send, and then sends
+	// all of them at once.
+	NotAfter *time.Time `json:"not_after,omitempty"`
+
+	// Stay, when set, is the booking code of a stay this message assumes is
+	// still going ahead — a confirmation, a request to pay, a refused balance
+	// to settle. If that stay has been cancelled by the time the message would
+	// go, it is dropped: "your room is still yours" or "pay this now",
+	// arriving after "your booking has been cancelled", is the system
+	// contradicting itself to a guest. Same backlog as NotAfter.
+	Stay string `json:"stay,omitempty"`
+}
+
+// StayStatus is how the sender learns whether a stay a message is about is
+// still going ahead. *db.Queries satisfies it. Optional: a Renderer whose store
+// does not, which is every test with a fake store, sends regardless.
+type StayStatus interface {
+	GetBookingForPayment(ctx context.Context, code string) (db.GetBookingForPaymentRow, error)
+}
+
+// stayOff reports whether the stay a message assumes is still on has since
+// been cancelled, or expired unpaid.
+//
+// The statuses are written out rather than imported from internal/booking,
+// which imports this package to send its own messages.
+func (r *Renderer) stayOff(ctx context.Context, code string) (bool, error) {
+	lookup, ok := r.store.(StayStatus)
+	if !ok || code == "" {
+		return false, nil
+	}
+	b, err := lookup.GetBookingForPayment(ctx, code)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Nothing to contradict. The message is sent, which is what it would
+		// have been had this check not existed.
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("email: checking booking %s is still on: %w", code, err)
+	}
+	return b.Status == "cancelled" || b.Status == "expired", nil
 }
 
 // Queue schedules a message. It never sends inline.
@@ -117,6 +168,22 @@ func (r *Renderer) Handler(sender Sender) func(context.Context, []byte) error {
 		var env Envelope
 		if err := json.Unmarshal(payload, &env); err != nil {
 			return fmt.Errorf("email: decoding the envelope: %w", err)
+		}
+
+		// A message that has stopped being true is dropped, not sent. Logged
+		// at Warn with the template and never the address, like a failure.
+		if env.NotAfter != nil && !time.Now().Before(*env.NotAfter) {
+			slog.Warn("email dropped: no longer true", "template", env.Template, "not_after", *env.NotAfter)
+			return nil
+		}
+		off, err := r.stayOff(ctx, env.Stay)
+		if err != nil {
+			return err
+		}
+		if off {
+			slog.Warn("email dropped: the stay it is about has been cancelled",
+				"template", env.Template, "booking", env.Stay)
+			return nil
 		}
 
 		msg, err := r.Render(ctx, env.Template, env.Data)

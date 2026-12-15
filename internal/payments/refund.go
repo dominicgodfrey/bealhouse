@@ -398,7 +398,12 @@ func collectedPayments(ctx context.Context, beginner Beginner, code string) (led
 // stay the inn could not honour, Cancel for a guest who changed their mind —
 // rather than inside the refund job, which runs once per intent and would send
 // one message per slice of the money.
-func cancellationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refunded int64) error {
+//
+// why says which of those letters it is. The guest who asked to cancel, the
+// one whose room went to somebody else while they paid, and the one whose
+// balance landed after they had already cancelled are each owed a different
+// first sentence, and the template cannot tell them apart from the figures.
+func cancellationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refunded int64, why cancelledBecause) error {
 	return email.Queue(ctx, q, email.Envelope{
 		To:       b.GuestEmail,
 		Template: email.CancellationRefund,
@@ -408,6 +413,24 @@ func cancellationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaym
 			Refunded:  email.Money(refunded),
 			Checkin:   email.Day(b.Checkin.Time),
 			Checkout:  email.Day(b.Checkout.Time),
+
+			RoomLost:            why == roomLost,
+			PaidAfterCancelling: why == paidAfterCancelling,
 		},
 	})
 }
+
+// cancelledBecause is which cancellation message a guest gets.
+type cancelledBecause int
+
+const (
+	// askedFor is a cancellation somebody chose: the guest from their link, or
+	// the owner from the console on the guest's behalf.
+	askedFor cancelledBecause = iota
+
+	// roomLost is decision #24: the money arrived and the room had gone.
+	roomLost
+
+	// paidAfterCancelling is money landing on a stay already cancelled.
+	paidAfterCancelling
+)

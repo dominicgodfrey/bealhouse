@@ -296,7 +296,14 @@ func (d *render) payment(in Confirmation) {
 		return
 	}
 
-	d.row("Balance", money(in.BalanceCents), true)
+	// With nothing paid yet — a stay booked by telephone — what is owed is
+	// the whole stay, and calling it "the balance" implies a payment the guest
+	// never made. The confirmation email draws the same line.
+	owed := "Balance"
+	if in.PaidCents == 0 {
+		owed = "To pay"
+	}
+	d.row(owed, money(in.BalanceCents), true)
 	d.doc.Ln(2)
 
 	// The one sentence in this document a guest is likely to be surprised by, so
@@ -314,6 +321,9 @@ func (d *render) payment(in Confirmation) {
 		d.note("We could not take the balance from the card we have on file. Your room is " +
 			"still yours. Reply to any of our emails or give us a ring and we will take it " +
 			"over the telephone, or on arrival if you would rather.")
+	case in.PaidCents == 0:
+		d.note("The total is still to pay and we will be in touch about it. Paying over " +
+			"the telephone or on arrival is no trouble at all.")
 	default:
 		d.note("The balance is still to pay and we will be in touch about it. Paying over " +
 			"the telephone or on arrival is no trouble at all.")

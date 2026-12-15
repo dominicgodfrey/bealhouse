@@ -76,9 +76,11 @@ type OwnerNotificationData struct {
 
 // CancellationRefundData confirms a cancellation and states the refund.
 //
-// Used for decision #24 — a stay the inn could not honour, refunded in full —
-// and, once self-service cancellation lands in step 5, for a guest who changed
-// their mind, where the figure comes from pricing.Refund instead.
+// Used for a guest who changed their mind (or the inn cancelling for them),
+// where the figure comes from pricing.Refund; for decision #24, a stay the inn
+// could not honour, refunded in full; and for a payment that landed after the
+// stay was cancelled. The last two each have a flag, because each is a
+// different letter.
 type CancellationRefundData struct {
 	Code      string `json:"Code"`
 	GuestName string `json:"GuestName"`
@@ -88,6 +90,19 @@ type CancellationRefundData struct {
 
 	Checkin  string `json:"Checkin"`
 	Checkout string `json:"Checkout"`
+
+	// RoomLost is decision #24: the payment arrived after the room had gone to
+	// somebody else, so the stay was never confirmed and all of it goes back.
+	// Nobody asked for this cancellation, and the copy must not read as though
+	// the guest had.
+	RoomLost bool `json:"RoomLost"`
+
+	// PaidAfterCancelling is money that reached a stay already cancelled — the
+	// T-7 charge landing after the guest called it off — going back in full.
+	// The guest already has the cancellation's own message; this one is about
+	// that payment, and a second "your booking has been cancelled" naming a
+	// different figure reads as a mistake.
+	PaidAfterCancelling bool `json:"PaidAfterCancelling"`
 }
 
 // BalanceReceiptData confirms the T-7 charge went through.

@@ -1,4 +1,4 @@
-{{define "cancellation_refund_subject"}}Your booking has been cancelled{{if .Data}}: {{.Data.Code}}{{end}}{{end}}
+{{define "cancellation_refund_subject"}}{{if and .Data .Data.PaidAfterCancelling}}Your payment is being returned: {{.Data.Code}}{{else if and .Data .Data.RoomLost}}We could not confirm your booking: {{.Data.Code}}{{else}}Your booking has been cancelled{{if .Data}}: {{.Data.Code}}{{end}}{{end}}{{end}}
 
 {{define "cancellation_refund_body"}}{{if .Data}}
   {{/*
@@ -7,12 +7,53 @@
     which runs once per intent and would tell a deposit-plus-balance guest
     twice, each message naming part of the money.
 
-    It also goes out when the refund is zero. A late cancellation still
-    happened and the guest is owed the confirmation, so the copy must not
-    assume there is money coming back.
+    Three letters in one template, and they must not borrow each other's
+    sentences:
+
+    - RoomLost: the guest paid, but the payment arrived after their hold ran
+      out and the room had gone to somebody else (decision #24). They cancelled
+      nothing, so nothing here may read as though they had.
+    - PaidAfterCancelling: money that landed on a stay already cancelled, the
+      T-7 balance usually, going back in full. The guest already has the
+      cancellation's own message; this one is only about that payment.
+    - Neither: a cancellation somebody asked for. It also goes out when the
+      refund is zero. A late cancellation still happened and the guest is owed
+      the confirmation, so that copy must not assume money is coming back.
   */}}
   <p style="margin:0 0 16px 0;">Dear {{.Data.GuestName}},</p>
 
+  {{if .Data.PaidAfterCancelling}}
+  <p style="margin:0 0 16px 0;">
+    A payment of <strong>{{.Data.Refunded}}</strong> for booking {{.Data.Code}}
+    ({{.Data.Checkin}} to {{.Data.Checkout}}) reached us after the booking had been
+    cancelled. It was already on its way when the cancellation went through.
+  </p>
+
+  <p style="margin:0 0 16px 0;">
+    We are returning it in full to the card it came from. Banks usually take a few working
+    days to show it. Nothing else about your cancellation has changed.
+  </p>
+
+  <p style="margin:0;">
+    If you think anything here is wrong, reply and we will look into it.
+  </p>
+  {{else if .Data.RoomLost}}
+  <p style="margin:0 0 16px 0;">
+    We are very sorry. Your payment for booking {{.Data.Code}} ({{.Data.Checkin}} to
+    {{.Data.Checkout}}) reached us after the hold on your room had run out, and by then the
+    room was no longer free. We could not confirm the stay.
+  </p>
+
+  <p style="margin:0 0 16px 0;">
+    We are returning the full <strong>{{.Data.Refunded}}</strong> to the card you paid with.
+    Banks usually take a few working days to show it.
+  </p>
+
+  <p style="margin:0;">
+    If you would still like to stay with us, reply to this message or give us a ring and we
+    will see what we can find for you.
+  </p>
+  {{else}}
   <p style="margin:0 0 16px 0;">
     Your booking {{.Data.Code}} for {{.Data.Checkin}} to {{.Data.Checkout}} has been
     cancelled.
@@ -29,4 +70,5 @@
     We are sorry not to be seeing you this time, and hope to another time. If you think
     anything here is wrong, reply and we will look into it.
   </p>
+  {{end}}
 {{end}}{{end}}
