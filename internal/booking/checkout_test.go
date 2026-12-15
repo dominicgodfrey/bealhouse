@@ -3,9 +3,11 @@ package booking
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"bealhouse/internal/civil"
 	"bealhouse/internal/email"
 )
 
@@ -93,7 +95,7 @@ func TestCheckoutEmailReachesGuestsLeavingToday(t *testing.T) {
 		t.Fatalf("reading the queued payload: %v", err)
 	}
 
-	if payload.CheckoutTime != "11:00 AM" {
+	if payload.CheckoutTime != "11am" {
 		t.Errorf("checkout time %q, want the seeded 11:00", payload.CheckoutTime)
 	}
 	if payload.GuestName != "Ada Lovelace" {
@@ -130,10 +132,10 @@ func TestCheckoutEmailIsSentOnceOnly(t *testing.T) {
 	}
 }
 
-// The day itself, and no other. The T-8 warning deliberately catches up when
-// the server was off, because a late warning still does its job; this message
-// says the guest is leaving today, and one that arrives after they got home is
-// a thing the inn told them that was not true.
+// The day itself, and no other. The balance charge deliberately catches up
+// when the server was off, because a late charge still does its job; this
+// message says the guest is leaving today, and one that arrives after they got
+// home is a thing the inn told them that was not true.
 func TestCheckoutEmailIsOnlySentOnTheDayItself(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -175,5 +177,27 @@ func TestCheckoutEmailSkipsStaysThatWereNeverConfirmed(t *testing.T) {
 	}
 	if got := queuedCheckoutEmails(t, ctx, b, made.Code); got != 0 {
 		t.Errorf("%d messages queued for a pending booking, want 0", got)
+	}
+}
+
+// The note goes out in the morning at the inn, not at midnight when the day
+// first matches, whatever zone the server's clock is in.
+func TestCheckoutEmailWaitsForTheMorning(t *testing.T) {
+	ny := civil.Location()
+	for _, c := range []struct {
+		at   time.Time
+		want bool
+	}{
+		{time.Date(2027, time.March, 3, 0, 5, 0, 0, ny), false},
+		{time.Date(2027, time.March, 3, 6, 59, 0, 0, ny), false},
+		{time.Date(2027, time.March, 3, 7, 0, 0, 0, ny), true},
+		{time.Date(2027, time.March, 3, 10, 0, 0, 0, ny), true},
+		// 05:00 UTC is midnight in New York: too early, though the server's
+		// own clock says it is morning.
+		{time.Date(2027, time.March, 3, 5, 0, 0, 0, time.UTC), false},
+	} {
+		if got := CheckoutDue(c.at); got != c.want {
+			t.Errorf("CheckoutDue(%v) = %v, want %v", c.at, got, c.want)
+		}
 	}
 }

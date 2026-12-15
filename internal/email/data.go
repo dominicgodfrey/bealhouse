@@ -134,7 +134,7 @@ type CheckoutReminderData struct {
 	Nights   string `json:"Nights"`
 
 	// CheckoutTime is the inn's checkout hour from settings, formatted:
-	// "11:00 AM". Passed rather than written into the copy, so the sentence
+	// "11am". Passed rather than written into the copy, so the sentence
 	// about it stays true when the owner changes the setting.
 	CheckoutTime string `json:"CheckoutTime"`
 }
@@ -201,7 +201,11 @@ func Money(cents int64) string {
 // is the kind of shorthand that has somebody turn up a year late.
 func Day(d time.Time) string { return d.Format("Monday, January 2, 2006") }
 
-// Clock renders a time of day for a guest: "11:00 AM".
+// Clock renders a time of day for a guest: "11am", or "3:30pm" off the hour.
+//
+// The site's own style (web/src/lib/policies.ts clock()): lower case, no
+// minutes on the hour. A subject line saying "11:00 AM" under a policies page
+// saying "11am" reads as two systems.
 //
 // Takes an offset from midnight rather than a time.Time, because the values it
 // formats are settings.checkin_time and settings.checkout_time — a time of day
@@ -212,5 +216,9 @@ func Day(d time.Time) string { return d.Format("Monday, January 2, 2006") }
 // something to a guest is one rule, not one per call site.
 func Clock(sinceMidnight time.Duration) string {
 	midnight := time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
-	return midnight.Add(sinceMidnight).Format("3:04 PM")
+	at := midnight.Add(sinceMidnight)
+	if at.Minute() == 0 {
+		return at.Format("3pm")
+	}
+	return at.Format("3:04pm")
 }

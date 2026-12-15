@@ -39,7 +39,7 @@ func TestSavedCopyIsWhatTheNextMessageUses(t *testing.T) {
 
 	msg, err := r.Render(ctx, CheckoutReminder, CheckoutReminderData{
 		GuestName:    "Ada",
-		CheckoutTime: "11:00 AM",
+		CheckoutTime: "11am",
 	})
 	if err != nil {
 		t.Fatalf("rendering: %v", err)

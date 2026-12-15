@@ -46,7 +46,7 @@ func TestOwnerCopyReplacesTheShippedTemplate(t *testing.T) {
 
 	msg, err := r.Render(context.Background(), CheckoutReminder, CheckoutReminderData{
 		GuestName:    "Ada",
-		CheckoutTime: "11:00 AM",
+		CheckoutTime: "11am",
 	})
 	if err != nil {
 		t.Fatalf("rendering: %v", err)
@@ -55,7 +55,7 @@ func TestOwnerCopyReplacesTheShippedTemplate(t *testing.T) {
 	if msg.Subject != "Safe travels, Ada" {
 		t.Errorf("subject %q, want the owner's", msg.Subject)
 	}
-	if !strings.Contains(msg.HTML, "Checkout is at 11:00 AM.") {
+	if !strings.Contains(msg.HTML, "Checkout is at 11am.") {
 		t.Error("the owner's body is not in the message")
 	}
 	if strings.Contains(msg.HTML, "PLACEHOLDER") || strings.Contains(msg.HTML, "not written yet") {

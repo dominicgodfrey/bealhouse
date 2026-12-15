@@ -71,3 +71,21 @@ func TestPayloadKeysSurviveTheQueue(t *testing.T) {
 		}
 	}
 }
+
+// The time reads the way the site's policies page writes it: "11am", not
+// "11:00 AM" (EMAIL-12).
+func TestClockMatchesTheSite(t *testing.T) {
+	cases := map[time.Duration]string{
+		11 * time.Hour:                "11am",
+		15 * time.Hour:                "3pm",
+		12 * time.Hour:                "12pm",
+		0:                             "12am",
+		15*time.Hour + 30*time.Minute: "3:30pm",
+		9*time.Hour + 5*time.Minute:   "9:05am",
+	}
+	for in, want := range cases {
+		if got := Clock(in); got != want {
+			t.Errorf("Clock(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
