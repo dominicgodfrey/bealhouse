@@ -562,6 +562,43 @@ func (q *Queries) RecordStripeEvent(ctx context.Context, arg RecordStripeEventPa
 	return result.RowsAffected(), nil
 }
 
+const refundRequestKnown = `-- name: RefundRequestKnown :one
+SELECT (
+  EXISTS (
+    SELECT 1 FROM jobs j
+    WHERE j.kind = $1::text
+      AND j.payload->>'code' = $2::text
+      AND j.payload->>'request' = $3::text
+  )
+  OR EXISTS (
+    SELECT 1 FROM payments p
+    JOIN bookings b ON b.id = p.booking_id
+    WHERE b.code = $2::text
+      AND p.kind = 'refund'
+      AND p.refund_request = $3::text
+  )
+)::bool AS known
+`
+
+type RefundRequestKnownParams struct {
+	JobKind string
+	Code    string
+	Request string
+}
+
+// Whether one named refund request is already known on a booking: still
+// queued, or already on the ledger. The owner's manual refund carries a name
+// the console chose before sending it, so pressing the button again after an
+// answer that never arrived finds the first one here instead of queueing the
+// money a second time. A finished job is deleted, which is why the ledger is
+// asked as well as the queue.
+func (q *Queries) RefundRequestKnown(ctx context.Context, arg RefundRequestKnownParams) (bool, error) {
+	row := q.db.QueryRow(ctx, refundRequestKnown, arg.JobKind, arg.Code, arg.Request)
+	var known bool
+	err := row.Scan(&known)
+	return known, err
+}
+
 const releaseBookingOccupancy = `-- name: ReleaseBookingOccupancy :execrows
 DELETE FROM room_occupancy WHERE booking_id = $1
 `

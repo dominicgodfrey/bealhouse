@@ -159,11 +159,17 @@ export function cancelStay(code: string, refundCents?: number): Promise<RefundQu
   })
 }
 
-/** A refund outside the policy: the no-show, the cut-short visit, the gesture. */
-export function refundStay(code: string, amountCents: number): Promise<void> {
+/**
+ * A refund outside the policy: the no-show, the cut-short visit, the gesture.
+ *
+ * `requestId` names this one refund. The screen picks it when the owner
+ * confirms the amount and sends the same one if they press again, so a retry
+ * after an answer that never arrived is the same refund, not a second one.
+ */
+export function refundStay(code: string, amountCents: number, requestId: string): Promise<void> {
   return request<void>(`/api/admin/bookings/${encodeURIComponent(code)}/refund`, {
     method: 'POST',
-    body: JSON.stringify({ amountCents }),
+    body: JSON.stringify({ amountCents, requestId }),
   })
 }
 

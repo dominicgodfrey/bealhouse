@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"bealhouse/internal/availability"
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/rates"
@@ -288,10 +289,17 @@ func applySeason(ctx context.Context, q *db.Queries, in SaveSeason) (time.Time, 
 		return time.Time{}, time.Time{}, badf("the season cannot end before it starts")
 	}
 
+	if !fitsColumn(int64(in.Priority)) {
+		return time.Time{}, time.Time{}, badf("the priority is too large a number; any small one will do")
+	}
+
 	var minStay *int32
 	if in.MinStay != nil {
 		if *in.MinStay < 1 {
 			return time.Time{}, time.Time{}, badf("a minimum stay of fewer than one night is not a minimum stay")
+		}
+		if *in.MinStay > availability.OwnerMaxStayNights {
+			return time.Time{}, time.Time{}, badf("a minimum stay can be at most %d nights", availability.OwnerMaxStayNights)
 		}
 		n := int32(*in.MinStay)
 		minStay = &n
@@ -344,11 +352,16 @@ func applySeason(ctx context.Context, q *db.Queries, in SaveSeason) (time.Time, 
 		if cents <= 0 {
 			continue
 		}
+		if !fitsColumn(cents) {
+			return time.Time{}, time.Time{}, badf("that nightly price is more than the calendar can hold; check it")
+		}
 		if err := q.SetSeasonPrice(ctx, db.SetSeasonPriceParams{
 			SeasonID:   id,
 			RoomID:     roomID,
 			PriceCents: int32(cents),
-		}); err != nil {
+		}); noSuchRoom(err) {
+			return time.Time{}, time.Time{}, badf("one of those prices is for a room that is not there any more; reload the page")
+		} else if err != nil {
 			return time.Time{}, time.Time{}, fmt.Errorf("console: pricing room %d: %w", roomID, err)
 		}
 	}

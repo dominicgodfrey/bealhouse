@@ -207,6 +207,14 @@ func (c *Console) RevokePasskey(ctx context.Context, userID int64, passkeyID []b
 
 	q := db.New(tx)
 
+	// **The account is locked before the count.** Otherwise two removals at
+	// once, of the last two phones, each see two and leave none (P3-OWNER-6).
+	if _, err := q.LockUser(ctx, userID); errors.Is(err, pgx.ErrNoRows) {
+		return ErrDenied
+	} else if err != nil {
+		return fmt.Errorf("admin: holding the account: %w", err)
+	}
+
 	remaining, err := q.CountPasskeys(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("admin: counting passkeys: %w", err)

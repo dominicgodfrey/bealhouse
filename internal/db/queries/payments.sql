@@ -113,6 +113,29 @@ SELECT EXISTS (
     AND NOT j.payload ? 'amountCents'
 )::bool AS queued;
 
+-- Whether one named refund request is already known on a booking: still
+-- queued, or already on the ledger. The owner's manual refund carries a name
+-- the console chose before sending it, so pressing the button again after an
+-- answer that never arrived finds the first one here instead of queueing the
+-- money a second time. A finished job is deleted, which is why the ledger is
+-- asked as well as the queue.
+-- name: RefundRequestKnown :one
+SELECT (
+  EXISTS (
+    SELECT 1 FROM jobs j
+    WHERE j.kind = sqlc.arg(job_kind)::text
+      AND j.payload->>'code' = sqlc.arg(code)::text
+      AND j.payload->>'request' = sqlc.arg(request)::text
+  )
+  OR EXISTS (
+    SELECT 1 FROM payments p
+    JOIN bookings b ON b.id = p.booking_id
+    WHERE b.code = sqlc.arg(code)::text
+      AND p.kind = 'refund'
+      AND p.refund_request = sqlc.arg(request)::text
+  )
+)::bool AS known;
+
 -- Note this event as handled. Zero rows affected means it already was.
 -- name: RecordStripeEvent :execrows
 INSERT INTO stripe_events (id, type)

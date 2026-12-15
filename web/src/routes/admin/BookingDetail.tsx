@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 
 import {
   cancelStay,
@@ -13,6 +13,7 @@ import { formatLong, formatShort } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
+import type { CardTaken } from './Collect'
 import {
   Aside,
   Button,
@@ -21,6 +22,7 @@ import {
   Field,
   Input,
   Money,
+  Saved,
   Screen,
   Section,
   StatusPill,
@@ -42,6 +44,9 @@ export function BookingDetail() {
   const { code = '' } = useParams()
   const { refresh } = useConsole()
   const [nonce, reload] = useReload()
+
+  // Set when the card form has just taken a payment for this booking.
+  const cardTaken = (useLocation().state as CardTaken | null) ?? null
 
   const booking = useAsync(() => fetchStay(code), [code, nonce])
 
@@ -72,7 +77,12 @@ export function BookingDetail() {
         <>
           <Stay detail={booking.data} />
           <Quote detail={booking.data} />
-          <Collecting detail={booking.data} onSignedOut={refresh} />
+          <Collecting
+            detail={booking.data}
+            cardTaken={cardTaken}
+            onCheckAgain={reload}
+            onSignedOut={refresh}
+          />
           <Ledger detail={booking.data} />
           <Cancel detail={booking.data} onDone={reload} onSignedOut={refresh} />
           <Refund detail={booking.data} onDone={reload} onSignedOut={refresh} />
@@ -164,7 +174,11 @@ function Quote({ detail }: { detail: Detail }) {
           <Line label="Still outstanding" cents={stay.outstandingCents} strong />
         )}
 
-        {stay.balanceChargeOn ? (
+        {stay.status === 'cancelled' || stay.status === 'expired' ? (
+          <p className="text-sm text-neutral-600">
+            This stay is not going ahead, so nothing more will be charged.
+          </p>
+        ) : stay.balanceChargeOn ? (
           <p className="text-sm text-neutral-600">
             {stay.chargeFailed
               ? `The saved card was refused for the balance due on ${formatShort(stay.balanceChargeOn)}.`
@@ -203,7 +217,17 @@ function Line({ label, cents, strong }: { label: string; cents: number; strong?:
  * charge is still to come needs no button, and offering one would be how a
  * guest ends up paying twice.
  */
-function Collecting({ detail, onSignedOut }: { detail: Detail; onSignedOut: () => void }) {
+function Collecting({
+  detail,
+  cardTaken,
+  onCheckAgain,
+  onSignedOut,
+}: {
+  detail: Detail
+  cardTaken: CardTaken | null
+  onCheckAgain: () => void
+  onSignedOut: () => void
+}) {
   const { stay } = detail
   const [working, setWorking] = useState(false)
   const [sent, setSent] = useState(false)
@@ -214,7 +238,36 @@ function Collecting({ detail, onSignedOut }: { detail: Detail; onSignedOut: () =
     stay.outstandingCents > 0 &&
     (!stay.balanceChargeOn || !!stay.chargeFailed)
 
+  if (cardTaken && (cardTaken.recorded || !collectable)) {
+    return (
+      <Saved>
+        <Money cents={cardTaken.cardTakenCents} /> taken on the card and recorded against the
+        booking.
+      </Saved>
+    )
+  }
+
   if (!collectable) return null
+
+  // The card went through but Stripe has not yet told the inn, so the money
+  // still reads as outstanding. Offering to take it again here is how a guest
+  // gets charged twice.
+  if (cardTaken) {
+    return (
+      <Section title="Collecting what is owed">
+        <Card>
+          <p className="text-sm">
+            <Money cents={cardTaken.cardTakenCents} /> was taken on the card. Stripe has not
+            confirmed it to the inn yet, so it still shows as outstanding; it normally arrives
+            within a few minutes. Do not take it again.
+          </p>
+          <div>
+            <Button onClick={onCheckAgain}>Check again</Button>
+          </div>
+        </Card>
+      </Section>
+    )
+  }
 
   async function send() {
     setWorking(true)
@@ -354,7 +407,7 @@ function Cancel({
             <Line label="Back to the guest" cents={refund.refundCents} strong />
             <p className="text-sm text-neutral-600">
               {refund.late
-                ? 'Inside seven days, so the deposit is forfeit (decision #9).'
+                ? 'Inside seven days, so the deposit is forfeit.'
                 : 'More than seven days out, so everything comes back less the card processor’s cut.'}
             </p>
           </div>
@@ -409,17 +462,34 @@ function Refund({
   const [amount, setAmount] = useState('')
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
-  const [sent, setSent] = useState(false)
+  const [sent, setSent] = useState<number | null>(null)
 
-  if (detail.refundableCents <= 0 && !sent) return null
+  // The name of the refund being confirmed, picked when the owner says how
+  // much and kept until it is sent. Pressing "Yes" again after an answer that
+  // never arrived sends the same name, and the server takes the second arrival
+  // as the refund it already has rather than sending the money twice.
+  const [requestId, setRequestId] = useState<string | null>(null)
+
+  if (detail.refundableCents <= 0 && sent === null) return null
+
+  const cents = inputToCents(amount)
+  const tooMuch = cents > detail.refundableCents
+
+  function edit(value: string) {
+    setAmount(value)
+    setRequestId(null)
+    setError(null)
+  }
 
   async function submit() {
+    if (!requestId) return
     setWorking(true)
     setError(null)
     try {
-      await refundStay(detail.stay.code, inputToCents(amount))
-      setSent(true)
+      await refundStay(detail.stay.code, cents, requestId)
+      setSent(cents)
       setAmount('')
+      setRequestId(null)
       onDone()
     } catch (err) {
       report(err, onSignedOut, setError)
@@ -434,11 +504,10 @@ function Refund({
       note="For a no-show, a shortened stay, or a gesture: anything the cancellation policy does not describe."
     >
       <Card>
-        {error && <ErrorNote error={error} />}
-        {sent && (
+        {sent !== null && (
           <p className="text-sm text-emerald-900">
-            Queued. It goes back against the payments that collected it, in ledger order, and the
-            job retries if the processor is down.
+            <Money cents={sent} /> queued to go back to the guest. It goes back against the payments
+            that collected it, and is tried again by itself if the card processor is down.
           </p>
         )}
 
@@ -454,15 +523,62 @@ function Refund({
           <Input
             inputMode="decimal"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => edit(e.target.value)}
             placeholder="0.00"
+            disabled={working}
           />
         </Field>
 
-        <Button kind="danger" onClick={submit} disabled={working || inputToCents(amount) <= 0}>
-          {working ? 'Queueing…' : 'Send this back'}
-        </Button>
+        {tooMuch && (
+          <p className="text-sm text-red-900">
+            That is more than the <Money cents={detail.refundableCents} /> left to refund.
+          </p>
+        )}
+
+        {/* Beside the buttons rather than at the top of the card, which on a
+            phone is a screen away from where the owner just tapped. */}
+        {error && <ErrorNote error={error} />}
+
+        {requestId ? (
+          <>
+            <p className="text-sm font-medium">
+              Send <Money cents={cents} /> back to {detail.stay.guestName || 'the guest'}? Money
+              that has gone back cannot be taken again.
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button kind="danger" onClick={submit} disabled={working}>
+                {working ? 'Sending…' : error ? 'Try again' : 'Yes, send it back'}
+              </Button>
+              <Button onClick={() => edit(amount)} disabled={working}>
+                Not now
+              </Button>
+            </div>
+          </>
+        ) : (
+          <Button
+            kind="danger"
+            onClick={() => {
+              setSent(null)
+              setRequestId(newRequestId())
+            }}
+            disabled={cents <= 0 || tooMuch}
+          >
+            Send this back
+          </Button>
+        )}
       </Card>
     </Section>
   )
+}
+
+/**
+ * A name for one refund, random enough that two can never share one.
+ *
+ * getRandomValues rather than randomUUID, which a browser offers only on a
+ * secure page: the console is served over HTTPS, but a laptop reaching a
+ * development server by its address on the network is not.
+ */
+function newRequestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }

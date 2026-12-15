@@ -7,7 +7,7 @@ import type { Stripe } from '@stripe/stripe-js'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { collectPayment, type CardPayment } from '../../lib/console'
+import { collectPayment, fetchStay, type CardPayment } from '../../lib/console'
 import { devPay } from '../../lib/api'
 import { formatCents } from '../../lib/money'
 import { useAsync } from '../../lib/useAsync'
@@ -99,19 +99,53 @@ function Form({ payment, code }: { payment: CardPayment; code: string }) {
           stripe={stripeFor(payment.publishableKey)}
           options={{ clientSecret: payment.clientSecret }}
         >
-          <CardForm code={code} />
+          <CardForm code={code} amountCents={payment.amountCents} />
         </Elements>
       )}
     </>
   )
 }
 
-function CardForm({ code }: { code: string }) {
+/**
+ * How long the form waits for the payment to reach the booking before showing
+ * the booking anyway, and how often it looks.
+ */
+const RECORDING_WAIT_MS = 30_000
+const RECORDING_POLL_MS = 2_000
+
+/**
+ * Waits for a payment Stripe has taken to be recorded against the booking.
+ *
+ * Stripe tells the inn by webhook, a moment after the card form says yes. The
+ * booking screen used to open straight away, in that moment, still showing
+ * the money as outstanding with "Take a card now" under it — which reads as a
+ * card that did not go through, to somebody with the guest still on the line
+ * (P3-OWNER-3). True when it landed, false when the wait ran out first.
+ */
+async function recorded(code: string, outstandingBefore: number): Promise<boolean> {
+  const until = Date.now() + RECORDING_WAIT_MS
+  while (Date.now() < until) {
+    try {
+      const detail = await fetchStay(code)
+      if (detail.stay.outstandingCents < outstandingBefore) return true
+    } catch {
+      // A dropped connection while waiting is no reason to stop waiting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, RECORDING_POLL_MS))
+  }
+  return false
+}
+
+/** What the booking screen is told when the card went through. */
+export type CardTaken = { cardTakenCents: number; recorded: boolean }
+
+function CardForm({ code, amountCents }: { code: string; amountCents: number }) {
   const stripe = useStripe()
   const elements = useElements()
   const navigate = useNavigate()
 
   const [working, setWorking] = useState(false)
+  const [recording, setRecording] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
   async function submit(e: React.FormEvent) {
@@ -135,8 +169,14 @@ function CardForm({ code }: { code: string }) {
 
     // Nothing here confirms anything. The webhook records the money against the
     // booking, exactly as it does for a guest paying on the website, so a
-    // browser closed at the wrong moment costs nothing.
-    navigate(`/admin/bookings/${code}`)
+    // browser closed at the wrong moment costs nothing. What this does is wait
+    // for that to happen before showing the booking, so the screen it opens on
+    // is not one still asking for the money.
+    setRecording(true)
+    const landed = await recorded(code, amountCents)
+    navigate(`/admin/bookings/${code}`, {
+      state: { cardTakenCents: amountCents, recorded: landed } satisfies CardTaken,
+    })
   }
 
   return (
@@ -148,7 +188,11 @@ function CardForm({ code }: { code: string }) {
       </div>
 
       <Button kind="primary" type="submit" disabled={!stripe || working}>
-        {working ? 'Taking the payment…' : 'Charge this card'}
+        {recording
+          ? 'Charged. Recording it against the booking…'
+          : working
+            ? 'Taking the payment…'
+            : 'Charge this card'}
       </Button>
 
       <p className="text-sm text-neutral-600">

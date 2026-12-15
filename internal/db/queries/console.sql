@@ -106,8 +106,12 @@ WHERE (sqlc.narg(from_date)::date IS NULL OR b.checkout >  sqlc.narg(from_date):
        OR g.email ILIKE '%' || sqlc.arg(query)::text || '%'
        OR coalesce(b.guest_phone, g.phone)::text ILIKE '%' || sqlc.arg(query)::text || '%')
   -- Failed charges first when asked for, because that is the one filter the
-  -- owner reaches for to act rather than to look.
-  AND (NOT sqlc.arg(only_flagged)::boolean OR b.balance_charge_failed_at IS NOT NULL)
+  -- owner reaches for to act rather than to look. Confirmed only, the same as
+  -- CountFlaggedBookings: a stay cancelled after its card was refused keeps the
+  -- timestamp but owes nothing, and the badge that links here must not count
+  -- one list while this shows another (P3-OWNER-1).
+  AND (NOT sqlc.arg(only_flagged)::boolean
+       OR (b.balance_charge_failed_at IS NOT NULL AND b.status = 'confirmed'))
 ORDER BY b.checkin, b.code
 LIMIT sqlc.arg(row_limit)::int;
 

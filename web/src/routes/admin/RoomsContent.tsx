@@ -164,7 +164,7 @@ function Beds({
               beds[i] = { ...bed, type: e.target.value }
               set('beds', beds)
             }}
-            className="rounded-lg border border-neutral-300 bg-white px-3 py-3 text-sm"
+            className="rounded-lg border border-neutral-300 bg-white px-3 py-3 text-base sm:text-sm"
           >
             {types.map((t) => (
               <option key={t} value={t}>

@@ -416,6 +416,72 @@ func TestTheLastPasskeyCannotBeRemoved(t *testing.T) {
 	}
 }
 
+// The last two phones removed at once, one from each, must leave one. Each
+// removal on its own sees two and is allowed; together they leave a console
+// nobody can open (P3-OWNER-6).
+//
+// The interleaving is forced rather than hoped for: a third transaction holds
+// one phone's row, so the first removal has counted and is waiting to delete
+// when the second begins.
+func TestTwoRemovalsAtOnceCannotTakeTheLastPhone(t *testing.T) {
+	ctx, console, q, pool := setup(t)
+	u := makeUser(t, ctx, q, pool)
+	first := makePasskey(t, ctx, q, u.ID, "First phone")
+	second := makePasskey(t, ctx, q, u.ID, "Second phone")
+
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("beginning the holding transaction: %v", err)
+	}
+	defer func() { _ = hold.Rollback(context.Background()) }()
+	if _, err := hold.Exec(ctx, "SELECT 1 FROM user_passkeys WHERE id = $1 FOR UPDATE", second); err != nil {
+		t.Fatalf("holding the second phone: %v", err)
+	}
+
+	errs := make(chan error, 2)
+	go func() { errs <- console.RevokePasskey(ctx, u.ID, second) }()
+
+	// Wait until that removal is stuck on the held row.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND query LIKE '%DELETE FROM user_passkeys%')`).Scan(&waiting); err != nil {
+			t.Fatalf("watching for the stuck removal: %v", err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first removal never reached the held row")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	go func() { errs <- console.RevokePasskey(ctx, u.ID, first) }()
+	time.Sleep(300 * time.Millisecond)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatalf("releasing the held row: %v", err)
+	}
+
+	var refused int
+	for range 2 {
+		if err := <-errs; errors.Is(err, ErrLastPasskey) {
+			refused++
+		} else if err != nil {
+			t.Fatalf("a removal failed: %v", err)
+		}
+	}
+
+	left, err := q.CountPasskeys(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("counting: %v", err)
+	}
+	if left != 1 || refused != 1 {
+		t.Errorf("%d phones left and %d removals refused; want one of each", left, refused)
+	}
+}
+
 // "Signed in for a year" has to mean a year from last use, not from first.
 func TestUsingASessionPushesItsExpiryForward(t *testing.T) {
 	ctx, console, q, pool := setup(t)

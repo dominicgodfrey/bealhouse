@@ -257,13 +257,18 @@ func consoleRefund(ops *console.Ops) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			AmountCents int64 `json:"amountCents"`
+
+			// RequestID names this refund, chosen by the console when the
+			// owner confirmed it, so pressing again after a lost answer is
+			// the same refund rather than a second one (P3-OWNER-2).
+			RequestID string `json:"requestId"`
 		}
 		if err := decodeBody(w, r, &body); err != nil {
 			consoleError(w, r, err)
 			return
 		}
 
-		if err := ops.Refund(r.Context(), chi.URLParam(r, "code"), body.AmountCents); err != nil {
+		if err := ops.RefundOnce(r.Context(), chi.URLParam(r, "code"), body.AmountCents, body.RequestID); err != nil {
 			consoleError(w, r, err)
 			return
 		}

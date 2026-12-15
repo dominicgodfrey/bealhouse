@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -69,7 +70,7 @@ type Stay struct {
 
 func stayFromSearch(r db.SearchBookingsRow) Stay {
 	created := r.CreatedAt
-	return Stay{
+	return owed(Stay{
 		Code:             r.Code,
 		Status:           r.Status,
 		Checkin:          day(r.Checkin),
@@ -87,7 +88,25 @@ func stayFromSearch(r db.SearchBookingsRow) Stay {
 		BalanceChargeOn:  day(r.BalanceChargeAt),
 		ChargeFailed:     instant(r.BalanceChargeFailedAt),
 		CreatedAt:        &created,
+	})
+}
+
+// owed drops what a stay that is not going ahead no longer owes.
+//
+// The columns behind these three outlive the stay: a cancellation leaves the
+// charge date and the refusal timestamp where they were, and the total less
+// what was collected is still a positive number. Read as they stand, a stay
+// the guest cancelled after their card was refused showed in red as a debt to
+// chase, with its balance "coming off the saved card" on a date no job will
+// ever charge (P3-OWNER-1). What was collected stays, since that is history.
+func owed(s Stay) Stay {
+	if s.Status == booking.StatusConfirmed || s.Status == booking.StatusPending {
+		return s
 	}
+	s.OutstandingCents = 0
+	s.BalanceChargeOn = ""
+	s.ChargeFailed = nil
+	return s
 }
 
 func outstanding(total, paid int64) int64 {
@@ -313,7 +332,7 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 	}
 
 	out := BookingDetail{
-		Stay: Stay{
+		Stay: owed(Stay{
 			Code:             full.Code,
 			Status:           full.Status,
 			Checkin:          full.Checkin,
@@ -329,7 +348,7 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 			OutstandingCents: outstanding(full.Quote.TotalCents, row.AmountPaidCents),
 			BalanceChargeOn:  full.BalanceChargeOn,
 			ChargeFailed:     instant(row.BalanceChargeFailedAt),
-		},
+		}),
 		Rooms:         full.Rooms,
 		Quote:         full.Quote,
 		Payments:      []Payment{},
@@ -414,6 +433,12 @@ func (o *Ops) Cancel(ctx context.Context, code string, on time.Time, quoted *int
 		return RefundQuote{}, badf("what cancelling refunds has changed since this screen was opened, " +
 			"and nothing has been cancelled; reload to see the new figure")
 	case errors.Is(err, payments.ErrNotCancellable):
+		// The usual way here is the second press of a cancel whose answer was
+		// lost on a slow connection, and "only a confirmed stay" read beside a
+		// stay the screen still shows as confirmed sounds like it failed.
+		if row, lookErr := o.q.GetBookingByCode(ctx, code); lookErr == nil && row.Status == "cancelled" {
+			return RefundQuote{}, badf("this stay has already been cancelled; reload to see it")
+		}
 		return RefundQuote{}, badf("only a confirmed stay can be cancelled")
 	case errors.Is(err, payments.ErrStayUnderway):
 		return RefundQuote{}, badf("the stay has already begun; use a manual refund instead")
@@ -443,10 +468,32 @@ func (o *Ops) Cancel(ctx context.Context, code string, on time.Time, quoted *int
 // leaves the amount box empty means nothing, not the entire booking, and the
 // difference is the whole stay's money.
 func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error {
+	return o.RefundOnce(ctx, code, amountCents, "")
+}
+
+// refundName is what a console refund may be called: the console makes one up
+// (a UUID) when the owner confirms the amount, and it ends up inside a job's
+// unique key and the processor's idempotency key, so nothing else gets in.
+var refundName = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
+
+// RefundOnce is Refund under a name the console chose when the owner confirmed
+// it, so that the same refund arriving twice is sent once (P3-OWNER-2).
+//
+// The case it exists for is the answer that never arrives: the request reached
+// the inn and queued the money, the reply was lost on a phone between masts,
+// and the screen said it could not reach the inn — so the owner pressed again.
+// Without a name that second press was a second refund, and with what was left
+// to refund still covering it, nothing stopped it. With one, the second press
+// finds the first, queued or already sent, and answers as it did. An empty
+// name is an unnamed refund, every one its own, as before.
+func (o *Ops) RefundOnce(ctx context.Context, code string, amountCents int64, name string) error {
 	code = strings.ToUpper(strings.TrimSpace(code))
 
 	if amountCents <= 0 {
 		return badf("say how much to refund")
+	}
+	if name != "" && !refundName.MatchString(name) {
+		return badf("that refund request is not one this console made; reload and try again")
 	}
 
 	// Checked and queued under the booking's row lock, which payments.Cancel
@@ -458,6 +505,16 @@ func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error 
 			return ErrNotFound
 		} else if err != nil {
 			return fmt.Errorf("console: locking %q: %w", code, err)
+		}
+
+		if name != "" {
+			known, err := payments.RefundRequestKnown(ctx, q, code, name)
+			if err != nil {
+				return err
+			}
+			if known {
+				return nil
+			}
 		}
 
 		// What is left, not the gross: a refund never reduces amount_paid_cents
@@ -474,7 +531,13 @@ func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error 
 			return badf("only %s is left to refund on this booking", email.Money(left))
 		}
 
-		if err := payments.QueueRefund(ctx, q, code, amountCents); err != nil {
+		queue := payments.QueueRefund
+		if name != "" {
+			queue = func(ctx context.Context, q *db.Queries, code string, amountCents int64) error {
+				return payments.QueueNamedRefund(ctx, q, code, amountCents, name)
+			}
+		}
+		if err := queue(ctx, q, code, amountCents); err != nil {
 			return fmt.Errorf("console: queueing a refund for %q: %w", code, err)
 		}
 		return nil

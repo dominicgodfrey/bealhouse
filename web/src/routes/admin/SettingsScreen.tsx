@@ -53,8 +53,6 @@ export function SettingsScreen() {
     <Screen title="Settings" subtitle="The house rules the booking engine enforces.">
       {loaded.loading && <Loading what="settings" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
-      {saving.error && <ErrorNote error={saving.error} />}
-      {saving.saved && <Saved>Saved.</Saved>}
 
       {draft && (
         <>
@@ -165,7 +163,7 @@ export function SettingsScreen() {
                 >
                   <Input
                     type="number"
-                    min={0}
+                    min={1}
                     value={draft.paymentGraceMinutes}
                     onChange={(e) => set('paymentGraceMinutes', Number(e.target.value))}
                   />
@@ -189,6 +187,10 @@ export function SettingsScreen() {
             </Card>
           </Section>
 
+          {/* Beside the button, not at the top: the button is a long scroll
+              down, and the answer belongs where the owner is looking (UX-12). */}
+          {saving.error && <ErrorNote error={saving.error} />}
+          {saving.saved && <Saved>Saved.</Saved>}
           <Button
             kind="primary"
             onClick={() => saving.run(() => saveSettings(draft))}

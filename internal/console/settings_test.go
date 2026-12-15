@@ -49,3 +49,40 @@ func TestSettingsRefuseALimitThePickerCannotShowAndAnImplausibleTaxRate(t *testi
 		})
 	}
 }
+
+// Each of these reached the database and came back as "something went wrong":
+// a payment grace of zero, which the box's own minimum allowed and the
+// table's CHECK refuses, and numbers too big for the columns, which wrapped
+// round into ones the CHECKs then refused — or, for the hold, into a negative
+// hold that nobody would have been told about (P3-OWNER-4).
+func TestSettingsRefuseWhatTheTableWouldWithASentence(t *testing.T) {
+	cases := []struct {
+		name string
+		edit func(*console.Settings)
+	}{
+		{"no payment grace", func(s *console.Settings) { s.PaymentGraceMinutes = 0 }},
+		{"negative payment grace", func(s *console.Settings) { s.PaymentGraceMinutes = -5 }},
+		{"a grace past the column", func(s *console.Settings) { s.PaymentGraceMinutes = 1 << 32 }},
+		{"a hold past the column", func(s *console.Settings) { s.HoldTTLMinutes = 1<<32 + 15 }},
+		{"a longest stay past the column", func(s *console.Settings) { s.MaxStayNights = 1<<32 + 1 }},
+		{"a shortest stay past the column", func(s *console.Settings) {
+			s.DefaultMinStay = 1<<32 + 2
+			s.MaxStayNights = 1<<32 + 3
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// Its own transaction each: a refusal that reached the database
+			// would abort the one it ran in.
+			o, _ := ops(t)
+			ctx := context.Background()
+			in, err := o.Settings(ctx)
+			if err != nil {
+				t.Fatalf("loading settings: %v", err)
+			}
+			in.MaxAdvanceMonths = 6
+			c.edit(&in)
+			refusal(t, o.SaveSettings(ctx, in), "")
+		})
+	}
+}
