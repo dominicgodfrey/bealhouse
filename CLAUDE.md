@@ -2,7 +2,7 @@
 
 Direct booking engine, marketing site, and admin console for a 7-room inn.
 [ARCHITECTURE.md](ARCHITECTURE.md) is the design and the numbered decisions;
-[README.md](README.md) is how to run it. Read the decisions table before changing
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) is how to run it. Read the decisions table before changing
 anything about money, dates, or availability — several were revised after the
 document was first written and the revisions are marked.
 
