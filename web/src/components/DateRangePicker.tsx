@@ -250,11 +250,15 @@ export function DateRangePicker({
         </button>
       </div>
 
-      {calendar.loading && <p className="py-8 text-center text-sm text-neutral-500">Loading…</p>}
+      {calendar.loading && (
+        <p role="status" className="py-8 text-center text-sm text-neutral-500">
+          Loading…
+        </p>
+      )}
 
       {calendar.error && (
-        <p className="py-8 text-center text-sm text-red-700">
-          The calendar could not be loaded: {calendar.error.message}
+        <p role="alert" className="py-8 text-center text-sm text-red-700">
+          The calendar could not be loaded. {calendar.error.message}
         </p>
       )}
 

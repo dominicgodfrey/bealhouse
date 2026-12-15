@@ -245,15 +245,34 @@ function linkify(text: string) {
   return out
 }
 
-/** A consistent place for "we could not load this", so no screen invents one. */
+/**
+ * A consistent place for "we could not load this", so no screen invents one.
+ *
+ * An alert, so a screen reader says it the moment it appears — it usually
+ * replaces the button that was just pressed, and silence there reads as nothing
+ * having happened. The server's messages are written as clauses ("no such
+ * room"); they are shown as sentences.
+ */
 export function ErrorNote({ error }: { error: Error }) {
   return (
-    <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-      {error.message}
+    <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+      {sentence(error.message)}
     </p>
   )
 }
 
+/** "no such room" → "No such room." Leaves a finished sentence alone. */
+function sentence(message: string): string {
+  const text = message.trim()
+  if (!text) return 'Something went wrong. Please try again.'
+  const first = text[0].toUpperCase() + text.slice(1)
+  return /[.!?…)]$/.test(first) ? first : `${first}.`
+}
+
 export function Loading({ what }: { what: string }) {
-  return <p className="py-12 text-center text-sm text-neutral-500">Loading {what}…</p>
+  return (
+    <p role="status" className="py-12 text-center text-sm text-neutral-500">
+      Loading {what}…
+    </p>
+  )
 }

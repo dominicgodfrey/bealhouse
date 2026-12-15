@@ -150,7 +150,15 @@ function InquiryForm() {
   if (sent) {
     return (
       <section className="rounded-lg border border-sienna-line bg-sienna p-6">
-        <h2 className="text-2xl font-semibold tracking-tight">Thank you</h2>
+        {/* Focused when it appears: the button that was pressed has gone, and
+            focus left on nothing tells a screen reader user nothing. */}
+        <h2
+          ref={(el) => el?.focus()}
+          tabIndex={-1}
+          className="text-2xl font-semibold tracking-tight outline-none"
+        >
+          Thank you
+        </h2>
         <p className="mt-2 max-w-prose text-neutral-700">
           We have your message and one of us will write back. If it is urgent, the inn's phone is
           the faster route.

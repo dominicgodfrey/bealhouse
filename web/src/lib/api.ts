@@ -112,11 +112,27 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * What a guest reads when the request never reached the inn at all — a dropped
+ * connection, a phone between masts. The browser's own words for this are
+ * "Failed to fetch" in Chrome and "Load failed" in Safari, which say nothing
+ * a guest can act on.
+ */
+export const unreachable =
+  "We couldn't reach the inn just now. Check your connection and try again."
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-  })
+  let response: Response
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...init?.headers },
+    })
+  } catch (err) {
+    // A request the caller cancelled is not a network failure.
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new ApiError(0, unreachable)
+  }
 
   if (!response.ok) {
     const body = await response.json().catch(() => null)
