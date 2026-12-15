@@ -122,8 +122,11 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 	// refund never reduces (decision #25), so a stay the owner already refunded
 	// in part — or has a refund queued for — would otherwise promise the guest
 	// money that has already gone back to them, and the guest is told this
-	// figure in the same transaction.
-	if refund, err = capAtRefundable(ctx, q, found, refund); err != nil {
+	// figure in the same transaction. The processor's cut stays back out of
+	// what is held, or a goodwill refund followed by a cancellation would return
+	// every cent collected (decision #26).
+	fee := pricing.ProcessingFee(found.AmountPaidCents, rate)
+	if refund, err = capAtRefundable(ctx, q, found, refund, fee); err != nil {
 		return Cancellation{}, err
 	}
 
@@ -164,8 +167,10 @@ func Cancel(ctx context.Context, beginner Beginner, code string, on time.Time) (
 }
 
 // capAtRefundable limits a refund to what the booking still holds: the gross
-// collected less every refund already recorded against it or queued to be.
-func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refund int64) (int64, error) {
+// collected less every refund already recorded against it or queued to be, and
+// less keep — the processor's cut on a guest's cancellation, which the inn
+// keeps whatever went back before it, and zero on the owner's manual refund.
+func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, refund, keep int64) (int64, error) {
 	already, err := q.SumRefundsForBooking(ctx, db.SumRefundsForBookingParams{
 		BookingID: b.ID,
 		JobKind:   RefundJobKind,
@@ -174,7 +179,7 @@ func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPayme
 	if err != nil {
 		return 0, fmt.Errorf("payments: reading what has been refunded on %s: %w", b.Code, err)
 	}
-	return min(refund, max(b.AmountPaidCents-already, 0)), nil
+	return min(refund, max(b.AmountPaidCents-already-keep, 0)), nil
 }
 
 // Refundable is what is left to send back on a booking: the gross collected
@@ -188,5 +193,5 @@ func Refundable(ctx context.Context, q *db.Queries, code string) (int64, error) 
 	if err != nil {
 		return 0, fmt.Errorf("payments: loading booking %q: %w", code, err)
 	}
-	return capAtRefundable(ctx, q, found, found.AmountPaidCents)
+	return capAtRefundable(ctx, q, found, found.AmountPaidCents, 0)
 }

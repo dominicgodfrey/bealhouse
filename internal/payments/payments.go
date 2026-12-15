@@ -887,7 +887,8 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 	rate := pricing.Rate(settings.RefundProcessingRateScaled)
 
 	// Capped the way Cancel caps it, so the figure quoted is the figure sent.
-	refund, err := capAtRefundable(ctx, q, found, quote.Refund(found.AmountPaidCents, late, rate))
+	refund, err := capAtRefundable(ctx, q, found, quote.Refund(found.AmountPaidCents, late, rate),
+		pricing.ProcessingFee(found.AmountPaidCents, rate))
 	if err != nil {
 		return RefundQuote{}, err
 	}

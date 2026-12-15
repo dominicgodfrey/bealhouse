@@ -11,6 +11,7 @@ import (
 
 	"bealhouse/internal/booking"
 	"bealhouse/internal/email"
+	"bealhouse/internal/pricing"
 )
 
 // refunder is a Gateway that returns money and remembers what it returned.
@@ -513,13 +514,15 @@ func TestABalanceLandingAfterTheGuestCancelledIsRefundedWhole(t *testing.T) {
 // What has already gone back comes off what a cancellation can promise. The
 // policy works from the gross, which a refund never reduces, so without this a
 // guest the owner had already refunded in part was told — and sent — money
-// that was no longer there.
+// that was no longer there. What is left is net of the processor's cut, which
+// the inn keeps on any cancellation (decision #26).
 func TestACancellationAfterARefundPromisesOnlyWhatIsLeft(t *testing.T) {
 	ctx, q, tx := setup(t)
 	made := confirmed(t, ctx, tx)
 	dep := made.Quote.DepositCents
+	fee := pricing.ProcessingFee(dep, pricing.Rate(3000))
 
-	if err := Refund(ctx, tx, &refunder{}, made.Code, "goodwill", dep-100); err != nil {
+	if err := Refund(ctx, tx, &refunder{}, made.Code, "goodwill", dep-fee-100); err != nil {
 		t.Fatalf("the earlier refund: %v", err)
 	}
 

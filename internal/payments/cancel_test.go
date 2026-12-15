@@ -231,3 +231,56 @@ func TestCancellingAnUnknownBookingIsNotFound(t *testing.T) {
 		t.Errorf("cancelling nothing gave %v, want ErrBookingNotFound", err)
 	}
 }
+
+// A goodwill refund the owner already sent does not let a cancellation return
+// the processor's cut as well (decision #26). The policy's refund is capped at
+// what the booking still holds, and what it holds has to keep that cut back:
+// capping at the gross less the goodwill alone returned every cent collected,
+// and the inn paid the card fee on a stay it never hosted.
+func TestAGoodwillRefundThenACancellationStillKeepsTheProcessorsCut(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+	paid := made.Quote.DepositCents
+	fee := pricing.ProcessingFee(paid, pricing.Rate(3000))
+
+	// A goodwill gesture bigger than the fee, already sent.
+	goodwill := fee * 4
+	if err := Refund(ctx, tx, &refunder{}, made.Code, "goodwill", goodwill); err != nil {
+		t.Fatalf("sending the goodwill refund: %v", err)
+	}
+
+	quoted, err := RefundFor(ctx, q, made.Code, day(stayStart-30))
+	if err != nil {
+		t.Fatalf("quoting: %v", err)
+	}
+	got, err := Cancel(ctx, tx, made.Code, day(stayStart-30))
+	if err != nil {
+		t.Fatalf("cancelling: %v", err)
+	}
+	if want := paid - fee - goodwill; got.RefundCents != want {
+		t.Errorf("refunded %d on top of the %d goodwill, want %d so the inn keeps the %d fee",
+			got.RefundCents, goodwill, want, fee)
+	}
+	if quoted.RefundCents != got.RefundCents {
+		t.Errorf("quoted %d and cancelled for %d; the guest is told the first", quoted.RefundCents, got.RefundCents)
+	}
+
+}
+
+// ...and never below zero: a goodwill refund of nearly everything leaves a
+// cancellation nothing to send rather than a debt.
+func TestAGoodwillRefundOfNearlyEverythingLeavesACancellationNothing(t *testing.T) {
+	ctx, _, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+
+	if err := Refund(ctx, tx, &refunder{}, made.Code, "goodwill", made.Quote.DepositCents-1); err != nil {
+		t.Fatalf("sending the goodwill refund: %v", err)
+	}
+	got, err := Cancel(ctx, tx, made.Code, day(stayStart-30))
+	if err != nil {
+		t.Fatalf("cancelling: %v", err)
+	}
+	if got.RefundCents != 0 {
+		t.Errorf("refunded %d after a goodwill refund of all but a cent, want 0", got.RefundCents)
+	}
+}
