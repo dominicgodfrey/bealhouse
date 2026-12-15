@@ -1,0 +1,91 @@
+package email
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func renderWith(t *testing.T, name string, payload any) Message {
+	t.Helper()
+	msg, err := renderer(t, Brand{}).Render(context.Background(), name, payload)
+	if err != nil {
+		t.Fatalf("rendering %s: %v", name, err)
+	}
+	return msg
+}
+
+// A one-night stay is "1 night", never "1 nights", in every message that
+// counts them (EMAIL-8). Manual bookings can be a single night.
+func TestOneNightIsSingular(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		payload any
+		want    string
+	}{
+		{CheckoutReminder, CheckoutReminderData{Nights: "1", CheckoutTime: "11am"}, "enjoyed your night with us"},
+		{OwnerNotification, OwnerNotificationData{Nights: "1", PaidNow: "$10.00"}, "(1 night)"},
+		{PaymentRequest, PaymentRequestData{Nights: "1"}, "(1 night)"},
+	} {
+		html := renderWith(t, c.name, c.payload).HTML
+		if strings.Contains(html, "1 nights") {
+			t.Errorf("%s says \"1 nights\"", c.name)
+		}
+		if !strings.Contains(html, c.want) {
+			t.Errorf("%s does not say %q", c.name, c.want)
+		}
+	}
+
+	if html := renderWith(t, PaymentRequest, PaymentRequestData{Nights: "3"}).HTML; !strings.Contains(html, "(3 nights)") {
+		t.Error("three nights lost their plural")
+	}
+}
+
+// A cancellation that returns nothing says nothing about returning money
+// (EMAIL-9); one that returns something still says how much.
+func TestAZeroRefundIsNotAnnounced(t *testing.T) {
+	zero := renderWith(t, CancellationRefund, CancellationRefundData{Refunded: "$0.00"}).HTML
+	if strings.Contains(zero, "$0.00") || strings.Contains(zero, "returning") {
+		t.Error("a cancellation with no refund still says money is being returned")
+	}
+
+	some := renderWith(t, CancellationRefund, CancellationRefundData{Refunded: "$157.83"}).HTML
+	if !strings.Contains(some, "We are returning <strong>$157.83</strong>") {
+		t.Error("a real refund is no longer stated")
+	}
+}
+
+// Money(0) is what the templates compare against to recognise a booking made
+// in the console; if its spelling changes, the branches above stop matching.
+func TestTheTemplatesZeroIsMoneysZero(t *testing.T) {
+	if Money(0) != "$0.00" {
+		t.Fatalf("Money(0) = %q; the templates compare against \"$0.00\"", Money(0))
+	}
+}
+
+// A booking the owner made by phone has had nothing taken. Neither message may
+// say it was paid for, or show a $0.00 payment row (EMAIL-10).
+func TestABookingWithNothingTakenIsNotCalledPaid(t *testing.T) {
+	owner := renderWith(t, OwnerNotification, OwnerNotificationData{PaidNow: "$0.00", Total: "$500.00", Nights: "2"}).HTML
+	for _, bad := range []string{"just been paid for", "Nothing needs doing", "Taken today"} {
+		if strings.Contains(owner, bad) {
+			t.Errorf("the owner's copy of a console booking says %q", bad)
+		}
+	}
+	if !strings.Contains(owner, "Nothing has been paid yet") {
+		t.Error("the owner's copy of a console booking does not say it is unpaid")
+	}
+
+	paid := renderWith(t, OwnerNotification, OwnerNotificationData{PaidNow: "$250.00", Total: "$500.00", Nights: "2"}).HTML
+	if !strings.Contains(paid, "just been paid for") || !strings.Contains(paid, "Taken today") {
+		t.Error("the owner's copy of a paid booking lost its payment")
+	}
+
+	guest := renderWith(t, BookingConfirmation, BookingConfirmationData{PaidNow: "$0.00", Total: "$500.00", BalanceDue: "$500.00"}).HTML
+	if strings.Contains(guest, "Paid today") {
+		t.Error("the guest's confirmation of a console booking shows a $0.00 payment")
+	}
+	if !strings.Contains(guest, "still to pay") {
+		t.Error("the guest's confirmation of a console booking does not say the total is outstanding")
+	}
+}

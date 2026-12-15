@@ -2,10 +2,10 @@
 
 {{define "checkout_reminder_body"}}{{if .Data}}
   {{/*
-    Reaches the guest in the first minutes of the day they leave, which is why
-    the job runs every fifteen minutes and deliberately does not catch up: a
-    "you are leaving today" that arrives after they got home is worse than
-    nothing.
+    Reaches the guest early on the morning they leave (booking.CheckoutHour),
+    which is why the job runs every fifteen minutes and deliberately does not
+    catch up: a "you are leaving today" that arrives after they got home is
+    worse than nothing.
 
     It carries no money at all. A stay reaching this point has been paid in
     full, and a guest whose card was refused has had balance_failed instead.
@@ -16,7 +16,7 @@
   <p style="margin:0 0 16px 0;">Dear {{.Data.GuestName}},</p>
 
   <p style="margin:0 0 16px 0;">
-    We hope you have slept well and enjoyed your {{.Data.Nights}} nights with us.
+    We hope you have slept well and enjoyed your {{if eq .Data.Nights "1"}}night{{else}}{{.Data.Nights}} nights{{end}} with us.
   </p>
 
   <p style="margin:0 0 16px 0;">

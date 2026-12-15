@@ -8,8 +8,16 @@
 
     Written as a notice rather than as a letter: nobody says "Dear" to
     themselves, and this one is read at a glance on a phone.
+
+    PaidNow is "$0.00" only for a booking made in the console, where nothing
+    is taken at booking. That one must not say it was paid for, or that nothing
+    needs doing: the money is still to collect.
   */}}
+  {{if eq .Data.PaidNow "$0.00"}}
+  <p style="margin:0 0 16px 0;"><strong>A booking has been added in the console. Nothing has been paid yet.</strong></p>
+  {{else}}
   <p style="margin:0 0 16px 0;"><strong>A booking has just been paid for.</strong></p>
+  {{end}}
 
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
          style="margin:0 0 16px 0;border-collapse:collapse;">
@@ -31,12 +39,14 @@
     </tr>
     <tr>
       <td style="padding:6px 0;color:#78716c;">Dates</td>
-      <td style="padding:6px 0;">{{.Data.Checkin}} → {{.Data.Checkout}} ({{.Data.Nights}} nights)</td>
+      <td style="padding:6px 0;">{{.Data.Checkin}} → {{.Data.Checkout}} ({{.Data.Nights}} night{{if ne .Data.Nights "1"}}s{{end}})</td>
     </tr>
+    {{if ne .Data.PaidNow "$0.00"}}
     <tr>
       <td style="padding:6px 0;color:#78716c;">Taken today</td>
       <td style="padding:6px 0;">{{.Data.PaidNow}}</td>
     </tr>
+    {{end}}
     <tr>
       <td style="padding:6px 0;color:#78716c;">Total</td>
       <td style="padding:6px 0;">{{.Data.Total}}</td>
@@ -44,6 +54,8 @@
   </table>
 
   <p style="margin:0;color:#57534e;">
-    The guest has had their confirmation. Nothing needs doing.
+    {{if eq .Data.PaidNow "$0.00"}}The guest has had their confirmation, which says the
+    total is still to pay.{{else}}The guest has had their confirmation. Nothing needs
+    doing.{{end}}
   </p>
 {{end}}{{end}}

@@ -18,10 +18,12 @@
     cancelled.
   </p>
 
+  {{if ne .Data.Refunded "$0.00"}}
   <p style="margin:0 0 16px 0;">
     We are returning <strong>{{.Data.Refunded}}</strong> to the card you paid with. Banks
     usually take a few working days to show it.
   </p>
+  {{end}}
 
   <p style="margin:0;">
     We are sorry not to be seeing you this time, and hope to another time. If you think

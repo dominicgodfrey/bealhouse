@@ -39,10 +39,14 @@
       <td style="padding:6px 0;color:#78716c;">Nights</td>
       <td style="padding:6px 0;">{{.Data.Nights}}</td>
     </tr>
+    {{/* A booking made by the inn takes nothing at booking; a row saying so
+         reads as a mistake. */}}
+    {{if ne .Data.PaidNow "$0.00"}}
     <tr>
       <td style="padding:6px 0;color:#78716c;">Paid today</td>
       <td style="padding:6px 0;">{{.Data.PaidNow}}</td>
     </tr>
+    {{end}}
     <tr>
       <td style="padding:6px 0;color:#78716c;">Total for the stay</td>
       <td style="padding:6px 0;">{{.Data.Total}}</td>
