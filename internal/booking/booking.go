@@ -114,9 +114,11 @@ type Request struct {
 	// Manual is the owner writing down a reservation they took on the phone,
 	// from the admin console. It changes these things and nothing else:
 	//
-	//   - The stay may be any length from one night, and any distance ahead:
-	//     the season's minimum stay and settings.max_advance_months are rules
-	//     for the website, and the owner on the phone decides for themselves.
+	//   - The stay may be any length from one night to a year, and any
+	//     distance ahead: the season's minimum stay, settings.max_stay_nights
+	//     and settings.max_advance_months are rules for the website, and the
+	//     owner on the phone decides for themselves
+	//     (availability.OwnerMaxStayNights is the backstop).
 	//   - The booking is confirmed rather than pending. Nobody is going to pay
 	//     for it in a browser, so there is no checkout to hold a room for.
 	//   - Its occupancy row is a 'booking' rather than a 'hold', so it has no

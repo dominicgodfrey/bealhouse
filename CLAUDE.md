@@ -108,6 +108,8 @@ it the server still boots and reports `db: not_configured`.
 - **Stays are capped at `settings.max_stay_nights`** (decision #27, 31 nights).
   Enforced in `availability.Search`, so `booking.Create` inherits it by re-running
   that query. The picker greys past it and says why.
+  Manual bookings are capped at `availability.OwnerMaxStayNights` (365) instead,
+  since the website sends a longer stay to the owner by phone.
 - **Two different date conventions, deliberately.** `room_occupancy.during` is
   half-open `[check-in, check-out)`, so the checkout date is not a night and
   same-day turnovers do not collide. Rate seasons use **inclusive** `ends_on`,

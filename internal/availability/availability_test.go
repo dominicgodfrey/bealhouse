@@ -277,6 +277,33 @@ func TestStaysLongerThanTheMaximumAreRefused(t *testing.T) {
 	}
 }
 
+// The website's longest stay is not the owner's (audit BOOK-2): the refusal a
+// guest gets past max_stay_nights tells them to ring the inn, so the console has
+// to be able to take that booking. It is capped too, at OwnerMaxStayNights, as
+// a backstop against a mistyped year.
+func TestTheOwnerCanTakeAStayLongerThanTheWebsiteSells(t *testing.T) {
+	ctx, q := setup(t)
+
+	settings, err := q.GetSettings(ctx)
+	if err != nil {
+		t.Fatalf("loading settings: %v", err)
+	}
+	long := int(settings.MaxStayNights) + 4
+
+	res, err := Search(ctx, q, Request{Checkin: day(30), Checkout: day(30 + long), Guests: 1, Owner: true})
+	if err != nil {
+		t.Fatalf("the owner's %d-night stay was refused: %v", long, err)
+	}
+	if len(res.Rooms) == 0 {
+		t.Errorf("the owner's %d-night stay found no room", long)
+	}
+
+	_, err = Search(ctx, q, Request{Checkin: day(30), Checkout: day(30 + OwnerMaxStayNights + 1), Guests: 1, Owner: true})
+	if !errors.Is(err, ErrStayTooLong) {
+		t.Errorf("a %d-night owner stay got %v, want ErrStayTooLong", OwnerMaxStayNights+1, err)
+	}
+}
+
 // Beyond the generated horizon there are no rates, so nothing is sellable —
 // rather than being sold at a guessed price.
 func TestDatesBeyondTheRateHorizonReturnNothing(t *testing.T) {
@@ -301,6 +328,10 @@ func TestValidation(t *testing.T) {
 		{"same day", Request{Checkin: day(30), Checkout: day(30), Guests: 1}, ErrCheckoutNotAfterCheckin},
 		{"checkin in the past", Request{Checkin: day(-1), Checkout: day(2), Guests: 1}, ErrCheckinInPast},
 		{"no guests", Request{Checkin: day(30), Checkout: day(32), Guests: 0}, ErrGuestsOutOfRange},
+		// Audit BOOK-5: a count past the bound is refused here, before it can
+		// wrap on the way into an int4 parameter and offer every room.
+		{"too many guests", Request{Checkin: day(30), Checkout: day(32), Guests: MaxGuests + 1}, ErrGuestsOutOfRange},
+		{"a count that wraps int32", Request{Checkin: day(30), Checkout: day(32), Guests: 1 << 31}, ErrGuestsOutOfRange},
 	}
 
 	for _, tt := range tests {

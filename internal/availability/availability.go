@@ -20,7 +20,7 @@ import (
 var (
 	ErrCheckoutNotAfterCheckin = errors.New("availability: check-out must be after check-in")
 	ErrCheckinInPast           = errors.New("availability: check-in is in the past")
-	ErrGuestsOutOfRange        = errors.New("availability: at least one guest is required")
+	ErrGuestsOutOfRange        = errors.New("availability: the number of guests is out of range")
 
 	// ErrStayTooLong means the stay is longer than the engine sells
 	// (decision #27). Unlike the other three this one has somewhere to send the
@@ -32,6 +32,20 @@ var (
 	ErrTooFarAhead = errors.New("availability: that arrival is further ahead than can be booked online")
 )
 
+// MaxGuests bounds a party, well above any room's own limit (the largest
+// sleeps a handful). It is not a capacity rule — rooms.max_occupancy is that —
+// but a sanity bound on a number that crosses into an int4 column: without it a
+// guest count past 2^31 wrapped negative on the way into SQL, offered every
+// room, and then failed a CHECK constraint as a 500 (audit BOOK-5).
+const MaxGuests = 20
+
+// OwnerMaxStayNights is how long a stay the owner can take by hand (audit
+// BOOK-2, decision #27 as revised). settings.max_stay_nights is the website's
+// limit, and its refusal tells the guest to ring the inn for anything longer;
+// the console has to be able to take that booking. A year is not a rule about
+// stays so much as a backstop against a typo in the check-out year.
+const OwnerMaxStayNights = 365
+
 // Request is a search as the guest expressed it.
 type Request struct {
 	Checkin  time.Time
@@ -39,7 +53,8 @@ type Request struct {
 	Guests   int
 
 	// Owner is the console taking a booking by hand: any length of stay from one
-	// night, and no limit on how far ahead. Never set from a public request.
+	// night up to OwnerMaxStayNights, and no limit on how far ahead. Never set
+	// from a public request.
 	Owner bool
 }
 
@@ -119,7 +134,11 @@ func Search(ctx context.Context, q *db.Queries, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("availability: loading settings: %w", err)
 	}
 
-	if err := validate(req, int(settings.MaxStayNights)); err != nil {
+	maxStay := int(settings.MaxStayNights)
+	if req.Owner {
+		maxStay = OwnerMaxStayNights
+	}
+	if err := validate(req, maxStay); err != nil {
 		return Result{}, err
 	}
 	if !req.Owner && req.Checkin.After(LastArrival(civil.Today(), int(settings.MaxAdvanceMonths))) {
@@ -198,7 +217,7 @@ func validate(req Request, maxStayNights int) error {
 	if req.Checkin.Before(civil.Today()) {
 		return ErrCheckinInPast
 	}
-	if req.Guests < 1 {
+	if req.Guests < 1 || req.Guests > MaxGuests {
 		return ErrGuestsOutOfRange
 	}
 	// Checked here rather than only in the picker, for the same reason the
