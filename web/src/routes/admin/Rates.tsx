@@ -22,10 +22,9 @@ import {
   Field,
   Input,
   Money,
+  MoneyInput,
   Screen,
   Section,
-  centsToInput,
-  inputToCents,
   report,
   useReload,
 } from './ui'
@@ -180,8 +179,7 @@ function Editor({
     setChange(null)
   }
 
-  function price(roomId: number, value: string) {
-    const cents = inputToCents(value)
+  function price(roomId: number, cents: number) {
     setDraft((d) => {
       const prices = { ...d.prices }
       if (cents > 0) prices[String(roomId)] = cents
@@ -255,10 +253,9 @@ function Editor({
         <div className="grid gap-3 sm:grid-cols-2">
           {board.rooms.map((room) => (
             <Field key={room.id} label={room.name}>
-              <Input
-                inputMode="decimal"
-                value={centsToInput(draft.prices[String(room.id)] ?? 0)}
-                onChange={(e) => price(room.id, e.target.value)}
+              <MoneyInput
+                cents={draft.prices[String(room.id)] ?? 0}
+                onCents={(cents) => price(room.id, cents)}
                 placeholder="-"
               />
             </Field>
