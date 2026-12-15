@@ -32,9 +32,13 @@ type manageResponse struct {
 }
 
 type refundPreview struct {
-	PaidCents     int64 `json:"paidCents"`
-	RetainedCents int64 `json:"retainedCents"`
-	RefundCents   int64 `json:"refundCents"`
+	// Paid, less already refunded, less retained, is the refund: the rows on
+	// the page add up (ADV-REFUND-5). AlreadyRefundedCents is zero on almost
+	// every stay, and the page shows its row only when it is not.
+	PaidCents            int64 `json:"paidCents"`
+	AlreadyRefundedCents int64 `json:"alreadyRefundedCents"`
+	RetainedCents        int64 `json:"retainedCents"`
+	RefundCents          int64 `json:"refundCents"`
 
 	// Late is the guest-visible half of decision #9: inside seven days the
 	// deposit is forfeit, and the page says so before the button is pressed.
@@ -75,10 +79,11 @@ func manageBooking(q *db.Queries, links *booking.Links) http.HandlerFunc {
 		out := manageResponse{
 			Booking: guestView(found),
 			Refund: refundPreview{
-				PaidCents:     quote.PaidCents,
-				RetainedCents: quote.RetainedCents,
-				RefundCents:   quote.RefundCents,
-				Late:          quote.Late,
+				PaidCents:            quote.PaidCents,
+				AlreadyRefundedCents: quote.AlreadyRefundedCents,
+				RetainedCents:        quote.RetainedCents,
+				RefundCents:          quote.RefundCents,
+				Late:                 quote.Late,
 			},
 		}
 		out.Cancellable, out.Reason = cancellable(found, today)
@@ -143,10 +148,11 @@ func cancelBooking(beginner payments.Beginner, q *db.Queries, links *booking.Lin
 			serverError(w, r, err)
 		default:
 			writeJSON(w, http.StatusOK, refundPreview{
-				PaidCents:     done.RetainedCents + done.RefundCents,
-				RetainedCents: done.RetainedCents,
-				RefundCents:   done.RefundCents,
-				Late:          done.Late,
+				PaidCents:            done.PaidCents,
+				AlreadyRefundedCents: done.AlreadyRefundedCents,
+				RetainedCents:        done.RetainedCents,
+				RefundCents:          done.RefundCents,
+				Late:                 done.Late,
 			})
 		}
 	}

@@ -8,7 +8,8 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
-import { devPay, openPayment, type PaymentIntent } from '../lib/api'
+import { devPay, fetchBooking, openPayment, type Booking, type PaymentIntent } from '../lib/api'
+import { formatInnTime } from '../lib/dates'
 import { formatCents } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
 
@@ -61,11 +62,19 @@ function stripeFor(publishableKey: string): Promise<Stripe | null> {
  */
 export function Pay() {
   const { code = '' } = useParams()
-  const payment = useAsync(() => openPayment(code), [code])
+  // The booking alongside the payment, in parallel, for the one thing the
+  // payment does not carry: when the hold runs out. Only that line depends on
+  // it, so failing to read it costs the line and not the card form.
+  const page = useAsync(
+    () => Promise.all([openPayment(code), fetchBooking(code).catch(() => null)]),
+    [code],
+  )
 
-  if (payment.loading) return <Layout title="Payment"><Loading what="the payment form" /></Layout>
-  if (payment.error) return <Layout title="Payment"><ErrorNote error={payment.error} /></Layout>
-  if (!payment.data) return null
+  if (page.loading) return <Layout title="Payment"><Loading what="the payment form" /></Layout>
+  if (page.error) return <Layout title="Payment"><ErrorNote error={page.error} /></Layout>
+  if (!page.data) return null
+
+  const [payment, booking] = page.data
 
   return (
     <Layout title="Payment">
@@ -75,19 +84,53 @@ export function Pay() {
           <p className="text-sm text-neutral-600">
             Booking reference <span className="font-mono font-medium">{code}</span> ·{' '}
             <span className="font-medium text-neutral-900">
-              {formatCents(payment.data.amountCents)}
+              {formatCents(payment.amountCents)}
             </span>{' '}
             due now
           </p>
         </header>
 
-        {payment.data.devPayment ? (
+        {booking && <HeldUntil booking={booking} />}
+
+        {payment.devPayment ? (
           <StandInPayment code={code} />
         ) : (
-          <CardPayment code={code} payment={payment.data} />
+          <CardPayment code={code} payment={payment} />
         )}
       </div>
     </Layout>
+  )
+}
+
+/**
+ * When the hold runs out, as a time at the inn and not a countdown.
+ *
+ * A ticking clock beside a card form hurries a guest who is typing a card
+ * number, which is the moment not to. A plain time says the same thing and
+ * leaves them to it. Only a hold has one: a balance paid from an emailed link
+ * is for a stay already confirmed, and shows nothing here.
+ *
+ * A hold already gone gets the hold page's own words. The room may well still
+ * be free, and payable (decision #24); reloading is how to find out, because
+ * opening the payment again checks.
+ */
+function HeldUntil({ booking }: { booking: Booking }) {
+  if (booking.status !== 'pending') return null
+
+  const expires = booking.holdExpiresAt
+  if (!expires || new Date(expires).getTime() <= Date.now()) {
+    return (
+      <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        This hold has run out. Reload to see whether the room is still free.
+      </p>
+    )
+  }
+
+  return (
+    <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm">
+      We are holding this room for you until{' '}
+      <span className="font-medium">{formatInnTime(expires)}</span>.
+    </p>
   )
 }
 

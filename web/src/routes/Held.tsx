@@ -96,8 +96,12 @@ export function Held() {
         )}
 
         {held.status === 'expired' && (
+          // Not "nothing was charged": a payment still on its way when the hold
+          // ran out can land later and confirm the stay if the room is still
+          // free (decision #24), and the confirmation email is what says so.
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            This hold ran out and the room has gone back on sale. Nothing was charged.
+            This hold ran out and the room has gone back on sale. If your payment went through,
+            we will email your confirmation in a few minutes. Otherwise, nothing was charged.
           </p>
         )}
 

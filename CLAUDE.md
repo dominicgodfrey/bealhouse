@@ -1313,6 +1313,13 @@ cancelling returns — 409 for the guest, a 400 sentence in the console. The two
 figures came apart when the page was opened on T-7 and the button pressed after
 midnight (half the money, silently), or a refund was sent in between. A body
 with no figure cancels as before, for a tab opened before the deploy.
+**The breakdown above the button adds up** *(2026-12-15, ADV-REFUND-5)*: paid,
+less "Already refunded" (shown only when it is not zero: a goodwill refund, a
+payment made twice), less what the inn keeps, is the refund. What the inn keeps
+is derived as the remainder (`payments.lines`), so it is the policy's figure
+on an untouched stay and the true one after an earlier refund. The guest's
+manage page and the console show the same rows; the cancellation email and the
+PDF give no breakdown, only the refund and what was paid.
 
 **The confirmation PDF is rendered on demand, not stored.** `internal/pdf` is
 pure — no database, no clock — and does no arithmetic: every figure is the

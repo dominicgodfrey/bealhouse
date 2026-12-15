@@ -347,6 +347,9 @@ function Cancel({
         {refund && (
           <div className="flex flex-col gap-1">
             <Line label="Collected" cents={refund.paidCents} />
+            {refund.alreadyRefundedCents > 0 && (
+              <Line label="Already refunded" cents={refund.alreadyRefundedCents} />
+            )}
             <Line label="The inn keeps" cents={refund.retainedCents} />
             <Line label="Back to the guest" cents={refund.refundCents} strong />
             <p className="text-sm text-neutral-600">

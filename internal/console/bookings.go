@@ -284,10 +284,11 @@ type BookingDetail struct {
 
 // RefundQuote mirrors payments.RefundQuote on the wire.
 type RefundQuote struct {
-	PaidCents     int64 `json:"paidCents"`
-	RetainedCents int64 `json:"retainedCents"`
-	RefundCents   int64 `json:"refundCents"`
-	Late          bool  `json:"late"`
+	PaidCents            int64 `json:"paidCents"`
+	AlreadyRefundedCents int64 `json:"alreadyRefundedCents"`
+	RetainedCents        int64 `json:"retainedCents"`
+	RefundCents          int64 `json:"refundCents"`
+	Late                 bool  `json:"late"`
 }
 
 // Booking opens one reservation.
@@ -368,10 +369,11 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 		}
 		out.Cancellable = true
 		out.Refund = &RefundQuote{
-			PaidCents:     quote.PaidCents,
-			RetainedCents: quote.RetainedCents,
-			RefundCents:   quote.RefundCents,
-			Late:          quote.Late,
+			PaidCents:            quote.PaidCents,
+			AlreadyRefundedCents: quote.AlreadyRefundedCents,
+			RetainedCents:        quote.RetainedCents,
+			RefundCents:          quote.RefundCents,
+			Late:                 quote.Late,
 		}
 	}
 
@@ -420,10 +422,11 @@ func (o *Ops) Cancel(ctx context.Context, code string, on time.Time, quoted *int
 	}
 
 	return RefundQuote{
-		PaidCents:     done.RetainedCents + done.RefundCents,
-		RetainedCents: done.RetainedCents,
-		RefundCents:   done.RefundCents,
-		Late:          done.Late,
+		PaidCents:            done.PaidCents,
+		AlreadyRefundedCents: done.AlreadyRefundedCents,
+		RetainedCents:        done.RetainedCents,
+		RefundCents:          done.RefundCents,
+		Late:                 done.Late,
 	}, nil
 }
 
