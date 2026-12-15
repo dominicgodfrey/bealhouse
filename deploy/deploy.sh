@@ -138,7 +138,10 @@ if [ "$healthy" != true ]; then
 fi
 
 # One line per deploy, on the box, beside the scripts — /api/health says what
-# is running now, and this says what ran before it and when.
-remote "echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) ${REVISION} live\" | sudo tee -a ${DEPLOY_LOG} >/dev/null"
+# is running now, and this says what ran before it and when. A note that could
+# not be written is said, not fatal: the new binary is already live, and under
+# set -e a failed write here would exit 1 and read as a failed deploy.
+remote "echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) ${REVISION} live\" | sudo tee -a ${DEPLOY_LOG} >/dev/null" ||
+	say "WARNING: could not append to ${DEPLOY_LOG} on the box; the deploy itself succeeded"
 
 say "Live: $REVISION"
