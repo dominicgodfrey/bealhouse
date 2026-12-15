@@ -290,6 +290,9 @@ const MaxAdvanceMonths = availability.DefaultCalendarMonths
 // maxTaxRateScaled is 25%, in pricing.Rate's hundred-thousandths.
 const maxTaxRateScaled = 25000
 
+// minutesInAYear bounds the two settings counted in minutes.
+const minutesInAYear = 365 * 24 * 60
+
 // SaveSettings writes the configuration back.
 //
 // The CHECK constraints on the table are what refuse a nonsense value — a tax
@@ -324,6 +327,21 @@ func (o *Ops) SaveSettings(ctx context.Context, in Settings) error {
 	}
 	if in.HoldTTLMinutes < 1 {
 		return badf("a hold has to last at least a minute or nobody could finish paying")
+	}
+	// The table's CHECK refuses a grace of zero too, but as a 500 the owner
+	// could do nothing with, and the box allowed it (P3-OWNER-4).
+	if in.PaymentGraceMinutes < 1 {
+		return badf("the payment grace has to be at least a minute")
+	}
+	// Past what the columns hold, a number wrapped round on the way in and
+	// was either refused as something else or quietly saved as a different
+	// one. Nobody means a stay longer than the console itself will book, or a
+	// hold longer than a year.
+	if in.DefaultMinStay > availability.OwnerMaxStayNights || in.MaxStayNights > availability.OwnerMaxStayNights {
+		return badf("a stay can be at most %d nights", availability.OwnerMaxStayNights)
+	}
+	if in.HoldTTLMinutes > minutesInAYear || in.PaymentGraceMinutes > minutesInAYear {
+		return badf("the hold and the payment grace are minutes, and that is more than a year of them")
 	}
 	// A sanity bound rather than the law: NH Meals & Rooms is 8.5%, and 25 is
 	// far enough above any real rate that only a typing slip reaches it — the

@@ -165,7 +165,7 @@ export function SettingsScreen() {
                 >
                   <Input
                     type="number"
-                    min={0}
+                    min={1}
                     value={draft.paymentGraceMinutes}
                     onChange={(e) => set('paymentGraceMinutes', Number(e.target.value))}
                   />
