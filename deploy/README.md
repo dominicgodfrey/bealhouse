@@ -406,7 +406,17 @@ Two consequences of that order worth knowing:
   requiring it in the next.
 
 A rollback restores the binary and **not** the database. The script says so when
-it happens.
+it happens. That is why, when the new binary has migrations the database has not
+seen, the script runs `bealhouse-backup.service` first and waits for it; a
+failed backup stops the deploy before anything has changed.
+
+**Which commit is live** is in `/api/health` as `"revision"`, stamped into the
+binary at build time (`-dirty` if the tree had uncommitted changes). The health
+check after the restart waits for that exact revision, so an answer from the
+old process does not pass for the new one. Each deploy also appends a line —
+time, revision, `live` or `rolled-back` — to
+`/usr/local/share/bealhouse/deploys.log` on the box. The Caddyfile, units and
+scripts are still copied by hand and are not covered by it.
 
 ---
 
