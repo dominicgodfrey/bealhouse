@@ -40,6 +40,31 @@ func (q *Queries) AddPaymentToBooking(ctx context.Context, arg AddPaymentToBooki
 	return err
 }
 
+const bookingRoomTakenByAnother = `-- name: BookingRoomTakenByAnother :one
+SELECT EXISTS (
+  SELECT 1
+  FROM booking_rooms br
+  JOIN room_occupancy o
+    ON o.room_id = br.room_id
+   AND o.during && daterange(br.checkin, br.checkout, '[)')
+   AND o.booking_id IS DISTINCT FROM br.booking_id
+  WHERE br.booking_id = $1
+)::bool AS taken
+`
+
+// Whether anything other than this booking now occupies any of its nights.
+//
+// Asked before opening a payment for a pending booking (ADV-BOOK-2). Its hold
+// may have lapsed while the guest sat on the pay page, which the grace period
+// deliberately allows; but once somebody else has the room, a payment opened
+// now can only be taken and then sent back.
+func (q *Queries) BookingRoomTakenByAnother(ctx context.Context, bookingID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, bookingRoomTakenByAnother, bookingID)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
 const cancelBooking = `-- name: CancelBooking :exec
 UPDATE bookings
 SET status     = 'cancelled',
@@ -114,7 +139,7 @@ SELECT
   b.balance_charge_failed_at,
   b.payment_intent_id,
   g.email AS guest_email,
-  g.name  AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.code = $1
@@ -172,7 +197,7 @@ SELECT
   b.stripe_customer_id,
   b.stripe_payment_method_id,
   g.email AS guest_email,
-  g.name  AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'
@@ -333,9 +358,19 @@ func (q *Queries) MarkBalanceChargeFailed(ctx context.Context, id int64) error {
 }
 
 const promoteHoldToBooking = `-- name: PromoteHoldToBooking :execrows
-UPDATE room_occupancy
+WITH room_lock AS (
+  SELECT count(*) AS rooms
+  FROM (
+    SELECT pg_advisory_xact_lock(4771, h.room_id::int)
+    FROM room_occupancy h
+    WHERE h.booking_id = $1 AND h.kind = 'hold'
+    ORDER BY h.room_id
+  ) locked
+)
+UPDATE room_occupancy o
 SET kind = 'booking', expires_at = NULL
-WHERE booking_id = $1 AND kind = 'hold'
+FROM room_lock
+WHERE o.booking_id = $1 AND o.kind = 'hold'
 `
 
 // Turn the checkout hold into the stay itself.
@@ -345,6 +380,17 @@ WHERE booking_id = $1 AND kind = 'hold'
 // violate it. Doing both in one statement is what makes the promotion legal
 // without ever dropping the row — the room is never, for any instant,
 // unoccupied and available to somebody else.
+//
+// It takes the same per-room advisory lock CreateOccupancy does, first, and in
+// room-id order (ADV-BOOK-1). An UPDATE of a row the exclusion constraint
+// covers is checked against the constraint again, so without the lock a block
+// or a re-claim inserted in the same instant could wait on this promotion
+// while this promotion's re-check waited on it: a deadlock, which reached the
+// owner as an error on the block and the webhook as a 500. Under the lock the
+// insert simply queues behind the promotion and gets its clean 23P01.
+//
+// The count() is what makes every lock be taken before the row is touched,
+// whatever plan the join gets, rather than one per row as the update goes.
 func (q *Queries) PromoteHoldToBooking(ctx context.Context, bookingID *int64) (int64, error) {
 	result, err := q.db.Exec(ctx, promoteHoldToBooking, bookingID)
 	if err != nil {

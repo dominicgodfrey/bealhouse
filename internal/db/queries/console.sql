@@ -36,9 +36,9 @@ SELECT
   b.amount_paid_cents,
   b.balance_charge_at,
   b.balance_charge_failed_at,
-  g.name  AS guest_name,
+  coalesce(b.guest_name, g.name)::text  AS guest_name,
   g.email AS guest_email,
-  g.phone AS guest_phone,
+  coalesce(b.guest_phone, g.phone)::text AS guest_phone,
   coalesce((
     SELECT string_agg(r.name, ', ' ORDER BY r.sort_order)
     FROM booking_rooms br JOIN rooms r ON r.id = br.room_id
@@ -54,7 +54,7 @@ JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'
   AND b.checkin  <= sqlc.arg(on_date)::date
   AND b.checkout >= sqlc.arg(on_date)::date
-ORDER BY b.checkin, g.name;
+ORDER BY b.checkin, coalesce(b.guest_name, g.name)::text;
 
 -- The reservations list, with paid against total on every row.
 --
@@ -81,9 +81,9 @@ SELECT
   b.balance_charge_failed_at,
   b.created_at,
   g.id    AS guest_id,
-  g.name  AS guest_name,
+  coalesce(b.guest_name, g.name)::text  AS guest_name,
   g.email AS guest_email,
-  g.phone AS guest_phone,
+  coalesce(b.guest_phone, g.phone)::text AS guest_phone,
   coalesce((
     SELECT string_agg(r.name, ', ' ORDER BY r.sort_order)
     FROM booking_rooms br JOIN rooms r ON r.id = br.room_id
@@ -102,9 +102,9 @@ WHERE (sqlc.narg(from_date)::date IS NULL OR b.checkout >  sqlc.narg(from_date):
   -- matched.
   AND (sqlc.arg(query)::text = ''
        OR b.code  = upper(sqlc.arg(query)::text)
-       OR g.name  ILIKE '%' || sqlc.arg(query)::text || '%'
+       OR coalesce(b.guest_name, g.name)::text  ILIKE '%' || sqlc.arg(query)::text || '%'
        OR g.email ILIKE '%' || sqlc.arg(query)::text || '%'
-       OR g.phone ILIKE '%' || sqlc.arg(query)::text || '%')
+       OR coalesce(b.guest_phone, g.phone)::text ILIKE '%' || sqlc.arg(query)::text || '%')
   -- Failed charges first when asked for, because that is the one filter the
   -- owner reaches for to act rather than to look.
   AND (NOT sqlc.arg(only_flagged)::boolean OR b.balance_charge_failed_at IS NOT NULL)
@@ -144,7 +144,7 @@ SELECT
   o.booking_id,
   coalesce(b.code, '')::text   AS booking_code,
   coalesce(b.status, '')::text AS booking_status,
-  coalesce(g.name, '')::text   AS guest_name
+  coalesce(b.guest_name, g.name, '')::text AS guest_name
 FROM room_occupancy o
 LEFT JOIN bookings b ON b.id = o.booking_id
 LEFT JOIN guests   g ON g.id = b.guest_id

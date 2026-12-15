@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
 )
 
@@ -202,3 +203,48 @@ func TestOpenWithoutAProcessorRecordsNothing(t *testing.T) {
 var _ Gateway = (*spy)(nil)
 
 var _ = db.GetBookingForPaymentRow{}
+
+// A guest whose hold ran out while they were on the pay page, and whose room
+// has since gone to somebody else (ADV-BOOK-2). The booking is still pending —
+// a payment was started, so the sweeper leaves it for the grace period — and
+// the page still offers to pay. Opening a payment now charges them for a room
+// another guest has: the money lands, the stay is cancelled and every cent goes
+// back, less the processor's fee the inn never recovers.
+func TestOpenRefusesAPendingBookingWhoseRoomWentToSomebodyElse(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := held(t, ctx, tx)
+
+	if err := StartPayment(ctx, q, state(t, ctx, q, made.Code).ID, "pi_first_try"); err != nil {
+		t.Fatalf("starting payment: %v", err)
+	}
+	sweepHold(t, ctx, q, tx, made.Code)
+	if s := state(t, ctx, q, made.Code).Status; s != booking.StatusPending {
+		t.Fatalf("status %q after the sweep, want pending for the grace period", s)
+	}
+
+	// While the room is still free, paying is still the way back to it
+	// (decision #24): the late payment re-claims the room.
+	gw := &spy{}
+	if _, err := Open(ctx, q, gw, made.Code); err != nil {
+		t.Fatalf("opening while the room is still free: %v", err)
+	}
+
+	if _, err := booking.Create(ctx, tx, booking.Request{
+		RoomSlug:         "rose-chamber",
+		Checkin:          day(stayStart + 1),
+		Checkout:         day(stayEnd + 1),
+		Guests:           1,
+		Guest:            booking.Guest{Name: "Grace Hopper", Email: "grace@example.com", Phone: "603-555-0101"},
+		AcceptedPolicies: true,
+	}); err != nil {
+		t.Fatalf("another guest holding the room: %v", err)
+	}
+
+	gw = &spy{}
+	if _, err := Open(ctx, q, gw, made.Code); !errors.Is(err, ErrNotPayable) {
+		t.Errorf("opening once the room was somebody else's gave %v, want ErrNotPayable", err)
+	}
+	if len(gw.seen) != 0 {
+		t.Error("the processor was asked to charge for a room another guest holds")
+	}
+}

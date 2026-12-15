@@ -434,6 +434,11 @@ func insertBooking(
 	guestID int64,
 	chargeAt pgtype.Date,
 ) (string, int64, error) {
+	// The name and number go on the booking as well as the guest's row, which
+	// the next booking under the same address rewrites (ADV-BOOK-3).
+	name := strings.TrimSpace(req.Guest.Name)
+	phone := strings.TrimSpace(req.Guest.Phone)
+
 	// A code collision is a 1-in-a-billion event, so retrying beats widening
 	// the code or asking the guest to submit again.
 	var err error
@@ -460,6 +465,8 @@ func insertBooking(
 			BalanceDueCents:   room.Quote.BalanceCents,
 			BalanceChargeAt:   chargeAt,
 			PoliciesAccepted:  req.AcceptedPolicies,
+			GuestName:         &name,
+			GuestPhone:        &phone,
 		})
 		if err == nil {
 			return code, id, nil

@@ -126,6 +126,23 @@ WHERE id = sqlc.arg(id);
 -- name: CountBookingOccupancy :one
 SELECT count(*) FROM room_occupancy WHERE booking_id = sqlc.arg(booking_id);
 
+-- Whether anything other than this booking now occupies any of its nights.
+--
+-- Asked before opening a payment for a pending booking (ADV-BOOK-2). Its hold
+-- may have lapsed while the guest sat on the pay page, which the grace period
+-- deliberately allows; but once somebody else has the room, a payment opened
+-- now can only be taken and then sent back.
+-- name: BookingRoomTakenByAnother :one
+SELECT EXISTS (
+  SELECT 1
+  FROM booking_rooms br
+  JOIN room_occupancy o
+    ON o.room_id = br.room_id
+   AND o.during && daterange(br.checkin, br.checkout, '[)')
+   AND o.booking_id IS DISTINCT FROM br.booking_id
+  WHERE br.booking_id = sqlc.arg(booking_id)
+)::bool AS taken;
+
 -- Turn the checkout hold into the stay itself.
 --
 -- kind and expires_at have to move together: occupancy_holds_expire asserts
@@ -133,10 +150,31 @@ SELECT count(*) FROM room_occupancy WHERE booking_id = sqlc.arg(booking_id);
 -- violate it. Doing both in one statement is what makes the promotion legal
 -- without ever dropping the row — the room is never, for any instant,
 -- unoccupied and available to somebody else.
+--
+-- It takes the same per-room advisory lock CreateOccupancy does, first, and in
+-- room-id order (ADV-BOOK-1). An UPDATE of a row the exclusion constraint
+-- covers is checked against the constraint again, so without the lock a block
+-- or a re-claim inserted in the same instant could wait on this promotion
+-- while this promotion's re-check waited on it: a deadlock, which reached the
+-- owner as an error on the block and the webhook as a 500. Under the lock the
+-- insert simply queues behind the promotion and gets its clean 23P01.
+--
+-- The count() is what makes every lock be taken before the row is touched,
+-- whatever plan the join gets, rather than one per row as the update goes.
 -- name: PromoteHoldToBooking :execrows
-UPDATE room_occupancy
+WITH room_lock AS (
+  SELECT count(*) AS rooms
+  FROM (
+    SELECT pg_advisory_xact_lock(4771, h.room_id::int)
+    FROM room_occupancy h
+    WHERE h.booking_id = sqlc.arg(booking_id) AND h.kind = 'hold'
+    ORDER BY h.room_id
+  ) locked
+)
+UPDATE room_occupancy o
 SET kind = 'booking', expires_at = NULL
-WHERE booking_id = sqlc.arg(booking_id) AND kind = 'hold';
+FROM room_lock
+WHERE o.booking_id = sqlc.arg(booking_id) AND o.kind = 'hold';
 
 -- What the payment path needs to know about a booking.
 --
@@ -174,7 +212,7 @@ SELECT
   b.balance_charge_failed_at,
   b.payment_intent_id,
   g.email AS guest_email,
-  g.name  AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.code = sqlc.arg(code);
@@ -253,7 +291,7 @@ SELECT
   b.stripe_customer_id,
   b.stripe_payment_method_id,
   g.email AS guest_email,
-  g.name  AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'

@@ -20,7 +20,7 @@ INSERT INTO bookings (
   code, guest_id, status, checkin, checkout, guests,
   room_subtotal_cents, tax_cents, tax_rate_snapshot,
   total_cents, deposit_cents, balance_due_cents, balance_charge_at,
-  policies_accepted_at
+  policies_accepted_at, guest_name, guest_phone
 )
 VALUES (
   sqlc.arg(code),
@@ -39,7 +39,11 @@ VALUES (
   -- The database's clock, not Go's and certainly not the browser's. Inside the
   -- inserting transaction this is the transaction's start time, so it agrees
   -- with created_at and cannot be back-dated by a client.
-  CASE WHEN sqlc.arg(policies_accepted)::boolean THEN now() END
+  CASE WHEN sqlc.arg(policies_accepted)::boolean THEN now() END,
+  -- The name and number given for this stay, kept on it: the guest's row
+  -- takes whatever the next booking under the same address says (ADV-BOOK-3).
+  sqlc.arg(guest_name),
+  sqlc.arg(guest_phone)
 )
 RETURNING id;
 
@@ -78,8 +82,8 @@ SELECT
   b.balance_charge_failed_at,
   b.created_at,
   g.email AS guest_email,
-  g.name  AS guest_name,
-  g.phone AS guest_phone,
+  coalesce(b.guest_name, g.name)::text  AS guest_name,
+  coalesce(b.guest_phone, g.phone)::text AS guest_phone,
   hold.expires_at AS hold_expires_at
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
@@ -159,7 +163,7 @@ SELECT
   b.checkin,
   b.checkout,
   g.email AS guest_email,
-  g.name  AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'
