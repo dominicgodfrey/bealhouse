@@ -45,13 +45,30 @@ func serveSPA(dist fs.FS, meta *siteMeta) http.HandlerFunc {
 			return
 		}
 
+		// A file that is not there is a 404, never the document. Under /assets
+		// that is a stale tab asking for last deploy's chunk, which must fail as
+		// a missing script rather than as HTML the browser refuses to run as a
+		// module. Anywhere else, an address ending in a file name (favicon.ico,
+		// apple-touch-icon.png, an old wp-login.php) is a request for a file,
+		// and no route in the SPA is spelt like one.
+		if strings.HasPrefix(path, "assets/") || looksLikeFile(path) {
+			http.NotFound(w, r)
+			return
+		}
+
 		// Everything else is a client-side route and gets the document, with
 		// this route's head in it.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 
-		body := shell.render(r, meta)
+		body, found := shell.render(r, meta)
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		// An address that names nothing still gets the document, because that
+		// is what renders the SPA's "not found" page with a way back, but under
+		// a 404 so nothing indexes it as a page.
+		if !found {
+			w.WriteHeader(http.StatusNotFound)
+		}
 		// net/http drops the body of a HEAD response itself, so this is the
 		// same code path for both methods the fallback answers.
 		w.Write(body)
@@ -115,14 +132,27 @@ func newShell(index []byte) shell {
 	}
 }
 
-func (s shell) render(r *http.Request, meta *siteMeta) []byte {
+// looksLikeFile reports whether the last segment of a path has a file
+// extension. No route in web/src/main.tsx does, and room slugs and booking
+// codes are letters, digits and hyphens.
+func looksLikeFile(path string) bool {
+	last := path[strings.LastIndex(path, "/")+1:]
+	dot := strings.LastIndex(last, ".")
+	return dot > 0 && dot < len(last)-1
+}
+
+// render writes the document for a request, and reports whether the address
+// names a page at all (false means serve it under a 404).
+func (s shell) render(r *http.Request, meta *siteMeta) ([]byte, bool) {
 	if s.full != nil {
-		return s.full
+		return s.full, true
 	}
 
 	var head, body []byte
+	found := true
 	if meta != nil {
 		page := meta.forPath(r.Context(), canonicalPath(r.URL.Path))
+		found = !page.NotFound
 
 		rendered, err := page.render()
 		if err != nil {
@@ -143,7 +173,7 @@ func (s shell) render(r *http.Request, meta *siteMeta) []byte {
 	out = append(out, head...)
 	out = append(out, s.mid...)
 	out = append(out, body...)
-	return append(out, s.tail...)
+	return append(out, s.tail...), found
 }
 
 func notBuilt(w http.ResponseWriter, r *http.Request) {

@@ -133,6 +133,15 @@ type headMeta struct {
 	Canonical   string
 	Image       string
 
+	// NotFound says the address names nothing: a path no route in
+	// web/src/main.tsx matches, or a room slug that is not a room. The document
+	// is still served — it is what renders the SPA's own "not found" page, with
+	// the header and the way back — but under a 404, so a crawler drops the
+	// address instead of indexing a blank page, and an old WordPress link that
+	// nobody redirected shows up as a 404 in Search Console instead of a quiet
+	// soft one.
+	NotFound bool
+
 	// NoIndex covers everything that is not a marketing page: the console, the
 	// booking flow, a guest's own manage-booking link. None of it should be in
 	// a search index — the console because it is private, and the booking pages
@@ -189,10 +198,42 @@ func (s *siteMeta) forPath(ctx context.Context, path string) headMeta {
 		return s.policyPage(ctx, meta)
 	}
 
-	// The booking flow, the guest's own booking, and the console.
+	// The booking flow, the guest's own booking, and the console — and every
+	// address that is none of those, which is a 404 as well.
 	meta.NoIndex = true
 	meta.Canonical = ""
+	meta.NotFound = !spaRoute(path)
 	return meta
+}
+
+// spaRoute reports whether the SPA has a route for a path that forPath did not
+// already describe, mirroring the <Routes> in web/src/main.tsx. A path it does
+// not know is answered 404 (with the document, so the NotFound page renders).
+//
+// Lower-cased first because React Router matches case-insensitively: /Rooms is
+// the rooms page in the browser, so it must not be a 404 here. (It is noindex,
+// from the case-sensitive switch above, and has the lower-case canonical
+// nowhere — that is fine for an address nobody links to.) The console's own children are its business, so
+// everything under /admin is a route here; it is noindex and disallowed anyway.
+func spaRoute(path string) bool {
+	path = strings.ToLower(path)
+	if path == "/admin" || strings.HasPrefix(path, "/admin/") {
+		return true
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	switch len(parts) {
+	case 1:
+		switch parts[0] {
+		case "", "search", "health", "rooms", "restaurant", "events", "local-area", "about", "policies":
+			return true
+		}
+	case 2:
+		return parts[1] != "" &&
+			(parts[0] == "rooms" || parts[0] == "book" || parts[0] == "bookings" || parts[0] == "booking")
+	case 3:
+		return parts[0] == "bookings" && parts[1] != "" && parts[2] == "pay"
+	}
+	return false
 }
 
 // title composes "Rooms · The Beal House" for og:title, and leaves the home
@@ -369,6 +410,11 @@ func (s *siteMeta) crumbs(meta *headMeta, trail ...crumb) {
 }
 
 func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMeta {
+	// /rooms/:slug is one segment; anything deeper is no route at all, which
+	// needs no database to know.
+	if strings.Contains(slug, "/") {
+		return s.noSuchRoom(meta)
+	}
 	cards, ok := s.cards(ctx)
 	if !ok {
 		meta.Title = title("Rooms")
@@ -408,11 +454,18 @@ func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMet
 		return meta
 	}
 
-	// No such room. The API answers 404 for this slug, but the SPA fallback
-	// cannot — it has already committed to serving the document. Keeping it out
-	// of the index is the part that matters.
+	// No such room. Only said here, with the rooms read: a database that could
+	// not be reached (above) says nothing about whether the room exists.
+	return s.noSuchRoom(meta)
+}
+
+// noSuchRoom is the head for a room slug that names no room. The API answers
+// 404 for it and so does the document, which still carries the shell so the
+// page can say so and offer the rooms that do exist.
+func (s *siteMeta) noSuchRoom(meta headMeta) headMeta {
 	meta.Title = title("Rooms")
 	meta.NoIndex = true
+	meta.NotFound = true
 	meta.Canonical = ""
 	return meta
 }

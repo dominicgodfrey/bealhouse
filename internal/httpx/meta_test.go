@@ -46,12 +46,19 @@ func meta(t *testing.T, siteURL string) (*siteMeta, pgx.Tx) {
 // than a struct on the way there.
 func page(t *testing.T, m *siteMeta, path string) string {
 	t.Helper()
+	return document(t, m, path, http.StatusOK)
+}
+
+// document is page for an address expected to answer some other status — a 404
+// still carries the document, so the SPA can render its "not found" page.
+func document(t *testing.T, m *siteMeta, path string, status int) string {
+	t.Helper()
 
 	rec := httptest.NewRecorder()
 	serveSPA(testSPA(), m)(rec, httptest.NewRequest(http.MethodGet, path, nil))
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET %s answered %d, want 200", path, rec.Code)
+	if rec.Code != status {
+		t.Fatalf("GET %s answered %d, want %d", path, rec.Code, status)
 	}
 	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
 		t.Errorf("GET %s served %q, want HTML", path, got)
@@ -137,7 +144,7 @@ func TestEveryMarketingPageGetsItsOwnHead(t *testing.T) {
 func TestTheTabSaysTheSameThingOnEveryPage(t *testing.T) {
 	m, _ := meta(t, "https://bealhouse.test")
 
-	for _, path := range []string{"/", "/rooms", "/restaurant", "/events", "/about", "/local-area", "/policies", "/book", "/bookings/BH-ABCDEF", "/nowhere"} {
+	for _, path := range []string{"/", "/rooms", "/restaurant", "/events", "/about", "/local-area", "/policies", "/book/rose", "/bookings/BH-ABCDEF"} {
 		if got := only(t, titleTag, page(t, m, path), "<title>"); got != tabTitle {
 			t.Errorf("%s has the tab title %q, want %q", path, got, tabTitle)
 		}
@@ -353,13 +360,16 @@ func TestARoomPageDescribesThatRoomAtThePriceTheAPIQuotes(t *testing.T) {
 	}
 }
 
-// The SPA fallback has already committed to serving a document by the time the
-// slug turns out to be nothing, so it cannot 404. Keeping it out of the index
-// is the part that is still available.
+// A room slug that is not a room is a 404, with the document still served so
+// the page can say so and offer the rooms that exist — and out of the index
+// either way.
 func TestARoomThatDoesNotExistIsNotIndexed(t *testing.T) {
 	m, _ := meta(t, "https://bealhouse.test")
 
-	doc := page(t, m, "/rooms/no-such-room")
+	doc := document(t, m, "/rooms/no-such-room", http.StatusNotFound)
+	if !strings.Contains(doc, `<div id="root">`) {
+		t.Error("the 404 did not carry the document, so nothing can render the not-found page")
+	}
 	if robots := only(t, robotsTag, doc, "robots"); !strings.Contains(robots, "noindex") {
 		t.Errorf("an unknown room is marked %q, want noindex", robots)
 	}

@@ -3,11 +3,12 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { describeBeds } from '../components/RoomCard'
 import { PriceBreakdown } from '../components/PriceBreakdown'
-import { fetchRoom } from '../lib/api'
+import { ApiError, fetchRoom } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
 import { useAsync } from '../lib/useAsync'
 import { Gallery, fromRoomPhotos } from '../components/Gallery'
+import { NotFoundNote } from './NotFound'
 
 /**
  * One room, with or without dates.
@@ -31,7 +32,16 @@ export function Room() {
   return (
     <Layout>
       {room.loading && <Loading what="the room" />}
-      {room.error && <ErrorNote error={room.error} />}
+      {/* The server has already answered this address with a 404; the page
+          says the same thing in words and offers the rooms that do exist. */}
+      {room.error instanceof ApiError && room.error.status === 404 ? (
+        <NotFoundNote
+          heading="We couldn't find that room"
+          text="It may have been renamed, or the address may have a typo in it."
+        />
+      ) : (
+        room.error && <ErrorNote error={room.error} />
+      )}
 
       {room.data && (
         <article className="flex flex-col gap-8">

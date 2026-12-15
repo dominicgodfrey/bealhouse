@@ -28,6 +28,7 @@ import { Held } from './routes/Held'
 import { Home } from './routes/Home'
 import { LocalArea } from './routes/LocalArea'
 import { Manage } from './routes/Manage'
+import { NotFound } from './routes/NotFound'
 import { Pay } from './routes/Pay'
 import { Policies } from './routes/Policies'
 import { Restaurant } from './routes/Restaurant'
@@ -138,6 +139,13 @@ createRoot(root).render(
         </Route>
 
         <Route path="/health" element={<Health />} />
+
+        {/*
+          Anything else. The server answers it with a 404 and this same
+          document (internal/httpx/spa.go), so the guest gets the header and a
+          way on, and a crawler gets a status that says there is nothing here.
+        */}
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </BrowserRouter>
   </StrictMode>,
