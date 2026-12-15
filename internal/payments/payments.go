@@ -495,8 +495,19 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
+	code := strings.ToUpper(strings.TrimSpace(in.BookingCode))
 
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(in.BookingCode)))
+	// The row lock Cancel takes, for the same reason RecordCharge takes it: the
+	// flag below is decided from the status read next, and a status read while
+	// a cancellation is still committing is one that cancellation has already
+	// changed.
+	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
+		return Result{}, ErrBookingNotFound
+	} else if err != nil {
+		return Result{}, fmt.Errorf("payments: locking booking %q: %w", in.BookingCode, err)
+	}
+
+	found, err := q.GetBookingForPayment(ctx, code)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Result{}, ErrBookingNotFound
 	}
@@ -521,7 +532,12 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 		}
 	}
 
-	if in.Kind == KindBalance && in.OffSession && !found.BalanceChargeFailedAt.Valid {
+	// Only on a stay still to come. The T-7 job read the stay as confirmed
+	// before it called the processor, and a guest who cancelled while the card
+	// was being refused owes nothing: telling them the balance was refused, and
+	// the inn that it is outstanding, invites a payment for a stay that is off.
+	if in.Kind == KindBalance && in.OffSession && !found.BalanceChargeFailedAt.Valid &&
+		found.Status == booking.StatusConfirmed {
 		if err := flagRefusedBalance(ctx, q, found, in.OwnerEmail); err != nil {
 			return Result{}, err
 		}

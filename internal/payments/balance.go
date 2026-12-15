@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"bealhouse/internal/booking"
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 )
@@ -173,9 +174,17 @@ func flagUncollectable(ctx context.Context, beginner Beginner, d Due, ownerEmail
 
 	q := db.New(tx)
 
+	// Locked and re-read, as RecordFailure does: the scan that found this stay
+	// due ran before this transaction, and a stay cancelled since owes nothing.
+	if _, err := q.LockBooking(ctx, d.Code); err != nil {
+		return fmt.Errorf("payments: locking booking %q: %w", d.Code, err)
+	}
 	found, err := q.GetBookingForPayment(ctx, d.Code)
 	if err != nil {
 		return fmt.Errorf("payments: loading booking %q: %w", d.Code, err)
+	}
+	if found.Status != booking.StatusConfirmed || found.BalanceChargeFailedAt.Valid {
+		return nil
 	}
 	if err := flagRefusedBalance(ctx, q, found, ownerEmail); err != nil {
 		return err
