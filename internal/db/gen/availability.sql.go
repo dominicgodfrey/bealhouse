@@ -179,15 +179,18 @@ WHERE r.max_occupancy >= $3::int
   )
 GROUP BY r.id
 HAVING count(*) = ($2::date - $1::date)
-   AND ($2::date - $1::date)
-       >= max(c.min_stay) FILTER (WHERE c.date = $1::date)
+   -- The owner's manual bookings may be a single night whatever the minimum.
+   AND ($4::bool
+        OR ($2::date - $1::date)
+           >= max(c.min_stay) FILTER (WHERE c.date = $1::date))
 ORDER BY r.sort_order
 `
 
 type SearchAvailabilityParams struct {
-	Checkin  pgtype.Date
-	Checkout pgtype.Date
-	Guests   int32
+	Checkin       pgtype.Date
+	Checkout      pgtype.Date
+	Guests        int32
+	IgnoreMinStay bool
 }
 
 type SearchAvailabilityRow struct {
@@ -219,7 +222,12 @@ type SearchAvailabilityRow struct {
 // maximum across the stay: a 3-night holiday season should stop a booking that
 // starts inside it, not one that merely passes through.
 func (q *Queries) SearchAvailability(ctx context.Context, arg SearchAvailabilityParams) ([]SearchAvailabilityRow, error) {
-	rows, err := q.db.Query(ctx, searchAvailability, arg.Checkin, arg.Checkout, arg.Guests)
+	rows, err := q.db.Query(ctx, searchAvailability,
+		arg.Checkin,
+		arg.Checkout,
+		arg.Guests,
+		arg.IgnoreMinStay,
+	)
 	if err != nil {
 		return nil, err
 	}

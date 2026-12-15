@@ -38,8 +38,10 @@ WHERE r.max_occupancy >= sqlc.arg(guests)::int
   )
 GROUP BY r.id
 HAVING count(*) = (sqlc.arg(checkout)::date - sqlc.arg(checkin)::date)
-   AND (sqlc.arg(checkout)::date - sqlc.arg(checkin)::date)
-       >= max(c.min_stay) FILTER (WHERE c.date = sqlc.arg(checkin)::date)
+   -- The owner's manual bookings may be a single night whatever the minimum.
+   AND (sqlc.arg(ignore_min_stay)::bool
+        OR (sqlc.arg(checkout)::date - sqlc.arg(checkin)::date)
+           >= max(c.min_stay) FILTER (WHERE c.date = sqlc.arg(checkin)::date))
 ORDER BY r.sort_order;
 
 -- Every night in the window that is actually sellable, per room: priced by the

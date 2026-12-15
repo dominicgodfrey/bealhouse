@@ -138,8 +138,8 @@ export function NewBooking() {
         </Button>
 
         <p className="text-sm text-neutral-600">
-          If the room is not actually free, or the stay is shorter than the minimum for those
-          nights, this is refused, by the same check the website runs.
+          If the room is not actually free, this is refused, by the same check the website runs.
+          The minimum stay does not apply here: a single night is fine.
         </p>
       </Card>
     </Screen>

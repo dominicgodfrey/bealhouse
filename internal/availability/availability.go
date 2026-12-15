@@ -34,6 +34,10 @@ type Request struct {
 	Checkin  time.Time
 	Checkout time.Time
 	Guests   int
+
+	// Owner is the console taking a booking by hand: any length of stay from one
+	// night. Never set from a public request.
+	Owner bool
 }
 
 type Bed struct {
@@ -120,6 +124,8 @@ func Search(ctx context.Context, q *db.Queries, req Request) (Result, error) {
 		Checkin:  pgtype.Date{Time: req.Checkin, Valid: true},
 		Checkout: pgtype.Date{Time: req.Checkout, Valid: true},
 		Guests:   int32(req.Guests),
+
+		IgnoreMinStay: req.Owner,
 	})
 	if err != nil {
 		return Result{}, fmt.Errorf("availability: searching: %w", err)

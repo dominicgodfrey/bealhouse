@@ -215,6 +215,16 @@ func TestSingleNightStaysAreRejected(t *testing.T) {
 	}
 }
 
+// The owner taking a booking by hand is not held to the minimum stay.
+func TestTheOwnerMayBookASingleNight(t *testing.T) {
+	ctx, q := setup(t)
+
+	res := search(t, ctx, q, Request{Checkin: day(30), Checkout: day(31), Guests: 1, Owner: true})
+	if len(res.Rooms) == 0 {
+		t.Error("a one-night stay taken by the owner returned nothing")
+	}
+}
+
 // Decision #27: a stay longer than a month is a conversation with the owner,
 // not something the engine sells. The boundary is settings-driven, so this
 // reads it rather than hardcoding 31.

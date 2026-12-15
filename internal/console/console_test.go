@@ -187,6 +187,25 @@ func TestAManualBookingIsConfirmedAndHasNeitherHoldNorScheduledCharge(t *testing
 	}
 }
 
+// The season's minimum stay is the website's rule: a phone booking may be one night.
+func TestAManualBookingCanBeASingleNight(t *testing.T) {
+	o, tx := ops(t)
+	ctx := context.Background()
+	name, email, phone := guest(t)
+
+	if _, err := o.CreateBooking(ctx, console.ManualBooking{
+		RoomSlug: firstRoomSlug(t, tx),
+		Checkin:  date(0),
+		Checkout: date(1),
+		Guests:   1,
+		Name:     name,
+		Email:    email,
+		Phone:    phone,
+	}); err != nil {
+		t.Fatalf("a one-night manual booking was refused: %v", err)
+	}
+}
+
 // A booking taken on the phone earns the guest the same confirmation as one
 // taken on the website — and the owner the same copy of it.
 //

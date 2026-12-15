@@ -112,8 +112,10 @@ type Request struct {
 	ExpectedTotalCents int64
 
 	// Manual is the owner writing down a reservation they took on the phone,
-	// from the admin console. It changes three things and nothing else:
+	// from the admin console. It changes these things and nothing else:
 	//
+	//   - The stay may be any length from one night: the season's minimum stay
+	//     is a rule for the website, and the owner on the phone decides.
 	//   - The booking is confirmed rather than pending. Nobody is going to pay
 	//     for it in a browser, so there is no checkout to hold a room for.
 	//   - Its occupancy row is a 'booking' rather than a 'hold', so it has no
@@ -249,6 +251,7 @@ func Create(ctx context.Context, beginner Beginner, req Request) (Booking, error
 		Checkin:  req.Checkin,
 		Checkout: req.Checkout,
 		Guests:   req.Guests,
+		Owner:    req.Manual,
 	})
 	if err != nil {
 		return Booking{}, err
