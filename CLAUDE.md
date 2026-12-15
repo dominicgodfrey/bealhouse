@@ -231,9 +231,11 @@ them in parallel against one shared database, so:
   transaction, so two packages claiming rooms in different orders is an AB-BA
   deadlock — the suite failed about one full parallel run in four, in whichever
   package lost, reporting `25P02` ("current transaction is aborted") rather than
-  a deadlock. `availability` and `console` are the two. **Nothing in the
-  application does this**: a booking claims exactly one room, which is what
-  makes the advisory lock sufficient there.
+  a deadlock. `availability` and `console` are the two. **One thing in the
+  application does this, and always in room-id order**: blocking every room
+  (`console.BlockAll`, one transaction). Everything else claims exactly one
+  room, which is what makes the advisory lock sufficient; a second multi-room
+  claim has to take the same order or it can deadlock against that one.
 
   **The today+30 window is the soft spot.** The date picker opens on the current
   month, so clicking through the booking flow by hand lands a real hold right in

@@ -181,9 +181,10 @@ func hurry(ctx context.Context, tx pgx.Tx) {
 
 // When a deadlock does happen, the caller has to be told it was a deadlock.
 //
-// Nothing in the application claims two rooms in one transaction — a booking
-// claims exactly one, which is what makes the per-room advisory lock sufficient
-// — but two transactions doing it in opposite orders is an AB-BA deadlock, and
+// The application claims several rooms in one transaction in only one place,
+// blocking every room, and does it in room-id order; everything else claims
+// exactly one, which is what makes the per-room advisory lock sufficient. But
+// two transactions doing it in opposite orders is an AB-BA deadlock, and
 // that is the shape two test fixtures hit about one full run of the suite in
 // four.
 //

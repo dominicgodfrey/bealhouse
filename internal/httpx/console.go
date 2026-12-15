@@ -95,6 +95,7 @@ func mountConsole(in chi.Router, ops *console.Ops) {
 
 	in.Get("/calendar", consoleCalendar(ops))
 	in.Post("/blocks", consoleBlock(ops))
+	in.Post("/blocks/all", consoleBlockAll(ops))
 	in.Delete("/blocks/{id}", consoleUnblock(ops))
 
 	in.Get("/rates", consoleRates(ops))
@@ -350,6 +351,26 @@ func consoleBlock(ops *console.Ops) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+	}
+}
+
+// consoleBlockAll answers 200 with what it did room by room, even when that
+// was nothing: a room something already has is a result to report, not an
+// error, and the screen has to show which rooms are now off sale either way.
+func consoleBlockAll(ops *console.Ops) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in console.NewBlock
+		if err := decodeBody(w, r, &in); err != nil {
+			consoleError(w, r, err)
+			return
+		}
+
+		done, err := ops.BlockAll(r.Context(), in)
+		if err != nil {
+			consoleError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, done)
 	}
 }
 
