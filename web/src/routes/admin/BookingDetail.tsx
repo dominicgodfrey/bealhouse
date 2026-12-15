@@ -164,7 +164,11 @@ function Quote({ detail }: { detail: Detail }) {
           <Line label="Still outstanding" cents={stay.outstandingCents} strong />
         )}
 
-        {stay.balanceChargeOn ? (
+        {stay.status === 'cancelled' || stay.status === 'expired' ? (
+          <p className="text-sm text-neutral-600">
+            This stay is not going ahead, so nothing more will be charged.
+          </p>
+        ) : stay.balanceChargeOn ? (
           <p className="text-sm text-neutral-600">
             {stay.chargeFailed
               ? `The saved card was refused for the balance due on ${formatShort(stay.balanceChargeOn)}.`

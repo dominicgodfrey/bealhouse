@@ -69,7 +69,7 @@ type Stay struct {
 
 func stayFromSearch(r db.SearchBookingsRow) Stay {
 	created := r.CreatedAt
-	return Stay{
+	return owed(Stay{
 		Code:             r.Code,
 		Status:           r.Status,
 		Checkin:          day(r.Checkin),
@@ -87,7 +87,25 @@ func stayFromSearch(r db.SearchBookingsRow) Stay {
 		BalanceChargeOn:  day(r.BalanceChargeAt),
 		ChargeFailed:     instant(r.BalanceChargeFailedAt),
 		CreatedAt:        &created,
+	})
+}
+
+// owed drops what a stay that is not going ahead no longer owes.
+//
+// The columns behind these three outlive the stay: a cancellation leaves the
+// charge date and the refusal timestamp where they were, and the total less
+// what was collected is still a positive number. Read as they stand, a stay
+// the guest cancelled after their card was refused showed in red as a debt to
+// chase, with its balance "coming off the saved card" on a date no job will
+// ever charge (P3-OWNER-1). What was collected stays, since that is history.
+func owed(s Stay) Stay {
+	if s.Status == booking.StatusConfirmed || s.Status == booking.StatusPending {
+		return s
 	}
+	s.OutstandingCents = 0
+	s.BalanceChargeOn = ""
+	s.ChargeFailed = nil
+	return s
 }
 
 func outstanding(total, paid int64) int64 {
@@ -312,7 +330,7 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 	}
 
 	out := BookingDetail{
-		Stay: Stay{
+		Stay: owed(Stay{
 			Code:             full.Code,
 			Status:           full.Status,
 			Checkin:          full.Checkin,
@@ -328,7 +346,7 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 			OutstandingCents: outstanding(full.Quote.TotalCents, row.AmountPaidCents),
 			BalanceChargeOn:  full.BalanceChargeOn,
 			ChargeFailed:     instant(row.BalanceChargeFailedAt),
-		},
+		}),
 		Rooms:         full.Rooms,
 		Quote:         full.Quote,
 		Payments:      []Payment{},
