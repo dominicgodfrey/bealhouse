@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 
 import {
   cancelStay,
@@ -13,6 +13,7 @@ import { formatLong, formatShort } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
+import type { CardTaken } from './Collect'
 import {
   Aside,
   Button,
@@ -21,6 +22,7 @@ import {
   Field,
   Input,
   Money,
+  Saved,
   Screen,
   Section,
   StatusPill,
@@ -42,6 +44,9 @@ export function BookingDetail() {
   const { code = '' } = useParams()
   const { refresh } = useConsole()
   const [nonce, reload] = useReload()
+
+  // Set when the card form has just taken a payment for this booking.
+  const cardTaken = (useLocation().state as CardTaken | null) ?? null
 
   const booking = useAsync(() => fetchStay(code), [code, nonce])
 
@@ -72,7 +77,12 @@ export function BookingDetail() {
         <>
           <Stay detail={booking.data} />
           <Quote detail={booking.data} />
-          <Collecting detail={booking.data} onSignedOut={refresh} />
+          <Collecting
+            detail={booking.data}
+            cardTaken={cardTaken}
+            onCheckAgain={reload}
+            onSignedOut={refresh}
+          />
           <Ledger detail={booking.data} />
           <Cancel detail={booking.data} onDone={reload} onSignedOut={refresh} />
           <Refund detail={booking.data} onDone={reload} onSignedOut={refresh} />
@@ -207,7 +217,17 @@ function Line({ label, cents, strong }: { label: string; cents: number; strong?:
  * charge is still to come needs no button, and offering one would be how a
  * guest ends up paying twice.
  */
-function Collecting({ detail, onSignedOut }: { detail: Detail; onSignedOut: () => void }) {
+function Collecting({
+  detail,
+  cardTaken,
+  onCheckAgain,
+  onSignedOut,
+}: {
+  detail: Detail
+  cardTaken: CardTaken | null
+  onCheckAgain: () => void
+  onSignedOut: () => void
+}) {
   const { stay } = detail
   const [working, setWorking] = useState(false)
   const [sent, setSent] = useState(false)
@@ -218,7 +238,36 @@ function Collecting({ detail, onSignedOut }: { detail: Detail; onSignedOut: () =
     stay.outstandingCents > 0 &&
     (!stay.balanceChargeOn || !!stay.chargeFailed)
 
+  if (cardTaken && (cardTaken.recorded || !collectable)) {
+    return (
+      <Saved>
+        <Money cents={cardTaken.cardTakenCents} /> taken on the card and recorded against the
+        booking.
+      </Saved>
+    )
+  }
+
   if (!collectable) return null
+
+  // The card went through but Stripe has not yet told the inn, so the money
+  // still reads as outstanding. Offering to take it again here is how a guest
+  // gets charged twice.
+  if (cardTaken) {
+    return (
+      <Section title="Collecting what is owed">
+        <Card>
+          <p className="text-sm">
+            <Money cents={cardTaken.cardTakenCents} /> was taken on the card. Stripe has not
+            confirmed it to the inn yet, so it still shows as outstanding; it normally arrives
+            within a few minutes. Do not take it again.
+          </p>
+          <div>
+            <Button onClick={onCheckAgain}>Check again</Button>
+          </div>
+        </Card>
+      </Section>
+    )
+  }
 
   async function send() {
     setWorking(true)
