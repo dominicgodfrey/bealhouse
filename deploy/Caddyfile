@@ -7,8 +7,13 @@
 #     BEAL_DOMAIN=new.thebealhouse.com   (staging, today)
 #     BEAL_DOMAIN=thebealhouse.com       (after the swap)
 #
-# `caddy validate --config /etc/caddy/Caddyfile` checks this file before a
-# reload; `systemctl reload caddy` applies it without dropping connections.
+# Validate before a reload, with the domain loaded the way the unit loads it —
+# a bare `caddy validate` has no BEAL_ADMIN_EMAIL and fails on the `email` line
+# below:
+#
+#     sudo bash -c 'set -a; . /etc/default/caddy; caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile'
+#
+# `systemctl reload caddy` then applies it without dropping connections.
 
 {
 	# Where Let's Encrypt sends expiry warnings. Set it, or the first anybody
@@ -112,8 +117,9 @@ www.{$BEAL_DOMAIN} {
 # it, for a year: the last manage links sent from staging stay valid until
 # thirty days after their checkout.
 #
-# Unvalidated here (no caddy binary in the environment that wrote it); run
-# `caddy validate --config /etc/caddy/Caddyfile` after uncommenting.
+# Both shapes (staging, with the www block commented out, and this one
+# uncommented) validated with Caddy 2.6.2 on 2026-12-15, for both values of
+# BEAL_DOMAIN; still validate on the box after uncommenting, as above.
 #
 # new.{$BEAL_DOMAIN} {
 # 	redir https://{$BEAL_DOMAIN}{uri} permanent
