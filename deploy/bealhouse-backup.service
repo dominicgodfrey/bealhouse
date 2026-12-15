@@ -19,6 +19,13 @@ EnvironmentFile=-/etc/bealhouse/backup.env
 
 ExecStart=/usr/local/share/bealhouse/backup.sh
 
+# Every set holds every guest's name, email, phone and Stripe customer id. The
+# default 0022 left them 0644 in a 0755 directory, readable by caddy, postgres
+# and every other local account; 0077 makes each new set the service user's
+# alone. Sets made before this line keep their old modes until they age out,
+# so tighten the top directory once by hand (deploy/README.md).
+UMask=0077
+
 # ProtectSystem=strict leaves everything read-only, which is right for a job
 # that only reads the database and MEDIA_DIR. This is the one place it writes.
 # Created during provisioning; see deploy/README.md.

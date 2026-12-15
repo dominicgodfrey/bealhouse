@@ -145,7 +145,7 @@ sudo -u postgres psql -d bealhouse -c 'CREATE EXTENSION IF NOT EXISTS btree_gist
 
 ```bash
 install -d -o bealhouse -g bealhouse /var/lib/bealhouse/media
-install -d -o bealhouse -g bealhouse /var/backups/bealhouse
+install -d -o bealhouse -g bealhouse -m 0700 /var/backups/bealhouse
 install -d -o root -g root -m 0755 /usr/local/share/bealhouse
 install -d -o root -g root -m 0750 /etc/bealhouse
 ```
@@ -415,6 +415,24 @@ chosen there is nothing for it to talk to:
 ```bash
 apt install -y rclone
 sudo -u bealhouse rclone config      # writes ~bealhouse/.config/rclone
+```
+
+**Make the remote an rclone `crypt` remote** layered over the bucket, not the
+bucket itself. Every set holds every guest's name, email and phone, and a
+plain copy puts them in clear on somebody else's disk. Where the crypt
+password lives (a password manager the owner can reach, not only this box) is
+the decision to make when the destination is chosen: a key that exists only
+on the server is lost with the server, which is the one case the off-box copy
+is for. A key that cannot delete, or object lock, keeps a compromised box from
+taking the copies with it.
+
+**Sets are private to the service account.** The backup unit runs with
+`UMask=0077`, so each new set is 0700/0600. A box provisioned before that line
+has a 0755 top directory and older sets that are world-readable until they age
+out; tighten it once:
+
+```bash
+sudo chmod 0700 /var/backups/bealhouse
 ```
 
 Do both, or neither. `backup.sh` runs under `set -e`, so a `BACKUP_REMOTE` set
