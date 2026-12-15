@@ -104,6 +104,10 @@ const (
 	// confirmed room the inn was paid a dollar for, and one comparison against
 	// a number already in the row is a cheap thing to be sure about.
 	Underpaid Outcome = "underpaid"
+
+	// Refunded means a refund was written to the ledger. It says nothing about
+	// the stay, which a refund leaves exactly as it found it.
+	Refunded Outcome = "refunded"
 )
 
 // Charge is a successful payment as the webhook describes it.
@@ -466,8 +470,14 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
 }
 
-// RecordRefund writes a refund down, cancels the stay and puts the room back on
-// sale.
+// RecordRefund writes a refund down, and nothing else.
+//
+// **It does not cancel the stay or release the room.** A refund is not always a
+// cancellation: the console's manual refund is for a no-show, a shortened stay
+// or a goodwill gesture, and a $20 gesture on a stay still to come must leave
+// the guest their room. The two paths that do cancel — Cancel and refundDue —
+// release the room and cancel the booking in their own transaction, before the
+// refund is even queued, so nothing here needs to repeat it.
 //
 // The amount is decided by the caller from pricing.Refund, which derives it from
 // what was actually collected. It is not subtracted from amount_paid_cents:
@@ -520,13 +530,6 @@ func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{}, fmt.Errorf("payments: recording the refund: %w", err)
 	}
 
-	if _, err := q.ReleaseBookingOccupancy(ctx, &found.ID); err != nil {
-		return Result{}, fmt.Errorf("payments: releasing the room: %w", err)
-	}
-	if err := q.CancelBooking(ctx, found.ID); err != nil {
-		return Result{}, fmt.Errorf("payments: cancelling the booking: %w", err)
-	}
-
 	// No mail here, deliberately. This runs once per intent being refunded, so a
 	// stay that paid a deposit and then a balance would get two "your stay is
 	// cancelled" messages, each naming a fraction of the money. The guest is told
@@ -537,7 +540,7 @@ func RecordRefund(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{}, fmt.Errorf("payments: committing: %w", err)
 	}
 	return Result{
-		Outcome:     RefundDue,
+		Outcome:     Refunded,
 		BookingID:   found.ID,
 		Code:        found.Code,
 		RefundCents: in.AmountCents,

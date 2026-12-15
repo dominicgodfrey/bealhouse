@@ -1159,6 +1159,12 @@ there is a person on the other end who is allowed to do things a guest cannot.
   whole ledger" on purpose (decision #24's penalty-free path), but an owner
   leaving the amount box empty means *nothing*, and the gap between the two
   readings is a whole stay's money.
+- **A refund does not cancel.** `RecordRefund` writes the ledger row and
+  nothing else. The two paths that cancel — `Cancel` and `refundDue` — release
+  the room and cancel the booking in their own transaction; the console's
+  "Refund without cancelling" (a no-show, a shortened stay, a gesture) must
+  leave a stay still to come exactly as booked.
+  `TestAPartialRefundLeavesAConfirmedStayBooked` guards it.
 - **The menu, the events list and a room's photos save as whole documents** in
   one transaction. That is how they are edited — reordered, moved between
   sections, repriced across a whole course in one sitting — and reconciling it as

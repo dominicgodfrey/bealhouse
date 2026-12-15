@@ -100,10 +100,10 @@ func Refund(ctx context.Context, beginner Beginner, gw Gateway, code string, tar
 			return fmt.Errorf("payments: refunding %s: %w", code, err)
 		}
 
-		// RecordRefund writes the row, cancels the stay and releases the room.
-		// The last two are already true here and are idempotent; the row is what
-		// this call is for, and its unique index is what makes running the whole
-		// job again cost nothing.
+		// RecordRefund writes the row and leaves the stay alone: a refund that
+		// came with a cancellation already cancelled it, and one that did not
+		// (the console's manual refund) must not. The row's unique index is what
+		// makes running the whole job again cost nothing.
 		if _, err := RecordRefund(ctx, beginner, Charge{
 			BookingCode: code,
 			StripeID:    refundID,

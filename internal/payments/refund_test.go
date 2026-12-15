@@ -222,3 +222,31 @@ func queuedRefunds(t *testing.T, ctx context.Context, tx pgx.Tx, code string) in
 }
 
 var _ Gateway = (*refunder)(nil)
+
+// The console's "Refund without cancelling" — a goodwill gesture, a no-show, a
+// shortened stay — runs this job with an amount. It must send the money and
+// leave the guest their room: a stay still to come that came back on sale
+// would be sold to somebody else while its guest is still on the way.
+func TestAPartialRefundLeavesAConfirmedStayBooked(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := confirmed(t, ctx, tx)
+
+	gw := &refunder{}
+	if err := Refund(ctx, tx, gw, made.Code, 2000); err != nil {
+		t.Fatalf("refunding $20: %v", err)
+	}
+	if len(gw.seen) != 1 || gw.seen[0].AmountCents != 2000 {
+		t.Fatalf("sent %+v, want one refund of 2000", gw.seen)
+	}
+
+	after := state(t, ctx, q, made.Code)
+	if after.Status != booking.StatusConfirmed {
+		t.Errorf("status %q after a $20 refund, want the stay still confirmed", after.Status)
+	}
+	if kinds := occupancyKinds(t, ctx, tx, after.ID); len(kinds) != 1 || kinds[0] != "booking" {
+		t.Errorf("occupancy %v after a $20 refund, want the room still the guest's", kinds)
+	}
+	if got := queuedMail(t, ctx, tx, email.CancellationRefund, made.Code); len(got) != 0 {
+		t.Errorf("%d cancellation emails for a stay nobody cancelled", len(got))
+	}
+}
