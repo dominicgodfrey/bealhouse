@@ -157,10 +157,17 @@ function CancelPanel({
         <Row label="Refund to your card" value={formatCents(refund.refundCents)} strong />
       </dl>
 
+      {/*
+        A stay booked by telephone may have had nothing paid on it, and then
+        neither sentence about the money is true: there is no deposit to
+        forfeit and nothing for the processor to have kept.
+      */}
       <p className="text-sm text-neutral-600">
-        {refund.late
-          ? 'Cancelling within seven days of arrival forfeits the deposit.'
-          : 'Cancelling this far ahead refunds everything paid, less what the card processor kept.'}
+        {refund.paidCents === 0
+          ? 'Nothing has been paid on this booking, so cancelling it costs nothing.'
+          : refund.late
+            ? 'Cancelling within seven days of arrival forfeits the deposit.'
+            : 'Cancelling this far ahead refunds everything paid, less what the card processor kept.'}
       </p>
 
       {error && <ErrorNote error={error} />}
@@ -203,6 +210,10 @@ function CancelPanel({
  * The money is returned by a queued job rather than by the request that
  * cancelled the stay, so this says the refund is on its way rather than that it
  * has landed — which is also true of the days a card takes to show it.
+ *
+ * The terms are named rather than pointed at: the panel that showed them goes
+ * away the moment the stay is cancelled, so "the terms above" pointed at
+ * nothing.
  */
 function Cancelled({ refund }: { refund: RefundPreview }) {
   return (
@@ -210,7 +221,9 @@ function Cancelled({ refund }: { refund: RefundPreview }) {
       Your booking is cancelled.{' '}
       {refund.refundCents > 0
         ? `${formatCents(refund.refundCents)} is on its way back to the card you paid with; it usually takes a few days to appear.`
-        : 'Nothing is being refunded, in line with the cancellation terms above.'}{' '}
+        : refund.paidCents === 0
+          ? 'Nothing had been paid, so there is nothing to refund.'
+          : 'Nothing is being refunded, in line with the cancellation terms you booked with.'}{' '}
       We have emailed you a copy.
     </p>
   )
