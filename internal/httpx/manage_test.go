@@ -424,3 +424,24 @@ func TestTheGuestPagesSayWhatIsPaidAndWhatIsComing(t *testing.T) {
 		})
 	}
 }
+
+// A link that no longer works sends the guest to the inn and promises nothing
+// the inn cannot do. It used to say the inn could send a new link, and the
+// console has no way to.
+func TestARefusedLinkPromisesNoNewLink(t *testing.T) {
+	_, _, q, made, _ := manageable(t)
+	links := booking.NewLinks(linkSecret)
+
+	rec := call(t, manageBooking(q, links), http.MethodGet, made.Code,
+		links.Sign(made.Code, time.Now().Add(-time.Minute)))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("answered %d, want 403", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "new one") || strings.Contains(body, "new link") {
+		t.Errorf("the refusal promises a new link nothing can send: %s", body)
+	}
+	if !strings.Contains(body, "get in touch with the inn") {
+		t.Errorf("the refusal does not say who to ask: %s", body)
+	}
+}
