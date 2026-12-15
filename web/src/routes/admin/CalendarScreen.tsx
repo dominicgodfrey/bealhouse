@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
+import { ApiError } from '../../lib/api'
+
 import {
   createBlock,
   fetchGrid,
@@ -173,6 +175,9 @@ function Cell({ span }: { span: Occupancy }) {
  * morning it frees up, not the last night blocked — and the form says so rather
  * than leaving the owner to discover it by blocking one night too few.
  */
+/** The room choice that blocks every room at once. No room has this id. */
+const ALL_ROOMS = -1
+
 function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => void }) {
   const { refresh } = useConsole()
 
@@ -192,8 +197,24 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
   async function add() {
     setWorking(true)
     setError(null)
+    // "Every room" is one ordinary block per room, so each still goes through
+    // the server's check; a room something already holds is skipped and named.
+    const targets = form.roomId === ALL_ROOMS ? rooms : rooms.filter((r) => r.id === form.roomId)
+    const skipped: string[] = []
     try {
-      await createBlock(form)
+      for (const room of targets) {
+        try {
+          await createBlock({ ...form, roomId: room.id })
+        } catch (err) {
+          // Only a refusal (a 4xx other than signed-out) is a room to skip.
+          const refused = err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 401
+          if (targets.length === 1 || !refused) throw err
+          skipped.push(room.name)
+        }
+      }
+      if (skipped.length > 0) {
+        setError(new Error(`Not blocked, because something already has them for part of those dates: ${skipped.join(', ')}.`))
+      }
       setForm((f) => ({ ...f, reason: '' }))
       onChanged()
     } catch (err) {
@@ -230,6 +251,7 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
             onChange={(e) => setForm((f) => ({ ...f, roomId: Number(e.target.value) }))}
           >
             <option value={0}>Choose a room…</option>
+            <option value={ALL_ROOMS}>Every room</option>
             {rooms.map((room) => (
               <option key={room.id} value={room.id}>
                 {room.name}
