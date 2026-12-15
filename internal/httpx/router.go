@@ -103,6 +103,9 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer)
 	r.Use(secureHeaders(d.BehindProxy))
+	// Anything served under a host that is not SITE_URL's — the staging
+	// address once the site has moved — is marked noindex (offsite.go).
+	r.Use(noindexOffSite(d.SiteURL))
 
 	// A slow or stuck handler must not hold a connection forever. Shorter than
 	// the server's WriteTimeout so the handler is the thing that gives up, and

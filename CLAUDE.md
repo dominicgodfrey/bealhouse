@@ -595,6 +595,18 @@ named group *replaces* the `*` group for that agent rather than adding to it, so
 `User-agent: GPTBot` + `Allow: /` would hand that one crawler the booking flow with the Disallow
 lines silently not applying. The welcome agents are named in a comment instead.
 
+- **The API reads the public pages make are `Allow`ed** (`publicReads` in `sitemap.go`):
+  `/api/rooms`, `/calendar`, `/copy/`, `/menu`, `/events`, `/attractions`, `/policies`.
+  Google renders the bundle and obeys robots.txt for its fetches, and React clears the served
+  body on its first render, so with all of `/api` disallowed the page Google indexed was
+  "Loading…". The longest rule wins, so those beat `Disallow: /api` and nothing else does. A
+  page that starts fetching a new endpoint adds it there.
+- **A request under any host but `SITE_URL`'s gets `X-Robots-Tag: noindex`** (`offsite.go`),
+  which is what keeps `new.thebealhouse.com` out of the index once the site has moved. It
+  compares names ignoring case, port and a trailing dot, marks nothing with no `SITE_URL` or no
+  `Host`, and depends on Caddy passing the visitor's `Host` through — **never add `header_up
+  Host`** to the proxy, or every page of the real site is noindexed.
+
 **`/llms.txt` is the inn in plain text** (`internal/httpx/llms.go`): the rooms with what they
 cost, the check-in and check-out times, the tax, the cancellation window, the menu, what is on,
 what is nearby, and the contact details. Generated from the same read models as everything else,
