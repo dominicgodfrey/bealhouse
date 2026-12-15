@@ -139,7 +139,7 @@ SELECT
   b.balance_charge_failed_at,
   b.payment_intent_id,
   g.email AS guest_email,
-  g.name  AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.code = $1
@@ -197,7 +197,7 @@ SELECT
   b.stripe_customer_id,
   b.stripe_payment_method_id,
   g.email AS guest_email,
-  g.name  AS guest_name
+  coalesce(b.guest_name, g.name)::text AS guest_name
 FROM bookings b
 JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'

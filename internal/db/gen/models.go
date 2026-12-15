@@ -38,6 +38,10 @@ type Booking struct {
 	CheckoutEmailSentAt pgtype.Timestamptz
 	// When the guest ticked the policies box, stamped server-side. NULL for rows written before the box existed.
 	PoliciesAcceptedAt pgtype.Timestamptz
+	// The name this booking was made with. NULL on bookings made before 00029, which read guests.name.
+	GuestName *string
+	// The telephone number this booking was made with. NULL on bookings made before 00029, which read guests.phone.
+	GuestPhone *string
 }
 
 type BookingRoom struct {
