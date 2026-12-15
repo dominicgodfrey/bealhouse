@@ -123,7 +123,9 @@ export function Field({
   )
 }
 
-export const inputClass = 'rounded-lg border border-neutral-300 px-3 py-3 text-sm'
+// 16px on a phone: iOS zooms the page into any field smaller than that, and
+// the owner is left pinching back out after every box (UX-11).
+export const inputClass = 'rounded-lg border border-neutral-300 px-3 py-3 text-base sm:text-sm'
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`${inputClass} ${props.className ?? ''}`} />
