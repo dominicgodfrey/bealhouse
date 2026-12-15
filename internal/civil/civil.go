@@ -41,9 +41,17 @@ func AddDays(d time.Time, n int) time.Time {
 	return d.AddDate(0, 0, n)
 }
 
-// AddMonths returns d shifted by n months.
+// AddMonths returns d shifted by n calendar months, landing on the same day of
+// the month or, when the target month is shorter, on its last day.
+//
+// Not time.AddDate, which normalises an overflow forward: August 31 plus six
+// months is "February 31", which it turns into March 3. "Six months ahead" from
+// the last day of August means the end of February to anybody reading the
+// policies page, and the booking-ahead limit is exactly that sentence.
 func AddMonths(d time.Time, n int) time.Time {
-	return d.AddDate(0, n, 0)
+	first := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, d.Location()).AddDate(0, n, 0)
+	last := first.AddDate(0, 1, -1).Day()
+	return time.Date(first.Year(), first.Month(), min(d.Day(), last), 0, 0, 0, 0, d.Location())
 }
 
 // Nights counts the nights in a half-open [checkin, checkout) stay.
