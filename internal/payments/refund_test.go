@@ -546,3 +546,41 @@ func TestACancellationAfterARefundPromisesOnlyWhatIsLeft(t *testing.T) {
 		t.Errorf("guest told %v, want %s", mail, email.Money(100))
 	}
 }
+
+// A balance that lands on a stay the guest cancelled while the T-7 charge was
+// in flight goes back whole, and to the card that paid it, the way decision
+// #30 sends a duplicate back. Filled in ledger order it was taken partly from
+// the deposit instead — the share of the deposit the cancellation kept — so the
+// balance payment was left short of being refunded and the deposit, which the
+// policy partly keeps, was refunded in full.
+func TestABalanceLandingOnACancelledStayGoesBackToItsOwnCard(t *testing.T) {
+	ctx, _, tx := setup(t)
+	code, balance, _ := dueForCharge(t, ctx, tx)
+
+	if _, err := Cancel(ctx, tx, code, day(stayStart-30)); err != nil {
+		t.Fatalf("cancelling: %v", err)
+	}
+	balanceIntent := "pi_balance_" + code
+	if _, err := RecordCharge(ctx, tx, Charge{
+		BookingCode: code,
+		StripeID:    balanceIntent,
+		Kind:        KindBalance,
+		AmountCents: balance,
+	}); err != nil {
+		t.Fatalf("recording the balance: %v", err)
+	}
+
+	gw := &refunder{}
+	runQueuedRefunds(t, ctx, tx, gw, code)
+
+	var fromBalance int64
+	for _, r := range gw.seen {
+		if r.IntentID == balanceIntent {
+			fromBalance += r.AmountCents
+		}
+	}
+	if fromBalance != balance {
+		t.Errorf("%d of the %d balance went back to the card that paid it; the rest came off the deposit",
+			fromBalance, balance)
+	}
+}

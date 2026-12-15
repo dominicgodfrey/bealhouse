@@ -248,3 +248,27 @@ func TestOpenRefusesAPendingBookingWhoseRoomWentToSomebodyElse(t *testing.T) {
 		t.Error("the processor was asked to charge for a room another guest holds")
 	}
 }
+
+// The console's card form is for a stay that is booked and owes money with
+// nothing scheduled to take it. A pending booking is a guest partway through
+// the website's own checkout, with an intent of their own already open: a
+// second, keyed-in intent beside it is two deposits that can both be paid, and
+// a deposit paid twice on an evenly split stay is the whole total, taken weeks
+// early with no receipt and next to nothing past the total for the
+// duplicate-payment refund to send back.
+func TestACardCannotBeKeyedInForAStayStillAtCheckout(t *testing.T) {
+	ctx, q, tx := setup(t)
+	made := held(t, ctx, tx)
+
+	if _, err := Open(ctx, q, &spy{}, made.Code); err != nil {
+		t.Fatalf("the guest opening their own payment: %v", err)
+	}
+
+	gw := &spy{}
+	if _, err := OpenKeyedIn(ctx, q, gw, made.Code); !errors.Is(err, ErrNotPayable) {
+		t.Errorf("keying a card in for a pending booking gave %v, want ErrNotPayable", err)
+	}
+	if len(gw.seen) != 0 {
+		t.Error("the processor was asked to open a second payment beside the guest's own")
+	}
+}

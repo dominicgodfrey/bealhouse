@@ -394,7 +394,7 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 	// A cancelled booking cannot be revived by a late payment either: the room
 	// has already gone back on sale and somebody may be standing in it.
 	if !secured || found.Status == booking.StatusCancelled {
-		return refundDue(ctx, tx, q, found, in.AmountCents)
+		return refundDue(ctx, tx, q, found, in.StripeID, in.AmountCents)
 	}
 
 	// Read before anything in this transaction changed it, which is what makes
@@ -495,8 +495,19 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
+	code := strings.ToUpper(strings.TrimSpace(in.BookingCode))
 
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(in.BookingCode)))
+	// The row lock Cancel and RecordCharge take, for the same reason: whether to
+	// flag a refused balance is decided from the status read next, and a status
+	// read while a cancellation is committing is one the cancellation has
+	// already changed.
+	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
+		return Result{}, ErrBookingNotFound
+	} else if err != nil {
+		return Result{}, fmt.Errorf("payments: locking booking %q: %w", in.BookingCode, err)
+	}
+
+	found, err := q.GetBookingForPayment(ctx, code)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Result{}, ErrBookingNotFound
 	}
@@ -521,7 +532,7 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 		}
 	}
 
-	if in.Kind == KindBalance && in.OffSession && !found.BalanceChargeFailedAt.Valid {
+	if in.Kind == KindBalance && in.OffSession && stillOwed(found) {
 		if err := flagRefusedBalance(ctx, q, found, in.OwnerEmail); err != nil {
 			return Result{}, err
 		}
@@ -531,6 +542,21 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 		return Result{}, fmt.Errorf("payments: committing: %w", err)
 	}
 	return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+}
+
+// stillOwed reports whether a refused T-7 charge still leaves a balance to
+// chase: a stay that is still booked, still short of its total, and not
+// already flagged.
+//
+// The job decides to charge from a scan read before it calls the processor,
+// and the guest can cancel in between. A refusal reported for a stay cancelled
+// meanwhile is a ledger row and nothing more: telling that guest their balance
+// was refused, and the inn that it is outstanding, asks somebody to pay for a
+// room they have given up.
+func stillOwed(b db.GetBookingForPaymentRow) bool {
+	return b.Status == booking.StatusConfirmed &&
+		b.AmountPaidCents < b.TotalCents &&
+		!b.BalanceChargeFailedAt.Valid
 }
 
 // flagRefusedBalance marks a balance the T-7 job could not take, tells the
@@ -775,6 +801,7 @@ func refundDue(
 	tx pgx.Tx,
 	q *db.Queries,
 	b db.GetBookingForPaymentRow,
+	intentID string,
 	justPaid int64,
 ) (Result, error) {
 	if _, err := q.ReleaseBookingOccupancy(ctx, &b.ID); err != nil {
@@ -803,11 +830,17 @@ func refundDue(
 	// keeps. The balance landing now is owed back whole, and only it: the
 	// cancellation's refund is already queued and the policy's share of the
 	// deposit is not this payment's to return.
+	//
+	// It goes back from the payment that just landed, as a duplicate does
+	// (decision #30). Filled in ledger order instead it would come partly off
+	// the deposit — the share the cancellation kept — refunding the deposit
+	// whole and leaving the card that paid the balance short.
+	from := ""
 	if b.Status == booking.StatusCancelled {
-		owed, target = justPaid, justPaid
+		owed, target, from = justPaid, justPaid, intentID
 	}
 
-	if err := QueueRefund(ctx, q, b.Code, target); err != nil {
+	if err := queueRefund(ctx, q, b.Code, target, from); err != nil {
 		return Result{}, err
 	}
 

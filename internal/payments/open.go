@@ -87,6 +87,16 @@ func open(ctx context.Context, q *db.Queries, gw Gateway, code string, moto bool
 		return Opened{}, fmt.Errorf("payments: loading booking %q: %w", code, err)
 	}
 
+	// A card keyed in at the inn is for a stay already booked: a phone booking,
+	// or a balance the T-7 job was refused. A pending booking is a guest partway
+	// through the website's checkout with an intent of their own open, and a
+	// second one beside it is two deposits that can both be paid — on an evenly
+	// split stay, the whole total taken weeks early, with nothing past the total
+	// for RecordCharge's duplicate-payment refund to send back.
+	if moto && found.Status != booking.StatusConfirmed {
+		return Opened{}, ErrNotPayable
+	}
+
 	amount, kind, saveCard, err := Outstanding(found)
 	if err != nil {
 		return Opened{}, err

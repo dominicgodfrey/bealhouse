@@ -79,6 +79,23 @@ func chargeBalances(
 	var collected int
 	var failures []error
 	for _, d := range due {
+		// Read again just before this stay's turn. The scan was taken before the
+		// first card in the batch was charged, and each charge is a round trip
+		// to the processor: a guest who cancelled in the meantime — or whose
+		// balance has since landed — must not be charged off that stale read, for
+		// money that would only be refunded at a processing fee the inn does not
+		// get back. A cancellation landing during the call itself is still
+		// possible, and RecordCharge refunds that payment whole.
+		now, err := q.GetBookingForPayment(ctx, d.Code)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("payments: reading %s before charging it: %w", d.Code, err))
+			continue
+		}
+		if !stillOwed(now) {
+			continue
+		}
+		d.AmountCents = now.TotalCents - now.AmountPaidCents
+
 		charged, err := chargeOne(ctx, beginner, gw, d, ownerEmail)
 		if err != nil {
 			failures = append(failures, err)
@@ -173,9 +190,17 @@ func flagUncollectable(ctx context.Context, beginner Beginner, d Due, ownerEmail
 
 	q := db.New(tx)
 
+	// Locked and read again, as RecordFailure does: the stay may have been
+	// cancelled, or flagged by another run, since the scan read it.
+	if _, err := q.LockBooking(ctx, d.Code); err != nil {
+		return fmt.Errorf("payments: locking booking %q: %w", d.Code, err)
+	}
 	found, err := q.GetBookingForPayment(ctx, d.Code)
 	if err != nil {
 		return fmt.Errorf("payments: loading booking %q: %w", d.Code, err)
+	}
+	if !stillOwed(found) {
+		return nil
 	}
 	if err := flagRefusedBalance(ctx, q, found, ownerEmail); err != nil {
 		return err
