@@ -26,10 +26,19 @@ import (
 // that lives in this table forever, and a runner under test would claim it,
 // find no handler registered for it, and quietly ruin an assertion about what
 // the queue contains. The delete is rolled back, so the real row survives.
+//
+// **And it takes Exclusive first**, as CLAUDE.md says both queue-running
+// packages do. Emptying the queue only clears what was committed before the
+// delete: under READ COMMITTED a job another package commits a moment later —
+// payments queueing a refund, httpx a confirmation — is visible to the next
+// statement here, so the runner claimed it, the handler saw somebody else's
+// payload, and the count came out three instead of none, in most parallel
+// runs of payments, jobs and httpx together.
 func setup(t *testing.T) (context.Context, *db.Queries, pgx.Tx) {
 	t.Helper()
 
 	pool := testdb.Connect(t)
+	testdb.Exclusive(t, pool)
 	tx := testdb.Tx(t, pool)
 
 	ctx := context.Background()
