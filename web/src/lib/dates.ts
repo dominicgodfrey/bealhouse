@@ -72,6 +72,14 @@ const longFormat = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
 })
 
+const fullFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+})
+
 const shortFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
   month: 'short',
@@ -86,6 +94,11 @@ export function formatMonth(date: string): string {
 /** 'Thu, Oct 1' */
 export function formatLong(date: string): string {
   return longFormat.format(new Date(utc(date)))
+}
+
+/** 'Thu, Oct 1, 2026', for a date that may not be this year. */
+export function formatFull(date: string): string {
+  return fullFormat.format(new Date(utc(date)))
 }
 
 /** 'Oct 1' */
