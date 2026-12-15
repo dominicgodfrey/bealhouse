@@ -170,8 +170,6 @@ func payload(name string) any {
 	switch name {
 	case BookingConfirmation:
 		return BookingConfirmationData{}
-	case BalanceWarning:
-		return BalanceWarningData{}
 	case BalanceReceipt:
 		return BalanceReceiptData{}
 	case BalanceFailed:

@@ -38,11 +38,11 @@ func TestDayCarriesItsYear(t *testing.T) {
 // table. Tags that differ from the field names would break that silently, and
 // only for messages that were in flight during a deploy.
 func TestPayloadKeysSurviveTheQueue(t *testing.T) {
-	in := BalanceWarningData{
+	in := BalanceReceiptData{
 		Code:      "BH-1234",
 		GuestName: "Ada Lovelace",
 		Amount:    "$412.50",
-		ChargeOn:  "Thursday, October 1, 2026",
+		Total:     "$825.00",
 		Checkin:   "Thursday, October 8, 2026",
 		Checkout:  "Saturday, October 10, 2026",
 	}
@@ -57,7 +57,7 @@ func TestPayloadKeysSurviveTheQueue(t *testing.T) {
 		t.Fatalf("decoding: %v", err)
 	}
 
-	for _, key := range []string{"Code", "GuestName", "Amount", "ChargeOn", "Checkin", "Checkout"} {
+	for _, key := range []string{"Code", "GuestName", "Amount", "Total", "Checkin", "Checkout"} {
 		if _, ok := out[key]; !ok {
 			t.Errorf("a template reading .Data.%s finds nothing after the round trip", key)
 		}

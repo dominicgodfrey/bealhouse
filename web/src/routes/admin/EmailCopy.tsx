@@ -60,7 +60,6 @@ export function EmailCopy() {
 
 const titles: Record<string, string> = {
   booking_confirmation: 'Booking confirmation',
-  balance_warning: 'Balance coming off the card tomorrow',
   balance_receipt: 'Balance receipt',
   balance_failed: 'The card was refused',
   cancellation_refund: 'Cancellation and refund',

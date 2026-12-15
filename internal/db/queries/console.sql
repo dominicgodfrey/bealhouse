@@ -79,7 +79,6 @@ SELECT
   b.balance_due_cents,
   b.balance_charge_at,
   b.balance_charge_failed_at,
-  b.balance_warned_at,
   b.created_at,
   g.id    AS guest_id,
   g.name  AS guest_name,

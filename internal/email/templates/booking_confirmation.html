@@ -51,9 +51,10 @@
 
   {{with .Data}}{{if .BalanceDue}}
     <p style="margin:0 0 16px 0;">
-      The balance of <strong>{{.BalanceDue}}</strong> comes off the same card on
-      {{.BalanceChargeOn}}. We will write to you the day before, so it is never a
-      surprise.
+      {{if .BalanceChargeOn}}The balance of <strong>{{.BalanceDue}}</strong> will be charged
+      automatically to the same card on {{.BalanceChargeOn}} at 12pm Eastern time,
+      seven days before you arrive.{{else}}The balance of <strong>{{.BalanceDue}}</strong>
+      is still to pay; we will be in touch about it.{{end}}
     </p>
   {{else}}
     <p style="margin:0 0 16px 0;">Your stay is paid in full. There is nothing further to pay.</p>

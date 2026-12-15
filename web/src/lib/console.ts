@@ -49,7 +49,6 @@ export type Stay = {
 
   /** The flag that has to be unmissable: the card was refused at T-7. */
   chargeFailed?: string
-  warned?: string
   createdAt?: string
 }
 

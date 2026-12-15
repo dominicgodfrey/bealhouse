@@ -74,22 +74,6 @@ type OwnerNotificationData struct {
 	Total      string   `json:"Total"`
 }
 
-// BalanceWarningData is the T-8 heads-up: decision #6's promise that the T-7
-// charge is never a surprise.
-type BalanceWarningData struct {
-	Code      string `json:"Code"`
-	GuestName string `json:"GuestName"`
-
-	// Amount is what will be taken, formatted: "$412.50".
-	Amount string `json:"Amount"`
-
-	// ChargeOn is the day it will be taken — the whole point of the message.
-	ChargeOn string `json:"ChargeOn"`
-
-	Checkin  string `json:"Checkin"`
-	Checkout string `json:"Checkout"`
-}
-
 // CancellationRefundData confirms a cancellation and states the refund.
 //
 // Used for decision #24 — a stay the inn could not honour, refunded in full —
@@ -106,8 +90,7 @@ type CancellationRefundData struct {
 	Checkout string `json:"Checkout"`
 }
 
-// BalanceReceiptData confirms the T-7 charge went through. The guest was warned
-// a day earlier and this is what closes that loop.
+// BalanceReceiptData confirms the T-7 charge went through.
 type BalanceReceiptData struct {
 	Code      string `json:"Code"`
 	GuestName string `json:"GuestName"`

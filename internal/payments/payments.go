@@ -73,10 +73,6 @@ var (
 	ErrStripeIDRequired  = errors.New("payments: a stripe id is required")
 )
 
-// warningLeadDays is how far ahead of the balance charge the guest is warned:
-// the T-8 email about the T-7 charge (decision #6).
-const warningLeadDays = 1
-
 // Outcome is what recording a charge did.
 type Outcome string
 
@@ -374,7 +370,7 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 	}
 
 	// The confirmation is queued in the same transaction that confirmed the
-	// stay, for the reason MarkWarned is (CLAUDE.md): the queue is a table, so
+	// stay (CLAUDE.md): the queue is a table, so
 	// the message and the fact that earned it commit together. Queueing after
 	// the commit would lose a confirmation to any crash in between — for a
 	// guest whose card has already been charged, and with nothing left to
@@ -386,8 +382,7 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		}
 
 	// The stay was already confirmed and this is its balance landing. A receipt,
-	// not a second confirmation — and the message that closes the loop the T-8
-	// warning opened.
+	// not a second confirmation.
 	case in.Kind == KindBalance:
 		if err := balanceReceipt(ctx, q, found, in); err != nil {
 			return Result{}, err
@@ -807,8 +802,7 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 // It carries the guest and the saved card as well as the amount, because the
 // only two callers are a job that emails the guest and a job that charges them.
 // Both scans fetch it in one query rather than looking each booking up again:
-// a per-row round trip is a batch that can fail halfway through, leaving some
-// guests warned and some not.
+// a per-row round trip is a batch that can fail halfway through.
 type Due struct {
 	BookingID   int64
 	Code        string
@@ -868,51 +862,6 @@ func DueForBalanceCharge(ctx context.Context, q *db.Queries, on time.Time) ([]Du
 		})
 	}
 	return out, nil
-}
-
-// DueForBalanceWarning lists stays to warn the day before the charge (T-8).
-//
-// `on` is today at the inn; the scan looks a day ahead of it. Like the charge
-// scan this catches up rather than matching a single day: a warning is worth
-// sending late, and sending none at all makes the T-7 charge exactly the
-// surprise decision #6 set out to avoid. MarkWarned is what stops it repeating,
-// so a caller that does not record the send will warn the same guest daily.
-func DueForBalanceWarning(ctx context.Context, q *db.Queries, on time.Time) ([]Due, error) {
-	rows, err := q.ListBookingsToWarnAboutBalance(ctx, date(on.AddDate(0, 0, warningLeadDays)))
-	if err != nil {
-		return nil, fmt.Errorf("payments: listing balance warnings due: %w", err)
-	}
-
-	out := make([]Due, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, Due{
-			BookingID:       r.ID,
-			Code:            r.Code,
-			AmountCents:     r.TotalCents - r.AmountPaidCents,
-			GuestEmail:      r.GuestEmail,
-			GuestName:       r.GuestName,
-			ChargeOn:        r.BalanceChargeAt.Time,
-			Checkin:         r.Checkin.Time,
-			Checkout:        r.Checkout.Time,
-			CustomerID:      r.StripeCustomerID,
-			PaymentMethodID: r.StripePaymentMethodID,
-		})
-	}
-	return out, nil
-}
-
-// MarkWarned records that the T-8 email has gone out, so the scan stops
-// offering the booking.
-//
-// Call it with the same *db.Queries that queued the email, inside one
-// transaction: the queue is a table, so the send and the note that it was sent
-// commit together and a crash between them can neither lose the warning nor
-// send it twice.
-func MarkWarned(ctx context.Context, q *db.Queries, bookingID int64) error {
-	if err := q.MarkBalanceWarned(ctx, bookingID); err != nil {
-		return fmt.Errorf("payments: marking the balance warning sent: %w", err)
-	}
-	return nil
 }
 
 // date is the pgtype form of a civil date, for the scheduled-charge scans.

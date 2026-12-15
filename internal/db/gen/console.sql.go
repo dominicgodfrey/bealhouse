@@ -1367,7 +1367,6 @@ SELECT
   b.balance_due_cents,
   b.balance_charge_at,
   b.balance_charge_failed_at,
-  b.balance_warned_at,
   b.created_at,
   g.id    AS guest_id,
   g.name  AS guest_name,
@@ -1423,7 +1422,6 @@ type SearchBookingsRow struct {
 	BalanceDueCents       int64
 	BalanceChargeAt       pgtype.Date
 	BalanceChargeFailedAt pgtype.Timestamptz
-	BalanceWarnedAt       pgtype.Timestamptz
 	CreatedAt             time.Time
 	GuestID               int64
 	GuestName             string
@@ -1471,7 +1469,6 @@ func (q *Queries) SearchBookings(ctx context.Context, arg SearchBookingsParams) 
 			&i.BalanceDueCents,
 			&i.BalanceChargeAt,
 			&i.BalanceChargeFailedAt,
-			&i.BalanceWarnedAt,
 			&i.CreatedAt,
 			&i.GuestID,
 			&i.GuestName,

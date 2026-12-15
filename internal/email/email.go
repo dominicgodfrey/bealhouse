@@ -32,10 +32,6 @@ const (
 	// and the guest needs their reference, dates and what was charged.
 	BookingConfirmation = "booking_confirmation"
 
-	// BalanceWarning is the T-8 heads-up that a card is about to be charged
-	// (decision #6). Sending it is what stops the T-7 charge being a surprise.
-	BalanceWarning = "balance_warning"
-
 	// BalanceReceipt confirms the T-7 charge went through.
 	BalanceReceipt = "balance_receipt"
 
@@ -67,7 +63,6 @@ const (
 func Names() []string {
 	return []string{
 		BookingConfirmation,
-		BalanceWarning,
 		BalanceReceipt,
 		BalanceFailed,
 		CancellationRefund,

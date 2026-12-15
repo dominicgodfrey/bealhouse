@@ -711,60 +711,6 @@ func TestBalanceScanStopsFindingAStayOnceItIsPaid(t *testing.T) {
 	}
 }
 
-// Regression: the T-8 warning used to match the charge date exactly, so a
-// server that was switched off that day never sent it and the guest's card was
-// charged at T-7 with no notice — the one thing decision #6 asks the warning to
-// prevent. It catches up now, and MarkWarned is what keeps it from repeating.
-func TestBalanceWarningCatchesUpAndThenStops(t *testing.T) {
-	ctx, q, tx := setup(t)
-	made := held(t, ctx, tx)
-
-	if _, err := RecordCharge(ctx, tx, deposit(made, "pi_deposit")); err != nil {
-		t.Fatalf("deposit: %v", err)
-	}
-
-	// T-8 is the day the warning is meant to go out.
-	onTime, err := DueForBalanceWarning(ctx, q, day(stayStart-8))
-	if err != nil {
-		t.Fatalf("scanning on time: %v", err)
-	}
-	if findDue(onTime, made.Code) == nil {
-		t.Fatal("the stay was not due a warning at T-8")
-	}
-
-	// A day too early it is not due yet.
-	early, err := DueForBalanceWarning(ctx, q, day(stayStart-9))
-	if err != nil {
-		t.Fatalf("scanning early: %v", err)
-	}
-	if findDue(early, made.Code) != nil {
-		t.Error("the stay was warned a day before T-8")
-	}
-
-	// The server was down for T-8. The warning is late, but it is still worth
-	// sending, so the scan must still find it.
-	late, err := DueForBalanceWarning(ctx, q, day(stayStart-6))
-	if err != nil {
-		t.Fatalf("scanning late: %v", err)
-	}
-	if findDue(late, made.Code) == nil {
-		t.Error("a missed T-8 warning was skipped permanently rather than caught up")
-	}
-
-	// Once it has gone out it stops, or the guest is warned every day until
-	// they arrive.
-	if err := MarkWarned(ctx, q, state(t, ctx, q, made.Code).ID); err != nil {
-		t.Fatalf("marking warned: %v", err)
-	}
-	after, err := DueForBalanceWarning(ctx, q, day(stayStart-6))
-	if err != nil {
-		t.Fatalf("scanning after warning: %v", err)
-	}
-	if findDue(after, made.Code) != nil {
-		t.Error("a stay already warned is still due a warning")
-	}
-}
-
 // Decision #7: a short-notice arrival is charged in full and has no T-7 job at
 // all, which the NULL balance_charge_at encodes. It must never appear in the
 // scan, whatever date is asked for.

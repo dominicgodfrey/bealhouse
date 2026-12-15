@@ -201,16 +201,11 @@ func run(cfg config.Config) error {
 		runner := jobs.New(q)
 		runner.Every(booking.SweepJobKind, booking.SweepInterval, booking.SweepJob(q))
 
-		// The departure-morning note. It needs the pool for the same reason the
-		// warning does: each message has to be queued and marked sent in one
+		// The departure-morning note. It needs the pool because each message has
+		// to be queued and marked sent in one
 		// transaction, or a guest hears from the inn every quarter of an hour.
 		runner.Every(booking.CheckoutJobKind, booking.CheckoutInterval,
 			booking.CheckoutJob(q, pool))
-
-		// Decision #6's T-8 heads-up. It needs the pool rather than the shared
-		// queries handle because each warning has to queue its email and mark
-		// the booking warned in one transaction.
-		runner.Every(payments.WarnJobKind, payments.WarnInterval, payments.WarnJob(q, pool))
 
 		// And the charge itself. With no processor configured this runs, finds
 		// whatever is due, and fails every one of them loudly — which is the

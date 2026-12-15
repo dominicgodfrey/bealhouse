@@ -247,8 +247,7 @@ function StayRow({ stay }: { stay: Stay }) {
 
       {stay.balanceChargeOn && stay.status === 'confirmed' && !stay.chargeFailed && (
         <p className="text-sm text-neutral-500">
-          Balance comes off the card on {formatShort(stay.balanceChargeOn)}
-          {stay.warned ? '' : ' · the T-8 warning has not gone out yet'}
+          Balance comes off the card on {formatShort(stay.balanceChargeOn)} at 12pm
         </p>
       )}
     </Card>

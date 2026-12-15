@@ -61,16 +61,6 @@ func Sample(name string) any {
 			Total:      "$325.50",
 		}
 
-	case BalanceWarning:
-		return BalanceWarningData{
-			Code:      code,
-			GuestName: guest,
-			Amount:    "$162.75",
-			ChargeOn:  "Friday, 5 June 2026",
-			Checkin:   in,
-			Checkout:  out,
-		}
-
 	case BalanceReceipt:
 		return BalanceReceiptData{
 			Code:      code,

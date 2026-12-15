@@ -62,11 +62,6 @@ type Stay struct {
 	// somebody at the inn has to pick up the phone.
 	ChargeFailed *time.Time `json:"chargeFailed,omitempty"`
 
-	// Warned is the T-8 "you will be charged tomorrow" having gone out. Shown
-	// because its absence next to an imminent charge date is the one thing that
-	// says the balance jobs are not running.
-	Warned *time.Time `json:"warned,omitempty"`
-
 	CreatedAt *time.Time `json:"createdAt,omitempty"`
 }
 
@@ -89,7 +84,6 @@ func stayFromSearch(r db.SearchBookingsRow) Stay {
 		OutstandingCents: outstanding(r.TotalCents, r.AmountPaidCents),
 		BalanceChargeOn:  day(r.BalanceChargeAt),
 		ChargeFailed:     instant(r.BalanceChargeFailedAt),
-		Warned:           instant(r.BalanceWarnedAt),
 		CreatedAt:        &created,
 	}
 }
