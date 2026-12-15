@@ -278,6 +278,8 @@ type Setting struct {
 	RefundProcessingRate pgtype.Numeric
 	// Longest bookable stay. The date picker stops offering departures beyond it and the availability query refuses them, so a hand-crafted payload cannot get around it either.
 	MaxStayNights int32
+	// Latest bookable arrival, in months from today. The picker stops offering arrivals beyond it and the availability query refuses them.
+	MaxAdvanceMonths int32
 }
 
 type StripeEvent struct {

@@ -457,6 +457,7 @@ export function saveRoom(room: RoomContent): Promise<void> {
 export type Settings = {
   defaultMinStay: number
   maxStayNights: number
+  maxAdvanceMonths: number
   taxRateScaled: number
   refundProcessingRateScaled: number
   holdTtlMinutes: number

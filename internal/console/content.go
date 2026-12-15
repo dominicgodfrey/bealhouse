@@ -246,6 +246,8 @@ func cleaned(in []string) []string {
 type Settings struct {
 	DefaultMinStay int `json:"defaultMinStay"`
 	MaxStayNights  int `json:"maxStayNights"`
+	// MaxAdvanceMonths is how far ahead a guest may book an arrival online.
+	MaxAdvanceMonths int `json:"maxAdvanceMonths"`
 
 	TaxRateScaled              int64 `json:"taxRateScaled"`
 	RefundProcessingRateScaled int64 `json:"refundProcessingRateScaled"`
@@ -269,6 +271,7 @@ func (o *Ops) Settings(ctx context.Context) (Settings, error) {
 	return Settings{
 		DefaultMinStay:             int(row.DefaultMinStay),
 		MaxStayNights:              int(row.MaxStayNights),
+		MaxAdvanceMonths:           int(row.MaxAdvanceMonths),
 		TaxRateScaled:              row.TaxRateScaled,
 		RefundProcessingRateScaled: row.RefundProcessingRateScaled,
 		HoldTTLMinutes:             int(row.HoldTtlMinutes),
@@ -300,6 +303,9 @@ func (o *Ops) SaveSettings(ctx context.Context, in Settings) error {
 	if in.MaxStayNights < in.DefaultMinStay {
 		return badf("the longest stay cannot be shorter than the shortest one")
 	}
+	if in.MaxAdvanceMonths < 1 {
+		return badf("guests have to be able to book at least a month ahead")
+	}
 	if in.HoldTTLMinutes < 1 {
 		return badf("a hold has to last at least a minute or nobody could finish paying")
 	}
@@ -313,6 +319,7 @@ func (o *Ops) SaveSettings(ctx context.Context, in Settings) error {
 	err = o.q.UpdateSettings(ctx, db.UpdateSettingsParams{
 		DefaultMinStay:             int32(in.DefaultMinStay),
 		MaxStayNights:              int32(in.MaxStayNights),
+		MaxAdvanceMonths:           int32(in.MaxAdvanceMonths),
 		TaxRateScaled:              in.TaxRateScaled,
 		RefundProcessingRateScaled: in.RefundProcessingRateScaled,
 		HoldTtlMinutes:             int32(in.HoldTTLMinutes),

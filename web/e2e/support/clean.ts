@@ -33,6 +33,9 @@ export default async function clean() {
 
   try {
     await client.connect()
+    // This suite books at today+600, past the six months a fresh settings row
+    // sells ahead. Same adjustment as internal/testdb, local database only.
+    await client.query('UPDATE settings SET max_advance_months = 24 WHERE max_advance_months < 24')
     const { rowCount } = await client.query(
       'DELETE FROM bookings WHERE checkin >= $1 AND checkin < $2',
       [from, to],

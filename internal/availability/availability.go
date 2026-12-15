@@ -27,6 +27,9 @@ var (
 	// guest — a month-plus stay is a conversation with the owner — so the API
 	// says so rather than just refusing.
 	ErrStayTooLong = errors.New("availability: that stay is longer than can be booked online")
+
+	// ErrTooFarAhead means the arrival is past settings.max_advance_months.
+	ErrTooFarAhead = errors.New("availability: that arrival is further ahead than can be booked online")
 )
 
 // Request is a search as the guest expressed it.
@@ -36,7 +39,7 @@ type Request struct {
 	Guests   int
 
 	// Owner is the console taking a booking by hand: any length of stay from one
-	// night. Never set from a public request.
+	// night, and no limit on how far ahead. Never set from a public request.
 	Owner bool
 }
 
@@ -119,6 +122,9 @@ func Search(ctx context.Context, q *db.Queries, req Request) (Result, error) {
 	if err := validate(req, int(settings.MaxStayNights)); err != nil {
 		return Result{}, err
 	}
+	if !req.Owner && req.Checkin.After(LastArrival(civil.Today(), int(settings.MaxAdvanceMonths))) {
+		return Result{}, ErrTooFarAhead
+	}
 
 	rows, err := q.SearchAvailability(ctx, db.SearchAvailabilityParams{
 		Checkin:  pgtype.Date{Time: req.Checkin, Valid: true},
@@ -177,6 +183,12 @@ func Search(ctx context.Context, q *db.Queries, req Request) (Result, error) {
 	}
 
 	return result, nil
+}
+
+// LastArrival is the latest check-in a guest can book online: `months` from
+// today at the inn (settings.max_advance_months).
+func LastArrival(today time.Time, months int) time.Time {
+	return civil.AddMonths(today, months)
 }
 
 func validate(req Request, maxStayNights int) error {

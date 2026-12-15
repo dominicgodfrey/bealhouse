@@ -62,6 +62,10 @@ type Calendar struct {
 	// changes the picker without a deploy — the same reason the minimum stay
 	// travels on every night.
 	MaxStayNights int `json:"maxStayNights"`
+
+	// LastArrival is the latest check-in on sale (settings.max_advance_months),
+	// so the picker greys later arrivals; Search refuses them either way.
+	LastArrival string `json:"lastArrival"`
 }
 
 // Spans returns the sellable spans for a window.
@@ -98,6 +102,7 @@ func Spans(ctx context.Context, q *db.Queries, req CalendarRequest) (Calendar, e
 		Guests:        guests,
 		Rooms:         group(rows),
 		MaxStayNights: int(settings.MaxStayNights),
+		LastArrival:   LastArrival(today, int(settings.MaxAdvanceMonths)).Format(time.DateOnly),
 	}, nil
 }
 

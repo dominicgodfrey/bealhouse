@@ -40,13 +40,18 @@ export function indexSpans(calendar: Calendar | null): SpanIndex {
   // missing value means no cap, matching how the server reads it.
   const maxStayNights = calendar?.maxStayNights ?? 0
 
+  // ISO dates compare as strings. Missing means no limit, as the server reads it.
+  const lastArrival = calendar?.lastArrival
+
   const arrivals = new Set<string>()
   for (const span of spans) {
     for (let offset = 0; offset < span.minStays.length; offset++) {
+      const date = addDays(span.start, offset)
+      if (lastArrival && date > lastArrival) break
       // Room to leave again: the nights the minimum demands have to fit inside
       // what is left of this run.
       if (offset + span.minStays[offset] <= span.minStays.length) {
-        arrivals.add(addDays(span.start, offset))
+        arrivals.add(date)
       }
     }
   }

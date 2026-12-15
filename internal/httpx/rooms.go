@@ -88,6 +88,8 @@ func searchProblem(err error) (string, bool) {
 	// a correctable mistake; this is an invitation to get in touch.
 	case errors.Is(err, availability.ErrStayTooLong):
 		return "that stay is longer than we can book online; please contact the inn to arrange it", true
+	case errors.Is(err, availability.ErrTooFarAhead):
+		return "that arrival is further ahead than we take bookings online; please contact the inn to arrange it", true
 	default:
 		return "", false
 	}

@@ -37,6 +37,15 @@ func Connect(t *testing.T) *pgxpool.Pool {
 		t.Skipf("no test database (%v); run `docker compose up -d postgres`", err)
 	}
 
+	// The packages book in windows out to today+660 (CLAUDE.md, Testing), past
+	// the six months a fresh settings row allows guests to book ahead. The local
+	// database has to sell that far for the suites to mean anything.
+	if _, err := pool.Exec(ctx,
+		"UPDATE settings SET max_advance_months = 24 WHERE max_advance_months < 24"); err != nil {
+		pool.Close()
+		t.Fatalf("raising the booking-ahead limit for tests: %v", err)
+	}
+
 	t.Cleanup(pool.Close)
 	return pool
 }

@@ -67,6 +67,8 @@ export type Calendar = {
   rooms: { slug: string; spans: Span[] }[]
   /** The longest stay on sale. Longer ones are arranged with the inn directly. */
   maxStayNights: number
+  /** The latest arrival on sale (settings: how far ahead guests may book). */
+  lastArrival?: string
 }
 
 export type BookedRoom = {

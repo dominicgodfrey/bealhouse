@@ -225,6 +225,29 @@ func TestTheOwnerMayBookASingleNight(t *testing.T) {
 	}
 }
 
+// Guests can book arrivals up to settings.max_advance_months ahead and no
+// later; the owner's console is not limited.
+func TestArrivalsPastTheBookingAheadLimitAreRefused(t *testing.T) {
+	ctx, q := setup(t)
+
+	settings, err := q.GetSettings(ctx)
+	if err != nil {
+		t.Fatalf("loading settings: %v", err)
+	}
+	last := civil.Nights(civil.Today(), LastArrival(civil.Today(), int(settings.MaxAdvanceMonths)))
+
+	if _, err := Search(ctx, q, Request{Checkin: day(last), Checkout: day(last + 2), Guests: 1}); err != nil {
+		t.Errorf("the last bookable arrival was refused: %v", err)
+	}
+	_, err = Search(ctx, q, Request{Checkin: day(last + 1), Checkout: day(last + 3), Guests: 1})
+	if !errors.Is(err, ErrTooFarAhead) {
+		t.Errorf("an arrival a day past the limit got %v, want ErrTooFarAhead", err)
+	}
+	if _, err := Search(ctx, q, Request{Checkin: day(last + 1), Checkout: day(last + 3), Guests: 1, Owner: true}); err != nil {
+		t.Errorf("the owner was held to the booking-ahead limit: %v", err)
+	}
+}
+
 // Decision #27: a stay longer than a month is a conversation with the owner,
 // not something the engine sells. The boundary is settings-driven, so this
 // reads it rather than hardcoding 31.
@@ -259,7 +282,8 @@ func TestStaysLongerThanTheMaximumAreRefused(t *testing.T) {
 func TestDatesBeyondTheRateHorizonReturnNothing(t *testing.T) {
 	ctx, q := setup(t)
 
-	res := search(t, ctx, q, Request{Checkin: day(365 * 3), Checkout: day(365*3 + 2), Guests: 1})
+	// As the owner, since a guest is refused this far ahead before the rates are consulted.
+	res := search(t, ctx, q, Request{Checkin: day(365 * 3), Checkout: day(365*3 + 2), Guests: 1, Owner: true})
 	if len(res.Rooms) != 0 {
 		t.Errorf("got %v for unpriced dates, want nothing", slugs(res))
 	}

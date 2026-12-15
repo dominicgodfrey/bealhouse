@@ -213,8 +213,9 @@ func attractions(ops *console.Ops) http.HandlerFunc {
 // somebody changes one and not the other, and the guest has the old one in
 // writing.
 type policyTerms struct {
-	MinStayNights int `json:"minStayNights"`
-	MaxStayNights int `json:"maxStayNights"`
+	MinStayNights    int `json:"minStayNights"`
+	MaxStayNights    int `json:"maxStayNights"`
+	MaxAdvanceMonths int `json:"maxAdvanceMonths"`
 
 	CheckinTime  string `json:"checkinTime"`
 	CheckoutTime string `json:"checkoutTime"`
@@ -254,11 +255,12 @@ func policyTermsFor(ctx context.Context, q *db.Queries) (policyTerms, error) {
 	}
 
 	return policyTerms{
-		MinStayNights: int(s.DefaultMinStay),
-		MaxStayNights: int(s.MaxStayNights),
-		CheckinTime:   hhmm(s.CheckinTime.Microseconds),
-		CheckoutTime:  hhmm(s.CheckoutTime.Microseconds),
-		HoldMinutes:   int(s.HoldTtlMinutes),
+		MinStayNights:    int(s.DefaultMinStay),
+		MaxStayNights:    int(s.MaxStayNights),
+		MaxAdvanceMonths: int(s.MaxAdvanceMonths),
+		CheckinTime:      hhmm(s.CheckinTime.Microseconds),
+		CheckoutTime:     hhmm(s.CheckoutTime.Microseconds),
+		HoldMinutes:      int(s.HoldTtlMinutes),
 
 		TaxRatePercent:          pricing.Rate(s.TaxRateScaled).Percent(),
 		RefundProcessingPercent: pricing.Rate(s.RefundProcessingRateScaled).Percent(),

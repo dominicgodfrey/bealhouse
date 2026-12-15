@@ -120,6 +120,7 @@ export function fetchAttractions(): Promise<Attraction[]> {
 export type PolicyTerms = {
   minStayNights: number
   maxStayNights: number
+  maxAdvanceMonths: number
   checkinTime: string
   checkoutTime: string
   holdMinutes: number

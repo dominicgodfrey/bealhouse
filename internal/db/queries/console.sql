@@ -403,6 +403,7 @@ VALUES (sqlc.arg(room_id), sqlc.arg(bed_type), sqlc.arg(count), sqlc.arg(locatio
 UPDATE settings SET
   default_min_stay       = sqlc.arg(default_min_stay),
   max_stay_nights        = sqlc.arg(max_stay_nights),
+  max_advance_months     = sqlc.arg(max_advance_months),
   tax_rate               = sqlc.arg(tax_rate_scaled)::bigint::numeric / 100000,
   refund_processing_rate = sqlc.arg(refund_processing_rate_scaled)::bigint::numeric / 100000,
   hold_ttl_minutes       = sqlc.arg(hold_ttl_minutes),

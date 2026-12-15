@@ -25,6 +25,7 @@ WHERE slug = sqlc.arg(slug);
 SELECT
   default_min_stay,
   max_stay_nights,
+  max_advance_months,
   (tax_rate * 100000)::bigint AS tax_rate_scaled,
   (refund_processing_rate * 100000)::bigint AS refund_processing_rate_scaled,
   hold_ttl_minutes,

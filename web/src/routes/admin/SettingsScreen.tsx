@@ -68,6 +68,17 @@ export function SettingsScreen() {
                     onChange={(e) => set('maxStayNights', Number(e.target.value))}
                   />
                 </Field>
+                <Field
+                  label="Book up to (months ahead)"
+                  hint="The latest arrival a guest can book online. Bookings you take by hand in the console are not limited."
+                >
+                  <Input
+                    type="number"
+                    min={1}
+                    value={draft.maxAdvanceMonths}
+                    onChange={(e) => set('maxAdvanceMonths', Number(e.target.value))}
+                  />
+                </Field>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">

@@ -1851,13 +1851,14 @@ const updateSettings = `-- name: UpdateSettings :exec
 UPDATE settings SET
   default_min_stay       = $1,
   max_stay_nights        = $2,
-  tax_rate               = $3::bigint::numeric / 100000,
-  refund_processing_rate = $4::bigint::numeric / 100000,
-  hold_ttl_minutes       = $5,
-  payment_grace_minutes  = $6,
-  checkin_time           = $7,
-  checkout_time          = $8,
-  accessibility_notice   = $9,
+  max_advance_months     = $3,
+  tax_rate               = $4::bigint::numeric / 100000,
+  refund_processing_rate = $5::bigint::numeric / 100000,
+  hold_ttl_minutes       = $6,
+  payment_grace_minutes  = $7,
+  checkin_time           = $8,
+  checkout_time          = $9,
+  accessibility_notice   = $10,
   updated_at             = now()
 WHERE id
 `
@@ -1865,6 +1866,7 @@ WHERE id
 type UpdateSettingsParams struct {
 	DefaultMinStay             int32
 	MaxStayNights              int32
+	MaxAdvanceMonths           int32
 	TaxRateScaled              int64
 	RefundProcessingRateScaled int64
 	HoldTtlMinutes             int32
@@ -1885,6 +1887,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 	_, err := q.db.Exec(ctx, updateSettings,
 		arg.DefaultMinStay,
 		arg.MaxStayNights,
+		arg.MaxAdvanceMonths,
 		arg.TaxRateScaled,
 		arg.RefundProcessingRateScaled,
 		arg.HoldTtlMinutes,

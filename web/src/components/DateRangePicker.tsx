@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { fetchCalendar } from '../lib/api'
-import { addMonths, dayOfMonth, formatMonth, monthGrid, startOfMonth, today } from '../lib/dates'
+import { addMonths, dayOfMonth, formatLong, formatMonth, monthGrid, startOfMonth, today } from '../lib/dates'
 import { indexSpans } from '../lib/spans'
 import { useAsync } from '../lib/useAsync'
 
@@ -173,6 +173,8 @@ export function DateRangePicker({ checkin, checkout, guests, onChange }: Props) 
             <p className="mt-3 text-sm text-neutral-600">
               Stays of up to {index.maxStayNights} nights can be booked here. For anything
               longer, please contact the inn and we will do our best to accommodate your needs.
+              {calendar.data?.lastArrival &&
+                ` Arrivals can be booked online up to ${formatLong(calendar.data.lastArrival)}; for later dates, please contact the inn.`}
             </p>
           )}
 
