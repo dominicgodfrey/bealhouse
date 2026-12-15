@@ -106,6 +106,10 @@ type Message struct {
 	Subject string
 	HTML    string
 
+	// Text is the plain-text part: the same message read off HTML, so the two
+	// can never say different things (plainText).
+	Text string
+
 	// IdempotencyKey, when set, is sent to the provider so a retried send it
 	// already accepted is not delivered twice. See idempotencyKey.
 	IdempotencyKey string
@@ -203,7 +207,11 @@ func (r *Renderer) assemble(set *template.Template, name string, payload any) (M
 	// escaping is undone here, where the string is known to be text: the only
 	// context a subject has is a plain one, so unescaping is exactly the
 	// inverse of what the template did to it.
-	return Message{Subject: html.UnescapeString(strings.TrimSpace(subject)), HTML: rendered}, nil
+	return Message{
+		Subject: html.UnescapeString(strings.TrimSpace(subject)),
+		HTML:    rendered,
+		Text:    plainText(rendered),
+	}, nil
 }
 
 func render(set *template.Template, block string, in data) (string, error) {

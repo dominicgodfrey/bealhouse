@@ -35,7 +35,7 @@ func TestResendSendsTheMessageItWasGiven(t *testing.T) {
 	var body []byte
 	sender := resendStub(t, http.StatusOK, `{"id":"a1b2c3"}`, &req, &body)
 
-	msg := Message{Subject: "Your stay is confirmed", HTML: "<p>Hello</p>"}
+	msg := Message{Subject: "Your stay is confirmed", HTML: "<p>Hello</p>", Text: "Hello\n"}
 	if err := sender.Send(context.Background(), "guest@example.com", msg); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -74,6 +74,11 @@ func TestResendSendsTheMessageItWasGiven(t *testing.T) {
 	}
 	if sent.HTML != msg.HTML {
 		t.Errorf("html = %q, want %q", sent.HTML, msg.HTML)
+	}
+	// The plain-text part this package made, rather than whatever the
+	// provider would make of the HTML, or none.
+	if sent.Text != msg.Text {
+		t.Errorf("text = %q, want %q", sent.Text, msg.Text)
 	}
 }
 
