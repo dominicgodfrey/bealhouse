@@ -3,6 +3,7 @@ package email
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // A preview has to render every message, or the console offers a button that
@@ -72,5 +73,23 @@ func TestAPreviewRefusesCopyThatWillNotRender(t *testing.T) {
 
 	if _, err := r.Preview(BookingConfirmation, "Hello", "{{.Data.Code"); err == nil {
 		t.Fatal("an unterminated action previewed without an error")
+	}
+}
+
+// The preview is what the guest will see, so its dates and amounts come out of
+// the same formatters a real message's do. Its dates were typed out British
+// ("Friday, 12 June 2026") over an inbox that reads "Friday, June 12, 2026".
+func TestTheSampleIsFormattedLikeARealMessage(t *testing.T) {
+	data, ok := Sample(BookingConfirmation).(BookingConfirmationData)
+	if !ok {
+		t.Fatal("no sample confirmation")
+	}
+	for _, d := range []string{data.Checkin, data.Checkout, data.BalanceChargeOn} {
+		if _, err := time.Parse("Monday, January 2, 2006", d); err != nil {
+			t.Errorf("sample date %q is not in Day's format", d)
+		}
+	}
+	if strings.Contains(data.ManageURL, "#") || !strings.Contains(data.ManageURL, "?t=") {
+		t.Errorf("sample manage link %q is not the shape a real one has", data.ManageURL)
 	}
 }

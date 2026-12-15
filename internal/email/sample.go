@@ -1,5 +1,7 @@
 package email
 
+import "time"
+
 // Sample is one filled-in payload per message, for the console's preview.
 //
 // The console renders a template against this rather than against a real
@@ -21,8 +23,18 @@ func Sample(name string) any {
 	const (
 		code  = "SAMPLE"
 		guest = "Sample Guest"
-		in    = "Friday, 12 June 2026"
-		out   = "Sunday, 14 June 2026"
+	)
+	// Written by Day and Money, the formatters the real payloads go through,
+	// so the preview shows dates and amounts the way a guest will get them.
+	// Typed out by hand they were "Friday, 12 June 2026" in the preview and
+	// "Friday, June 12, 2026" in the inbox.
+	arrive := time.Date(2026, time.June, 12, 0, 0, 0, 0, time.UTC)
+	var (
+		in       = Day(arrive)
+		out      = Day(arrive.AddDate(0, 0, 2))
+		chargeOn = Day(arrive.AddDate(0, 0, -7))
+		half     = Money(16275)
+		total    = Money(32550)
 	)
 	rooms := []string{"The Cornice Room"}
 
@@ -35,17 +47,18 @@ func Sample(name string) any {
 			Checkin:   in,
 			Checkout:  out,
 			Nights:    "2",
-			PaidNow:   "$162.75",
-			Total:     "$325.50",
+			PaidNow:   half,
+			Total:     total,
 
 			// Set, so the preview shows the deposit shape. A stay paid in full
 			// leaves both empty and the template says so instead — which is the
 			// branch worth seeing, since getting it wrong tells a guest with
 			// money outstanding that they are paid up.
-			BalanceDue:      "$162.75",
-			BalanceChargeOn: "Friday, 5 June 2026",
+			BalanceDue:      half,
+			BalanceChargeOn: chargeOn,
 
-			ManageURL: "https://example.test/booking/SAMPLE#sample-token",
+			// The shape booking.Links.URL writes, token and all.
+			ManageURL: "https://example.test/booking/SAMPLE?t=sample-token",
 		}
 
 	case OwnerNotification:
@@ -57,8 +70,8 @@ func Sample(name string) any {
 			Checkin:    in,
 			Checkout:   out,
 			Nights:     "2",
-			PaidNow:    "$162.75",
-			Total:      "$325.50",
+			PaidNow:    half,
+			Total:      total,
 		}
 
 	case OwnerBalanceFailed:
@@ -68,15 +81,15 @@ func Sample(name string) any {
 			GuestEmail:  "sample.guest@example.test",
 			Checkin:     in,
 			Checkout:    out,
-			Outstanding: "$162.75",
+			Outstanding: half,
 		}
 
 	case BalanceReceipt:
 		return BalanceReceiptData{
 			Code:      code,
 			GuestName: guest,
-			Amount:    "$162.75",
-			Total:     "$325.50",
+			Amount:    half,
+			Total:     total,
 			Checkin:   in,
 			Checkout:  out,
 		}
@@ -85,7 +98,7 @@ func Sample(name string) any {
 		return BalanceFailedData{
 			Code:        code,
 			GuestName:   guest,
-			Outstanding: "$162.75",
+			Outstanding: half,
 			Checkin:     in,
 			Checkout:    out,
 		}
@@ -94,7 +107,7 @@ func Sample(name string) any {
 		return CancellationRefundData{
 			Code:      code,
 			GuestName: guest,
-			Refunded:  "$157.83",
+			Refunded:  Money(15783),
 			Checkin:   in,
 			Checkout:  out,
 		}
@@ -118,8 +131,8 @@ func Sample(name string) any {
 			Checkin:   in,
 			Checkout:  out,
 			Nights:    "2",
-			Amount:    "$325.50",
-			Total:     "$325.50",
+			Amount:    total,
+			Total:     total,
 			PayURL:    "https://example.test/bookings/SAMPLE/pay",
 		}
 
