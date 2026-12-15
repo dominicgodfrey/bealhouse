@@ -75,6 +75,28 @@ func TestLogoIsUsedWhenConfigured(t *testing.T) {
 	}
 }
 
+// The footer carries the inn's number, so "give us a ring" has one to ring
+// (EMAIL-4), and a deploy with none configured prints no empty separator.
+func TestFooterCarriesThePhoneWhenConfigured(t *testing.T) {
+	with := renderer(t, Brand{Phone: "(603) 444-2661"})
+	msg, err := with.Render(context.Background(), BalanceFailed, nil)
+	if err != nil {
+		t.Fatalf("rendering: %v", err)
+	}
+	if !strings.Contains(msg.HTML, "(603) 444-2661") {
+		t.Error("the footer has no telephone number")
+	}
+
+	without := renderer(t, Brand{})
+	msg, err = without.Render(context.Background(), BalanceFailed, nil)
+	if err != nil {
+		t.Fatalf("rendering: %v", err)
+	}
+	if strings.Contains(msg.HTML, "&middot;") {
+		t.Error("a footer with nothing to separate still prints a separator")
+	}
+}
+
 func TestUnknownTemplateIsAnError(t *testing.T) {
 	r := renderer(t, Brand{})
 

@@ -144,9 +144,11 @@ func run(cfg config.Config) error {
 	// each building its own view of the templates.
 	var mail *email.Renderer
 	if pool != nil {
+		_, phone := httpx.Contact()
 		mail, err = email.New(email.Brand{
 			LogoURL: cfg.EmailLogoURL,
 			SiteURL: cfg.SiteURL,
+			Phone:   phone,
 		}, db.New(pool))
 		if err != nil {
 			return err
@@ -362,8 +364,14 @@ func adminConsole(cfg config.Config, pool *pgxpool.Pool) (*admin.Console, error)
 // form. So it says so as loudly as a log can and serves guests.
 func emailSender(cfg config.Config) email.Sender {
 	if cfg.EmailConfigured() {
-		slog.Info("email provider configured", "from", cfg.EmailFrom)
-		return email.NewResend(cfg.ResendAPIKey, cfg.EmailFrom)
+		// Replies go to the inn's own published address unless told otherwise:
+		// the from address is a sending identity and may have no mailbox.
+		replyTo := cfg.EmailReplyTo
+		if replyTo == "" {
+			replyTo, _ = httpx.Contact()
+		}
+		slog.Info("email provider configured", "from", cfg.EmailFrom, "reply_to", replyTo)
+		return email.NewResend(cfg.ResendAPIKey, cfg.EmailFrom, replyTo)
 	}
 
 	if cfg.ResendAPIKey != "" || cfg.EmailFrom != "" {

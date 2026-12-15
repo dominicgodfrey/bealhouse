@@ -90,6 +90,11 @@ type Brand struct {
 
 	// SiteURL is the public origin, used to build links back into the site.
 	SiteURL string
+
+	// Phone is the inn's number as a guest dials it, for the footer. Several
+	// messages say "give us a ring", and one with no number anywhere in it is
+	// asking the guest to go and look one up. Empty leaves it out.
+	Phone string
 }
 
 // Message is a rendered email.
