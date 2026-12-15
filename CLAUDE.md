@@ -1298,7 +1298,13 @@ neither cancelled nor refunded.
 **Quote before button.** The manage page shows what cancelling returns *today*
 before offering to do it, and both figures come from the same arithmetic against
 the same civil day (`payments.RefundFor`, then `payments.Cancel`). The browser
-never sends an amount.
+never sends an amount *to refund*. **It does send the figure it showed**
+(`refundCents`, on the guest's cancel and the console's), and
+`payments.CancelAsQuoted` cancels nothing if that is no longer exactly what
+cancelling returns — 409 for the guest, a 400 sentence in the console. The two
+figures came apart when the page was opened on T-7 and the button pressed after
+midnight (half the money, silently), or a refund was sent in between. A body
+with no figure cancels as before, for a tab opened before the deploy.
 
 **The confirmation PDF is rendered on demand, not stored.** `internal/pdf` is
 pure — no database, no clock — and does no arithmetic: every figure is the

@@ -145,12 +145,15 @@ export function fetchStay(code: string): Promise<BookingDetail> {
 }
 
 /**
- * Cancels a stay and starts its refund. The browser sends no amount: what comes
- * back is what the same arithmetic the guest's own page uses decided.
+ * Cancels a stay and starts its refund. The browser sends no amount to refund:
+ * what comes back is what the same arithmetic the guest's own page uses
+ * decided. It sends the figure the screen showed, so a stay whose refund has
+ * moved since is refused rather than cancelled for a different amount.
  */
-export function cancelStay(code: string): Promise<RefundQuote> {
+export function cancelStay(code: string, refundCents?: number): Promise<RefundQuote> {
   return request<RefundQuote>(`/api/admin/bookings/${encodeURIComponent(code)}/cancel`, {
     method: 'POST',
+    body: JSON.stringify(refundCents === undefined ? {} : { refundCents }),
   })
 }
 

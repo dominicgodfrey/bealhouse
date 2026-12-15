@@ -1,7 +1,9 @@
 package httpx
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -101,10 +103,33 @@ func cancelBooking(beginner payments.Beginner, q *db.Queries, links *booking.Lin
 			return
 		}
 
-		done, err := payments.Cancel(r.Context(), beginner, code, civil.Today())
+		// The refund the page showed, when it sent one. Not an amount to refund —
+		// the server works that out — but the figure on the button, so a press
+		// after it has moved cancels nothing. A page loaded before this field
+		// existed sends no body and cancels as it always did.
+		var body struct {
+			RefundCents *int64 `json:"refundCents"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			badRequest(w, "that request body is not the JSON this endpoint expects")
+			return
+		}
+
+		var done payments.Cancellation
+		var err error
+		if body.RefundCents != nil {
+			done, err = payments.CancelAsQuoted(r.Context(), beginner, code, civil.Today(), *body.RefundCents)
+		} else {
+			done, err = payments.Cancel(r.Context(), beginner, code, civil.Today())
+		}
 		switch {
 		case errors.Is(err, payments.ErrBookingNotFound):
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such booking"})
+		case errors.Is(err, payments.ErrQuoteChanged):
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "what cancelling refunds has changed since this page was opened, " +
+					"and nothing has been cancelled; reload the page to see the new figure",
+			})
 		case errors.Is(err, payments.ErrNotCancellable):
 			writeJSON(w, http.StatusConflict, map[string]string{
 				"error": "this booking is not one that can be cancelled online; " +

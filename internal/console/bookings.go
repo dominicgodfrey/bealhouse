@@ -393,11 +393,24 @@ func roomNames(rooms []booking.Room) string {
 // owner does not get a different arithmetic from the guest — if they want to
 // return more than the policy says, that is Refund below, which is an explicit
 // amount somebody typed rather than a policy quietly bent.
-func (o *Ops) Cancel(ctx context.Context, code string, on time.Time) (RefundQuote, error) {
-	done, err := payments.Cancel(ctx, o.store, code, on)
+//
+// quoted is the refund the screen showed beside the button, when the browser
+// sent one: a stay whose figure has moved since is not cancelled, and the owner
+// sees the new one first (ADV-REFUND-1). Nil cancels at whatever it is now.
+func (o *Ops) Cancel(ctx context.Context, code string, on time.Time, quoted *int64) (RefundQuote, error) {
+	var done payments.Cancellation
+	var err error
+	if quoted != nil {
+		done, err = payments.CancelAsQuoted(ctx, o.store, code, on, *quoted)
+	} else {
+		done, err = payments.Cancel(ctx, o.store, code, on)
+	}
 	switch {
 	case errors.Is(err, payments.ErrBookingNotFound):
 		return RefundQuote{}, ErrNotFound
+	case errors.Is(err, payments.ErrQuoteChanged):
+		return RefundQuote{}, badf("what cancelling refunds has changed since this screen was opened, " +
+			"and nothing has been cancelled; reload to see the new figure")
 	case errors.Is(err, payments.ErrNotCancellable):
 		return RefundQuote{}, badf("only a confirmed stay can be cancelled")
 	case errors.Is(err, payments.ErrStayUnderway):

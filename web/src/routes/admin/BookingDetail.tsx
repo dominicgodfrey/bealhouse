@@ -321,7 +321,7 @@ function Cancel({
     setWorking(true)
     setError(null)
     try {
-      await cancelStay(detail.stay.code)
+      await cancelStay(detail.stay.code, detail.refund?.refundCents)
       onDone()
     } catch (err) {
       report(err, onSignedOut, setError)

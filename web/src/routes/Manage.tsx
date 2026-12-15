@@ -139,7 +139,7 @@ function CancelPanel({
     setWorking(true)
     setError(null)
     try {
-      onCancelled(await cancelBooking(code, token))
+      onCancelled(await cancelBooking(code, token, refund.refundCents))
     } catch (err) {
       setError(err instanceof Error ? err : new Error('The booking could not be cancelled'))
     } finally {
