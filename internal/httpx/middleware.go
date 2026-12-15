@@ -128,8 +128,13 @@ func secureHeaders(behindProxy bool) func(http.Handler) http.Handler {
 			// return.
 			h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
 
+			// This host only, and no includeSubDomains. Once SITE_URL is the
+			// bare domain, includeSubDomains would bind every name under it —
+			// the inn's webmail, whatever else the domain has accumulated — to
+			// HTTPS for a year, and nothing here can know whether each of
+			// those serves it. Nothing here wants preload either.
 			if isHTTPS(r, behindProxy) {
-				h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+				h.Set("Strict-Transport-Security", "max-age=31536000")
 			}
 
 			next.ServeHTTP(w, r)

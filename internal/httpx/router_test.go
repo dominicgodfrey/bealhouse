@@ -118,6 +118,11 @@ func TestHSTSOnlyOverTLS(t *testing.T) {
 	if forwarded.Header().Get("Strict-Transport-Security") == "" {
 		t.Error("no HSTS on a request Caddy forwarded over TLS")
 	}
+	// Served from the bare domain, includeSubDomains would bind every other
+	// name under it to HTTPS for a year.
+	if got := forwarded.Header().Get("Strict-Transport-Security"); strings.Contains(got, "includeSubDomains") {
+		t.Errorf("HSTS covers subdomains: %q", got)
+	}
 
 	// ...and the header is not believed when nothing trustworthy sets it.
 	direct := get(t, router(t, false), http.MethodGet, "/api/health",
