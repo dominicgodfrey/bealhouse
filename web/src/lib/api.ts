@@ -126,6 +126,36 @@ export class ApiError extends Error {
 export const unreachable =
   "We couldn't reach the inn just now. Check your connection and try again."
 
+/**
+ * How far the server's clock is ahead of this device's, in milliseconds.
+ *
+ * A hold's expiry is an instant on the server's clock, and a countdown against
+ * the device's own is only as right as the device. A phone set by hand, or a
+ * laptop whose time zone was changed without its clock, can be off by minutes or
+ * hours — and a guest whose device runs twenty minutes fast was told their hold
+ * had run out the moment it was made, beside a button that would still have
+ * paid for it (P3-DATES-2). Every response carries the server's Date header, so
+ * the difference is measured on the way past rather than asked for.
+ *
+ * Left at zero within half a minute: the header is whole seconds and arrives
+ * after a network trip, so a correction that small would only make a device
+ * that is right a second wrong.
+ */
+let serverClockOffsetMs = 0
+
+function noteServerClock(response: Response) {
+  const header = response.headers.get('Date')
+  const server = header ? Date.parse(header) : Number.NaN
+  if (Number.isNaN(server)) return
+  const offset = server - Date.now()
+  serverClockOffsetMs = Math.abs(offset) > 30_000 ? offset : 0
+}
+
+/** Now, by the server's clock, for anything counting down to a server instant. */
+export function serverNow(): number {
+  return Date.now() + serverClockOffsetMs
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
@@ -138,6 +168,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (err instanceof DOMException && err.name === 'AbortError') throw err
     throw new ApiError(0, unreachable)
   }
+
+  noteServerClock(response)
 
   if (!response.ok) {
     const body = await response.json().catch(() => null)

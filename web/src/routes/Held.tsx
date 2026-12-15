@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
-import { fetchBooking, type Booking } from '../lib/api'
+import { fetchBooking, serverNow, type Booking } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { useAsync } from '../lib/useAsync'
 
@@ -261,5 +261,6 @@ function Countdown({ expiresAt }: { expiresAt?: string }) {
 
 function secondsUntil(iso?: string): number {
   if (!iso) return 0
-  return Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 1000))
+  // By the server's clock, which set the expiry, rather than the device's.
+  return Math.max(0, Math.round((new Date(iso).getTime() - serverNow()) / 1000))
 }
