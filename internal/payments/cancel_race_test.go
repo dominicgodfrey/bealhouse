@@ -10,6 +10,7 @@ import (
 
 	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
+	"bealhouse/internal/email"
 	"bealhouse/internal/testdb"
 )
 
@@ -161,6 +162,68 @@ func TestABalanceLandingAsTheGuestCancelsLeavesItCancelled(t *testing.T) {
 		if queued < before.BalanceDueCents {
 			t.Errorf("round %d: %d queued to go back, less than the %d balance that just landed",
 				round, queued, before.BalanceDueCents)
+		}
+		remove()
+	}
+}
+
+// The T-7 job's refusal reported at the same moment the guest cancels, in two
+// real transactions. A refusal that lands first is the guest's to hear about
+// before they cancel; one that lands after the cancellation must flag nothing
+// and tell nobody. The flag is decided from the status read under the booking's
+// row lock, not from one read while the cancellation was still committing —
+// which flagged the stay, and mailed the guest to pay, after they had cancelled.
+func TestARefusalReportedAsTheGuestCancelsFlagsNoCancelledStay(t *testing.T) {
+	pool := testdb.Connect(t)
+	testdb.Exclusive(t, pool)
+	ctx := context.Background()
+
+	for round := range 20 {
+		code, remove := committedConfirmed(t, ctx, pool)
+		before := state(t, ctx, db.New(pool), code)
+
+		var wg sync.WaitGroup
+		var cancelErr, failErr error
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, cancelErr = Cancel(ctx, pool, code, day(stayStart-30))
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, failErr = RecordFailure(ctx, pool, Charge{
+				BookingCode: code,
+				StripeID:    "pi_refused_" + code,
+				Kind:        KindBalance,
+				AmountCents: before.BalanceDueCents,
+				OffSession:  true,
+			})
+		}()
+		close(start)
+		wg.Wait()
+		if cancelErr != nil || failErr != nil {
+			t.Fatalf("round %d: cancelling: %v; recording the refusal: %v", round, cancelErr, failErr)
+		}
+
+		// The queue's ids are handed out in the order the inserts ran, and both
+		// transactions do all their work under the row lock, so a refusal that
+		// was decided before the cancellation queued its notice first.
+		var refusedAt, cancelledAt *int64
+		if err := pool.QueryRow(ctx, `
+			SELECT
+			  min(id) FILTER (WHERE payload->>'template' = $3),
+			  min(id) FILTER (WHERE payload->>'template' = $4)
+			FROM jobs
+			WHERE kind = $1 AND payload->'data'->>'Code' = $2`,
+			email.JobKind, code, email.BalanceFailed, email.CancellationRefund,
+		).Scan(&refusedAt, &cancelledAt); err != nil {
+			t.Fatalf("reading the queued mail: %v", err)
+		}
+		if refusedAt != nil && cancelledAt != nil && *refusedAt > *cancelledAt {
+			t.Errorf("round %d: the guest was told their balance was refused after they had cancelled", round)
 		}
 		remove()
 	}
