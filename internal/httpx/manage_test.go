@@ -289,3 +289,138 @@ func TestACancelledBookingPromisesNoCharge(t *testing.T) {
 		t.Errorf("the PDF for a cancelled booking is %+v, want a cancellation with no balance", doc)
 	}
 }
+
+// Every guest-facing answer takes its money story from the booking's actual
+// state: a charge date only while a charge is really coming, what has been
+// paid, and a refusal only behind the signed link.
+func TestTheGuestPagesSayWhatIsPaidAndWhatIsComing(t *testing.T) {
+	links := booking.NewLinks(linkSecret)
+
+	type want struct {
+		paid      func(booking.Booking) int64
+		scheduled bool
+		refused   bool
+		balance   func(booking.Booking) int64
+	}
+	deposit := func(b booking.Booking) int64 { return b.Quote.DepositCents }
+	total := func(b booking.Booking) int64 { return b.Quote.TotalCents }
+	none := func(booking.Booking) int64 { return 0 }
+
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, ctx context.Context, tx pgx.Tx, q *db.Queries, made booking.Booking) booking.Booking
+		want  want
+	}{
+		{
+			name: "deposit paid, balance scheduled",
+			setup: func(*testing.T, context.Context, pgx.Tx, *db.Queries, booking.Booking) booking.Booking {
+				return booking.Booking{}
+			},
+			want: want{paid: deposit, scheduled: true, balance: func(b booking.Booking) int64 { return b.Quote.BalanceCents }},
+		},
+		{
+			name: "balance refused at T-7",
+			setup: func(t *testing.T, ctx context.Context, _ pgx.Tx, q *db.Queries, made booking.Booking) booking.Booking {
+				paid, err := q.GetBookingForPayment(ctx, made.Code)
+				if err != nil {
+					t.Fatalf("reading back: %v", err)
+				}
+				if err := q.MarkBalanceChargeFailed(ctx, paid.ID); err != nil {
+					t.Fatalf("flagging the refusal: %v", err)
+				}
+				return booking.Booking{}
+			},
+			want: want{paid: deposit, refused: true, balance: func(b booking.Booking) int64 { return b.Quote.BalanceCents }},
+		},
+		{
+			name: "balance already paid",
+			setup: func(t *testing.T, ctx context.Context, tx pgx.Tx, _ *db.Queries, made booking.Booking) booking.Booking {
+				if _, err := payments.RecordCharge(ctx, tx, payments.Charge{
+					BookingCode: made.Code,
+					StripeID:    "pi_balance_" + made.Code,
+					Kind:        payments.KindBalance,
+					AmountCents: made.Quote.BalanceCents,
+				}); err != nil {
+					t.Fatalf("recording the balance: %v", err)
+				}
+				return booking.Booking{}
+			},
+			want: want{paid: total, balance: none},
+		},
+		{
+			name: "booked by telephone, nothing paid",
+			setup: func(t *testing.T, ctx context.Context, tx pgx.Tx, _ *db.Queries, _ booking.Booking) booking.Booking {
+				phone, err := booking.Create(ctx, tx, booking.Request{
+					RoomSlug:         "blue-room",
+					Checkin:          civil.AddDays(civil.Today(), stayStart),
+					Checkout:         civil.AddDays(civil.Today(), stayEnd),
+					Guests:           2,
+					Guest:            booking.Guest{Name: "Ada Lovelace", Email: "ada@example.com", Phone: "603-555-0100"},
+					AcceptedPolicies: true,
+					Manual:           true,
+				})
+				if err != nil {
+					t.Fatalf("taking a phone booking: %v", err)
+				}
+				return phone
+			},
+			want: want{paid: none, balance: total},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, tx, q, made, token := manageable(t)
+			if other := c.setup(t, ctx, tx, q, made); other.Code != "" {
+				made = other
+				token = links.Sign(made.Code, time.Now().Add(time.Hour))
+			}
+
+			var managed manageResponse
+			if err := json.Unmarshal(call(t, manageBooking(q, links), http.MethodGet, made.Code, token).Body.Bytes(), &managed); err != nil {
+				t.Fatalf("decoding: %v", err)
+			}
+			got := managed.Booking
+			if got.PaidCents != c.want.paid(made) {
+				t.Errorf("paid %d, want %d", got.PaidCents, c.want.paid(made))
+			}
+			if (got.BalanceChargeOn != "") != c.want.scheduled {
+				t.Errorf("charge date %q, want one: %v", got.BalanceChargeOn, c.want.scheduled)
+			}
+			if got.BalanceRefused != c.want.refused {
+				t.Errorf("refused %v, want %v", got.BalanceRefused, c.want.refused)
+			}
+
+			// The public answer behind the bare code: the same schedule, and
+			// never whether a card was refused.
+			var public booking.Booking
+			if err := json.Unmarshal(call(t, getBooking(q), http.MethodGet, made.Code, "").Body.Bytes(), &public); err != nil {
+				t.Fatalf("decoding: %v", err)
+			}
+			if public.PaidCents != got.PaidCents || public.BalanceChargeOn != got.BalanceChargeOn {
+				t.Errorf("the public answer says paid %d on %q, the manage answer %d on %q",
+					public.PaidCents, public.BalanceChargeOn, got.PaidCents, got.BalanceChargeOn)
+			}
+			if public.BalanceRefused {
+				t.Error("the public answer says the card was refused")
+			}
+
+			found, err := booking.Get(ctx, q, made.Code)
+			if err != nil {
+				t.Fatalf("reading back: %v", err)
+			}
+			paid, err := q.GetBookingForPayment(ctx, made.Code)
+			if err != nil {
+				t.Fatalf("reading back: %v", err)
+			}
+			doc := confirmationFor(found, paid)
+			if doc.BalanceCents != c.want.balance(made) {
+				t.Errorf("the PDF's balance is %d, want %d", doc.BalanceCents, c.want.balance(made))
+			}
+			if doc.BalanceChargeOn.IsZero() == c.want.scheduled {
+				t.Errorf("the PDF's charge date is %v, want one: %v", doc.BalanceChargeOn, c.want.scheduled)
+			}
+			if doc.BalanceRefused != c.want.refused {
+				t.Errorf("the PDF says refused %v, want %v", doc.BalanceRefused, c.want.refused)
+			}
+		})
+	}
+}

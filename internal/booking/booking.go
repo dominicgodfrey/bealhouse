@@ -208,6 +208,16 @@ type Booking struct {
 	// which is the same thing the NULL column means.
 	BalanceChargeOn string `json:"balanceChargeOn,omitempty"`
 
+	// PaidCents is what has been collected toward the stay: the gross, but
+	// never more than the total. Anything past the total was paid twice and is
+	// already queued to go back (payments.RecordCharge), so it is not money
+	// the stay holds.
+	PaidCents int64 `json:"paidCents"`
+
+	// BalanceRefused is a scheduled balance charge the card refused, with the
+	// money still outstanding. Only the signed manage link carries it.
+	BalanceRefused bool `json:"balanceRefused,omitempty"`
+
 	// HoldExpiresAt drives the countdown. Nil means no hold is outstanding:
 	// either it lapsed and the sweeper took the room back, or the booking has
 	// moved past needing one.
@@ -390,6 +400,8 @@ func Get(ctx context.Context, q *db.Queries, code string) (Booking, error) {
 	if row.BalanceChargeAt.Valid {
 		out.BalanceChargeOn = row.BalanceChargeAt.Time.Format(time.DateOnly)
 	}
+	out.PaidCents = min(row.AmountPaidCents, row.TotalCents)
+	out.BalanceRefused = row.BalanceChargeFailedAt.Valid && out.PaidCents < row.TotalCents
 	if row.HoldExpiresAt.Valid {
 		expires := row.HoldExpiresAt.Time
 		out.HoldExpiresAt = &expires

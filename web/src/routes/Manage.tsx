@@ -80,11 +80,7 @@ export function Manage() {
             quote={booking.quote}
             nightlyCents={room?.nightlyCents ?? []}
             checkin={booking.checkin}
-            payment={
-              live
-                ? { chargeNowCents: booking.chargeNowCents, balanceChargeOn: booking.balanceChargeOn }
-                : undefined
-            }
+            payment={live ? booking : undefined}
           />
         </section>
 

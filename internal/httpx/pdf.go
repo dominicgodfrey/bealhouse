@@ -87,7 +87,7 @@ func confirmationFor(b booking.Booking, paid db.GetBookingForPaymentRow) pdf.Con
 		TaxCents:       b.Quote.TaxCents,
 		TaxRatePercent: b.Quote.TaxRatePercent,
 		TotalCents:     b.Quote.TotalCents,
-		PaidCents:      paid.AmountPaidCents,
+		PaidCents:      b.PaidCents,
 	}
 
 	// Dates are strings on the wire and civil dates everywhere else. A booking
@@ -118,10 +118,12 @@ func confirmationFor(b booking.Booking, paid db.GetBookingForPaymentRow) pdf.Con
 	}
 
 	// What is left, not the snapshotted balance: if the T-7 charge has already
-	// landed, this is zero and the document says paid in full.
-	if outstanding := b.Quote.TotalCents - paid.AmountPaidCents; outstanding > 0 {
+	// landed, this is zero and the document says paid in full. A charge the
+	// card refused is not coming, so it has no date either.
+	if outstanding := b.Quote.TotalCents - b.PaidCents; outstanding > 0 {
 		out.BalanceCents = outstanding
-		if paid.BalanceChargeAt.Valid {
+		out.BalanceRefused = b.BalanceRefused
+		if paid.BalanceChargeAt.Valid && !b.BalanceRefused {
 			out.BalanceChargeOn = paid.BalanceChargeAt.Time
 		}
 	}

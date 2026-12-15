@@ -90,7 +90,12 @@ export type Booking = {
   rooms: BookedRoom[]
   quote: Quote
   chargeNowCents: number
+  /** Present only while a scheduled charge is really coming. */
   balanceChargeOn?: string
+  /** Collected toward the stay so far, never more than the total. */
+  paidCents: number
+  /** The card refused the scheduled balance. Only the signed manage link says so. */
+  balanceRefused?: boolean
   holdExpiresAt?: string
   guest?: { name: string; email: string; phone?: string }
 }

@@ -38,7 +38,7 @@ export function Held() {
   // payment is in flight and worth waiting for; without it a pending booking is
   // just a hold somebody has not paid yet.
   const returning = params.get('redirect_status') === 'succeeded'
-  const settled = usePollUntilSettled(code, returning && booking.data?.status === 'pending')
+  const settled = usePollUntilSettled(code, returning && !!booking.data && awaitingMoney(booking.data))
 
   if (booking.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
   if (booking.error) return <Layout title="Your booking"><ErrorNote error={booking.error} /></Layout>
@@ -46,7 +46,7 @@ export function Held() {
 
   const held = settled.booking ?? booking.data
   const room = held.rooms[0]
-  const awaitingWebhook = returning && held.status === 'pending'
+  const awaitingWebhook = returning && awaitingMoney(held)
 
   return (
     <Layout title="Your booking">
@@ -71,11 +71,13 @@ export function Held() {
             </p>
           ) : (
             <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm">
-              Payment received. Confirming your booking…
+              {held.status === 'pending'
+                ? 'Payment received. Confirming your booking…'
+                : 'Payment received. Updating your booking…'}
             </p>
           ))}
 
-        {held.status === 'confirmed' && (
+        {held.status === 'confirmed' && !awaitingWebhook && (
           <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
             Your stay is confirmed. A confirmation email is on its way.
           </p>
@@ -123,10 +125,11 @@ export function Held() {
             nightlyCents={room?.nightlyCents ?? []}
             checkin={held.checkin}
             // Only a stay still going ahead has a schedule; a cancelled or
-            // expired one must not say a charge is coming.
+            // expired one must not say a charge is coming, and a balance just
+            // paid and not yet recorded must not read as still owed.
             payment={
-              held.status === 'confirmed' || held.status === 'pending'
-                ? { chargeNowCents: held.chargeNowCents, balanceChargeOn: held.balanceChargeOn }
+              held.status === 'pending' || (held.status === 'confirmed' && !awaitingWebhook)
+                ? held
                 : undefined
             }
           />
@@ -137,6 +140,23 @@ export function Held() {
         </Link>
       </div>
     </Layout>
+  )
+}
+
+/**
+ * Whether a payment the guest has just made is still to show on the booking.
+ *
+ * A hold waiting to be confirmed, or a confirmed stay that still owes money
+ * with no charge scheduled to take it: a telephone booking or a refused
+ * balance, paid from an emailed link that brings the guest back here. Without
+ * the second, a guest who has just paid would read that it is still to pay.
+ */
+function awaitingMoney(booking: Booking): boolean {
+  if (booking.status === 'pending') return true
+  return (
+    booking.status === 'confirmed' &&
+    !booking.balanceChargeOn &&
+    booking.paidCents < booking.quote.totalCents
   )
 }
 
@@ -180,7 +200,7 @@ function usePollUntilSettled(code: string, active: boolean) {
       try {
         const latest = await fetchBooking(code)
         if (!running) return
-        if (latest.status !== 'pending') {
+        if (!awaitingMoney(latest)) {
           setBooking(latest)
           clearInterval(timer)
         }

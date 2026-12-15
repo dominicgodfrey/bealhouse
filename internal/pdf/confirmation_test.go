@@ -191,3 +191,34 @@ func TestACancelledBookingIsARecordNotAPromise(t *testing.T) {
 		}
 	}
 }
+
+// A balance with no charge coming — refused at T-7, or a stay booked by
+// telephone — says how it gets paid rather than naming a date.
+func TestABalanceWithNoChargeComingSaysHowItIsPaid(t *testing.T) {
+	refused := stay()
+	refused.BalanceChargeOn = time.Time{}
+	refused.BalanceRefused = true
+
+	phone := stay()
+	phone.PaidCents = 0
+	phone.BalanceCents = phone.TotalCents
+	phone.BalanceChargeOn = time.Time{}
+
+	for name, c := range map[string]struct {
+		in   Confirmation
+		want string
+	}{
+		"refused": {refused, "could not take the balance"},
+		"phone":   {phone, "we will be in touch about it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := pageText(t, c.in)
+			if !strings.Contains(text, c.want) {
+				t.Errorf("the document does not say %q", c.want)
+			}
+			if strings.Contains(text, "charged automatically") {
+				t.Error("the document promises an automatic charge")
+			}
+		})
+	}
+}

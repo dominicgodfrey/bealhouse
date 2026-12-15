@@ -53,6 +53,10 @@ type Confirmation struct {
 	BalanceCents    int64
 	BalanceChargeOn time.Time
 
+	// BalanceRefused is a scheduled balance the card refused. BalanceChargeOn is
+	// zero then, since nothing will try that card again.
+	BalanceRefused bool
+
 	// Cancelled turns the document into a record of a stay that will not
 	// happen: titled as one, and saying nothing about a balance, because a
 	// cancelled booking has none to take and a sentence promising a charge on
@@ -299,8 +303,20 @@ func (d *render) payment(in Confirmation) {
 	// it says the date, the hour and that it is automatic (decision #6), in the
 	// words the confirmation email and the policies page use. Nothing is sent
 	// beforehand: the day-before warning was withdrawn, and this used to promise it.
-	if !in.BalanceChargeOn.IsZero() {
+	//
+	// With no charge coming — a stay booked by telephone, or a balance the card
+	// refused — the document says how it gets paid instead, in the words of the
+	// email the guest was sent about it.
+	switch {
+	case !in.BalanceChargeOn.IsZero():
 		d.note(balanceNote(in.BalanceChargeOn))
+	case in.BalanceRefused:
+		d.note("We could not take the balance from the card we have on file. Your room is " +
+			"still yours. Reply to any of our emails or give us a ring and we will take it " +
+			"over the telephone, or on arrival if you would rather.")
+	default:
+		d.note("The balance is still to pay and we will be in touch about it. Paying over " +
+			"the telephone or on arrival is no trouble at all.")
 	}
 }
 

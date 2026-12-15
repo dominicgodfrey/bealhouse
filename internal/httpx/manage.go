@@ -179,9 +179,15 @@ func cancellable(b booking.Booking, today time.Time) (bool, string) {
 // A balance date is a promise that money comes off the card that day, and a
 // booking that was cancelled or ran out makes no such promise. Left in the
 // answer, the manage page went on announcing a charge under the very note
-// saying the stay was cancelled (UX-2).
+// saying the stay was cancelled (UX-2). Nor does a confirmed stay whose
+// balance has already been paid, or whose card refused it: the job will not
+// try that card again, so the date is in the past or a charge that is not
+// coming, and the pages say what is paid and what is owed instead.
 func guestView(b booking.Booking) booking.Booking {
 	if b.Status != booking.StatusConfirmed && b.Status != booking.StatusPending {
+		b.BalanceChargeOn = ""
+	}
+	if b.Status == booking.StatusConfirmed && (b.BalanceRefused || b.PaidCents >= b.Quote.TotalCents) {
 		b.BalanceChargeOn = ""
 	}
 	return b

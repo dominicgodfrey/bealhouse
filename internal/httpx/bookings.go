@@ -94,8 +94,13 @@ func getBooking(q *db.Queries) http.HandlerFunc {
 		case err != nil:
 			serverError(w, r, err)
 		default:
+			// Whether a guest's card was refused is theirs and the inn's, and
+			// a code is not an authenticator: this page says only that money
+			// is still owed, as it would for a stay booked by phone.
+			view := guestView(found)
+			view.BalanceRefused = false
 			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusOK, guestView(found))
+			writeJSON(w, http.StatusOK, view)
 		}
 	}
 }
