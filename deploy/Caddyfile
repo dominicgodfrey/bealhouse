@@ -92,3 +92,28 @@ www.{$BEAL_DOMAIN} {
 		}
 	}
 }
+
+# After the swap, and not before: new.thebealhouse.com goes to the apex.
+#
+# While the site is on its staging address BEAL_DOMAIN *is*
+# new.thebealhouse.com, so this block would name new.new.thebealhouse.com, and
+# the www block above names www.new.thebealhouse.com — which is why the box has
+# that one commented out today. Once BEAL_DOMAIN=thebealhouse.com:
+#
+#   - put the www block above back if it was commented out on the box;
+#   - uncomment this block.
+#
+# Every email sent during staging — confirmations with their manage links, the
+# letterhead logo, the owner's push notifications and home-screen app — points
+# at new.thebealhouse.com. Without this block that host has no certificate and
+# no site, and all of those die at once. {uri} is the path *and* the query, so
+# a manage link's `?t=` survives the hop. Keep it, and the DNS record behind
+# it, for a year: the last manage links sent from staging stay valid until
+# thirty days after their checkout.
+#
+# Unvalidated here (no caddy binary in the environment that wrote it); run
+# `caddy validate --config /etc/caddy/Caddyfile` after uncommenting.
+#
+# new.{$BEAL_DOMAIN} {
+# 	redir https://{$BEAL_DOMAIN}{uri} permanent
+# }
