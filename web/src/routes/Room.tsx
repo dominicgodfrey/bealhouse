@@ -30,7 +30,13 @@ export function Room() {
   ])
 
   return (
-    <Layout>
+    <Layout
+      title={
+        room.error instanceof ApiError && room.error.status === 404
+          ? 'Room not found'
+          : room.data?.name
+      }
+    >
       {room.loading && <Loading what="the room" />}
       {/* The server has already answered this address with a 404; the page
           says the same thing in words and offers the rooms that do exist. */}

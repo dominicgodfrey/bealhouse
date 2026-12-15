@@ -22,7 +22,7 @@ export function Events() {
   const copy = useAsync(() => fetchPageCopy('events'), [])
 
   return (
-    <Layout>
+    <Layout title="Events">
       <div className="flex flex-col gap-10">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Events</h1>

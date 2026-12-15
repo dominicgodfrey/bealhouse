@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { fetchPageCopy, type PagePhoto } from '../lib/site'
 import { useAsync } from '../lib/useAsync'
 import { Layout } from '../components/Layout'
+import { inn } from '../lib/contact'
 import { Photo } from '../components/Photo'
 import { SearchForm } from '../components/SearchForm'
 
@@ -39,6 +40,7 @@ export function Home() {
 
   return (
     <Layout
+      title="Inn in Littleton, New Hampshire"
       fills
       backdrop={
         <>
@@ -68,6 +70,12 @@ export function Home() {
           top, buttons against the bottom, the rest of the screen between. On a
           short phone the gap goes to nothing and both still fit. */}
       <div className="flex h-full flex-col justify-between gap-4 px-4 py-4 sm:px-6 sm:py-6">
+        {/* The page's one heading, for a screen reader and a search engine.
+            Not shown: the wordmark above already says it, and the screen is
+            the house's — anything visible here comes out of the empty middle. */}
+        <h1 className="sr-only">
+          {inn.name}, an inn in {inn.locality}, {inn.region}
+        </h1>
         <div className="mx-auto w-full max-w-3xl">
           {/*
             A card, because this is dark type on a photograph otherwise, and

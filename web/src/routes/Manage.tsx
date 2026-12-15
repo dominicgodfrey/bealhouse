@@ -31,15 +31,15 @@ export function Manage() {
   const managed = useAsync(() => fetchManagedBooking(code, token), [code, token])
   const [cancelled, setCancelled] = useState<RefundPreview | null>(null)
 
-  if (managed.loading) return <Layout><Loading what="your booking" /></Layout>
-  if (managed.error) return <Layout><ErrorNote error={managed.error} /></Layout>
+  if (managed.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
+  if (managed.error) return <Layout title="Your booking"><ErrorNote error={managed.error} /></Layout>
   if (!managed.data) return null
 
   const { booking, refund } = managed.data
   const room = booking.rooms[0]
 
   return (
-    <Layout>
+    <Layout title="Your booking">
       <div className="flex max-w-2xl flex-col gap-6">
         <header className="flex flex-col gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">Your booking</h1>

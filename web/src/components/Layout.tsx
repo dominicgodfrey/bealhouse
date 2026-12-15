@@ -1,7 +1,7 @@
-import type { ReactElement, ReactNode } from 'react'
+import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { inn, innAddressLine } from '../lib/contact'
+import { inn, innAddressLine, tabBrand } from '../lib/contact'
 
 /**
  * The site shell.
@@ -13,10 +13,19 @@ import { inn, innAddressLine } from '../lib/contact'
  */
 export function Layout({
   children,
+  title,
   fills = false,
   backdrop,
 }: {
   children: ReactNode
+  /**
+   * The page's name in the browser tab, after the inn's: "Rooms" makes
+   * "Beal House · Rooms". The server writes the same title into the document
+   * for the first load (`internal/httpx/meta.go`), and this keeps it true as
+   * the visitor moves around without a reload. Undefined leaves the tab as it
+   * is, for a page still loading its own name.
+   */
+  title?: string
   /**
    * Locks the page to the viewport: nothing scrolls. The home page and only the
    * home page — every other page is a document of unknown length, and `h-dvh`
@@ -26,6 +35,10 @@ export function Layout({
   /** Rendered edge to edge behind <main>. Only meaningful with `fills`. */
   backdrop?: ReactNode
 }) {
+  useEffect(() => {
+    if (title) document.title = `${tabBrand} · ${title}`
+  }, [title])
+
   return (
     // `site` is not a utility: it is where index.css redefines the neutral ramp
     // and `white` to the menu's paper and ink, for everything underneath. The

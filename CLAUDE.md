@@ -523,13 +523,17 @@ also has a form on it, no API key, and one CSP entry rather than two.
 SPA is one document for every address, so the fallback fills in that page's title, description,
 canonical, Open Graph tags and JSON-LD before serving it.
 
-- **The `<title>` is the constant "Beal House" on every page**, booking flow and console
-  included, because that is what the owner asked the tab to say. It is written into the
-  template as a literal, so a page cannot reach it. **`headMeta.Title` still varies and now
-  feeds `og:title` alone**, so a shared room link still names the room in the card a chat app
-  draws for it. The trade is real and was made with it in front of us: a constant title is
-  the strongest on-page signal spent, and seven room pages now share one. Google rewrites
-  titles from the `h1` more often than not, which is most of what softens it.
+- **Every `<title>` starts "Beal House · " and then names the page** (revised 2026-12 after the
+  audit): "Beal House · Rooms", "Beal House · Flume Suite", "Beal House · Inn in Littleton, New
+  Hampshire" on the home page. It was the constant "Beal House" on every page, which is what the
+  owner asked the tab to say, and the tab still starts that way and truncates from the right.
+  What the constant cost was the strongest on-page signal on seven room pages that shared one
+  title, and WCAG 2.4.2 for a screen reader that could not tell pages apart. `headMeta.Tab` is
+  the page's word; the SPA passes the same word as `Layout`'s `title` so the tab stays right as
+  a visitor navigates without a reload. `tabTitle` in meta.go and `tabBrand` in
+  `web/src/lib/contact.ts` are the two copies of the brand; **change both**. `headMeta.Title`
+  still feeds `og:title` alone. **The home page has one `h1`**, visually hidden, naming the inn
+  and the town — the wordmark is the visible name and the screen is the house's.
 
 - **It reimplements no read model.** The rooms in the head come from `roomCards`, which is what
   `GET /api/rooms` answers with; the menu is `ops.PublicMenu`; the prose is `ops.PageFor`. A

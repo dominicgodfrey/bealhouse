@@ -20,7 +20,7 @@ export function Rooms() {
   const copy = useAsync(() => fetchPageCopy('rooms'), [])
 
   return (
-    <Layout>
+    <Layout title="Rooms">
       <div className="flex flex-col gap-8">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">The rooms</h1>

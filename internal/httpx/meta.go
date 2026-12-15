@@ -55,10 +55,13 @@ const (
 	innPhone    = "+1-603-444-2661"
 	innEmail    = "info@thebealhouse.com"
 
-	// tabTitle is the document title on every page without exception, so the
-	// browser tab reads the same thing wherever a visitor is. It is the one
-	// value here that is deliberately not per-page: see headMeta.Title, which
-	// still varies and still reaches og:title.
+	// tabTitle starts the document title on every page — "Beal House ·
+	// Rooms", "Beal House · Flume Suite" — so the tab still begins with what the
+	// owner asked it to say, and a tab truncates from the right. It used to be
+	// the whole title on every page, which cost seven room pages their own
+	// result title and left a screen reader with no way to tell pages apart.
+	// web/src/lib/contact.ts carries the same string for the SPA, which sets
+	// the same titles as it navigates; **change both**.
 	tabTitle = "Beal House"
 
 	// From OpenStreetMap's own record of the building, so the pin agrees with
@@ -124,11 +127,14 @@ const metaDescriptionLimit = 155
 // what keeps "the owner has not written this yet" from turning into an empty
 // meta description on the public internet.
 type headMeta struct {
-	// Title is the page's own name for itself. It is *not* the browser tab:
-	// the document title is the constant tabTitle on every page, by request,
-	// so this reaches og:title alone and a shared room link still names the
-	// room in the card a chat app draws for it.
-	Title       string
+	// Title is the page's own name for itself, for og:title: the card a chat
+	// app draws for a shared link. The browser tab is Tab, below.
+	Title string
+
+	// Tab is the page's name in the browser tab, after tabTitle: "Rooms" makes
+	// "Beal House · Rooms". web/src routes pass the same word to Layout.
+	Tab string
+
 	Description string
 	Canonical   string
 	Image       string
@@ -203,7 +209,34 @@ func (s *siteMeta) forPath(ctx context.Context, path string) headMeta {
 	meta.NoIndex = true
 	meta.Canonical = ""
 	meta.NotFound = !spaRoute(path)
+	meta.Tab = flowTab(path, meta.NotFound)
 	return meta
+}
+
+// flowTab names a page that is not a marketing page, in the same words its
+// heading uses, so a guest with three tabs open can tell the payment from the
+// booking.
+func flowTab(path string, notFound bool) string {
+	path = strings.ToLower(path)
+	switch {
+	case notFound:
+		return "Page not found"
+	case path == "/search":
+		return "Available rooms"
+	case strings.HasPrefix(path, "/book/"):
+		return "Confirm your stay"
+	case strings.HasPrefix(path, "/bookings/") && strings.HasSuffix(path, "/pay"):
+		return "Payment"
+	case strings.HasPrefix(path, "/bookings/"), strings.HasPrefix(path, "/booking/"):
+		return "Your booking"
+	case path == "/health":
+		return "System health"
+	case path == "/admin" || strings.HasPrefix(path, "/admin/"):
+		return "Console"
+	}
+	// A route spaRoute knows by another spelling (/Rooms): its own heading is
+	// not worth a second table, and the brand alone is still true.
+	return ""
 }
 
 // spaRoute reports whether the SPA has a route for a path that forPath did not
@@ -243,6 +276,7 @@ func title(section string) string { return section + " · " + innName }
 
 func (s *siteMeta) home(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = innName + ", inn in " + innLocality + ", New Hampshire"
+	meta.Tab = "Inn in " + innLocality + ", New Hampshire"
 
 	// The one page that speaks for itself when the owner has written nothing,
 	// on the same terms as the About page's fallback: both sentences below are
@@ -347,6 +381,7 @@ func priceSpan(cards []RoomCard) (from, to string, ok bool) {
 
 func (s *siteMeta) rooms(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Rooms")
+	meta.Tab = "Rooms"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "rooms")
 	meta.Doc = &bodyDoc{Heading: "The rooms", Paras: paras}
@@ -418,6 +453,7 @@ func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMet
 	cards, ok := s.cards(ctx)
 	if !ok {
 		meta.Title = title("Rooms")
+		meta.Tab = "Rooms"
 		return meta
 	}
 
@@ -427,6 +463,7 @@ func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMet
 		}
 
 		meta.Title = title(card.Name)
+		meta.Tab = card.Name
 		// The room's own description, or nothing. Whatever the room page shows
 		// a visitor is what this says, including the seed's PLACEHOLDER text if
 		// that is still what is in the database — the fix for that is the owner
@@ -464,6 +501,7 @@ func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMet
 // page can say so and offer the rooms that do exist.
 func (s *siteMeta) noSuchRoom(meta headMeta) headMeta {
 	meta.Title = title("Rooms")
+	meta.Tab = "Room not found"
 	meta.NoIndex = true
 	meta.NotFound = true
 	meta.Canonical = ""
@@ -532,6 +570,7 @@ func (s *siteMeta) roomLD(card RoomCard, standalone bool) map[string]any {
 
 func (s *siteMeta) restaurant(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Restaurant")
+	meta.Tab = "Restaurant"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "restaurant")
 	meta.Doc = &bodyDoc{Heading: "The restaurant", Paras: paras}
@@ -663,6 +702,7 @@ func suitableForDiet(item console.MenuItem) []any {
 
 func (s *siteMeta) events(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Events")
+	meta.Tab = "Events"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "events")
 	meta.Doc = &bodyDoc{Heading: "Events", Paras: paras}
@@ -720,6 +760,7 @@ func (s *siteMeta) events(ctx context.Context, meta headMeta) headMeta {
 
 func (s *siteMeta) localArea(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Local area")
+	meta.Tab = "Local area"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "local-area")
 	meta.Doc = &bodyDoc{Heading: "The local area", Paras: paras}
@@ -757,6 +798,7 @@ func (s *siteMeta) localArea(ctx context.Context, meta headMeta) headMeta {
 // one house.
 func (s *siteMeta) about(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("About us")
+	meta.Tab = "About us"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "about")
 	// The address and telephone are in the footer of every served body, so this
@@ -783,6 +825,7 @@ func (s *siteMeta) about(ctx context.Context, meta headMeta) headMeta {
 // thing this page exists to stop.
 func (s *siteMeta) policyPage(ctx context.Context, meta headMeta) headMeta {
 	meta.Title = title("Policies")
+	meta.Tab = "Policies"
 	var paras []string
 	meta.Description, paras = s.copyFor(ctx, "policies")
 	meta.Doc = &bodyDoc{Heading: innName + " policies", Paras: paras}
@@ -1015,7 +1058,7 @@ func summarise(body string) string {
 // that there is no way to put markup on the public site from the console. This
 // is the other half of that promise.
 var headTemplate = template.Must(template.New("head").Parse(
-	`<title>` + tabTitle + `</title>` +
+	`<title>` + tabTitle + `{{with .Tab}} · {{.}}{{end}}</title>` +
 		`{{with .Description}}<meta name="description" content="{{.}}">{{end}}` +
 		`{{if .NoIndex}}<meta name="robots" content="noindex, nofollow">{{end}}` +
 		`{{with .Canonical}}<link rel="canonical" href="{{.}}">{{end}}` +

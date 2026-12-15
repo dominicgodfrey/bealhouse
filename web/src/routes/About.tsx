@@ -21,7 +21,7 @@ export function About() {
   const copy = useAsync(() => fetchPageCopy('about'), [])
 
   return (
-    <Layout>
+    <Layout title="About us">
       <div className="flex flex-col gap-10">
         <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">About us</h1>
 

@@ -15,7 +15,7 @@ import { inn } from '../lib/contact'
  */
 export function NotFound() {
   return (
-    <Layout>
+    <Layout title="Page not found">
       <NotFoundNote heading="We couldn't find that page" />
     </Layout>
   )

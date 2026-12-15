@@ -25,6 +25,15 @@ export const inn = {
   email: 'info@thebealhouse.com',
 } as const
 
+/**
+ * The start of every page's tab: "Beal House · Rooms". The owner asked for the
+ * tab to say "Beal House", without the article, and it still begins that way
+ * everywhere. `tabTitle` in `internal/httpx/meta.go` is the server's copy, which
+ * writes the same titles into the document before the bundle runs; **change
+ * both**.
+ */
+export const tabBrand = 'Beal House'
+
 /** "2 West Main Street, Littleton, New Hampshire 03561", on one line. */
 export const innAddressLine = `${inn.street}, ${inn.locality}, ${inn.region} ${inn.postalCode}`
 

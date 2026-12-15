@@ -13,8 +13,11 @@ export function Search() {
   const stay = parseStay(params)
 
   return (
-    <Layout>
+    <Layout title="Available rooms">
       <div className="flex flex-col gap-8">
+        {/* The results bring their own heading; until there are some, the page
+            still has one. */}
+        {!stay && <h1 className="sr-only">Find a room</h1>}
         <SearchForm initial={stay ?? undefined} />
         {stay ? <Results stay={stay} /> : <p className="text-neutral-600">Choose your dates to see what is available.</p>}
       </div>

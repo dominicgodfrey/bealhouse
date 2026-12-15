@@ -40,8 +40,8 @@ export function Held() {
   const returning = params.get('redirect_status') === 'succeeded'
   const settled = usePollUntilSettled(code, returning && booking.data?.status === 'pending')
 
-  if (booking.loading) return <Layout><Loading what="your booking" /></Layout>
-  if (booking.error) return <Layout><ErrorNote error={booking.error} /></Layout>
+  if (booking.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
+  if (booking.error) return <Layout title="Your booking"><ErrorNote error={booking.error} /></Layout>
   if (!booking.data) return null
 
   const held = settled.booking ?? booking.data
@@ -49,7 +49,7 @@ export function Held() {
   const awaitingWebhook = returning && held.status === 'pending'
 
   return (
-    <Layout>
+    <Layout title="Your booking">
       <div className="flex max-w-2xl flex-col gap-6">
         <header className="flex flex-col gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">{heading(held, awaitingWebhook)}</h1>

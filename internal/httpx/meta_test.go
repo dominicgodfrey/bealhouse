@@ -133,24 +133,54 @@ func TestEveryMarketingPageGetsItsOwnHead(t *testing.T) {
 	}
 }
 
-// Vite's index.html ships a static <title>. Left in place every page would have
-// two of them: the browser shows the first and a crawler may take either, which
-// is the failure that looks fine in a browser and leaves two answers to the
-// same question in one document.
-// The browser tab reads the same on every page, by request. The <title> is a
-// constant, so a page that computes one for itself must not be able to reach
-// the tab: what varies is og:title, which is the shared-link card and not the
-// tab.
-func TestTheTabSaysTheSameThingOnEveryPage(t *testing.T) {
+// Every page names itself in the tab, after the "Beal House" the owner asked it
+// to start with: the tab still begins the same way everywhere (it truncates from
+// the right), and a screen reader, a bookmark and a search result can tell the
+// pages apart.
+func TestTheTabNamesThePageAfterTheInn(t *testing.T) {
 	m, _ := meta(t, "https://bealhouse.test")
 
-	for _, path := range []string{"/", "/rooms", "/restaurant", "/events", "/about", "/local-area", "/policies", "/book/rose", "/bookings/BH-ABCDEF"} {
-		if got := only(t, titleTag, page(t, m, path), "<title>"); got != tabTitle {
-			t.Errorf("%s has the tab title %q, want %q", path, got, tabTitle)
+	cards, err := roomCards(context.Background(), m.q)
+	if err != nil || len(cards) == 0 {
+		t.Fatalf("reading the rooms: %v", err)
+	}
+
+	for path, want := range map[string]string{
+		"/":                       "Beal House · Inn in Littleton, New Hampshire",
+		"/rooms":                  "Beal House · Rooms",
+		"/rooms/" + cards[0].Slug: "Beal House · " + html.EscapeString(cards[0].Name),
+		"/restaurant":             "Beal House · Restaurant",
+		"/events":                 "Beal House · Events",
+		"/about":                  "Beal House · About us",
+		"/local-area":             "Beal House · Local area",
+		"/policies":               "Beal House · Policies",
+		"/search":                 "Beal House · Available rooms",
+		"/book/rose":              "Beal House · Confirm your stay",
+		"/bookings/BH-ABCDEF":     "Beal House · Your booking",
+		"/bookings/BH-ABCDEF/pay": "Beal House · Payment",
+		"/booking/BH-ABCDEF":      "Beal House · Your booking",
+		"/admin/today":            "Beal House · Console",
+	} {
+		if got := only(t, titleTag, page(t, m, path), "<title>"); got != want {
+			t.Errorf("%s has the tab title %q, want %q", path, got, want)
+		}
+	}
+
+	for path, want := range map[string]string{
+		"/nowhere":            "Beal House · Page not found",
+		"/rooms/no-such-room": "Beal House · Room not found",
+	} {
+		doc := document(t, m, path, http.StatusNotFound)
+		if got := only(t, titleTag, doc, "<title>"); got != want {
+			t.Errorf("%s has the tab title %q, want %q", path, got, want)
 		}
 	}
 }
 
+// Vite's index.html ships a static <title>. Left in place every page would have
+// two of them: the browser shows the first and a crawler may take either, which
+// is the failure that looks fine in a browser and leaves two answers to the
+// same question in one document.
 func TestTheShellsOwnTitleIsReplacedRatherThanJoined(t *testing.T) {
 	m, _ := meta(t, "https://bealhouse.test")
 
@@ -158,8 +188,8 @@ func TestTheShellsOwnTitleIsReplacedRatherThanJoined(t *testing.T) {
 	if n := strings.Count(strings.ToLower(doc), "<title>"); n != 1 {
 		t.Fatalf("the document has %d <title> tags, want exactly 1", n)
 	}
-	if title := only(t, titleTag, doc, "<title>"); title != tabTitle {
-		t.Errorf("title is %q, want %q; the shell's static one survived", title, tabTitle)
+	if title := only(t, titleTag, doc, "<title>"); title != "Beal House · Local area" {
+		t.Errorf("title is %q; the shell's static one survived", title)
 	}
 	if og := only(t, ogTitle, doc, "og:title"); !strings.HasPrefix(og, "Local area") {
 		t.Errorf("og:title is %q; the page does not name itself", og)

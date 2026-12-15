@@ -32,7 +32,7 @@ export function Restaurant() {
   const hasMenu = (menu.data?.length ?? 0) > 0
 
   return (
-    <Layout>
+    <Layout title="Restaurant">
       <div className="flex flex-col gap-8">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">The restaurant</h1>

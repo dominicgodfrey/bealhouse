@@ -29,7 +29,7 @@ export function Confirm() {
   ])
 
   return (
-    <Layout>
+    <Layout title="Confirm your stay">
       {!stay && <p className="text-neutral-600">Those dates are incomplete. Start from the search.</p>}
       {stay && room.loading && <Loading what="your stay" />}
       {stay && room.error && <ErrorNote error={room.error} />}
