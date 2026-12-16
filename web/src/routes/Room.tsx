@@ -139,10 +139,23 @@ export function Room() {
               {room.data.hasDates && !room.data.available && (
                 <>
                   <p className="text-sm font-medium">Not available</p>
+                  {/* The party size is the one reason the page can see for
+                      itself, and the one a guest arriving by a shared link
+                      for a bigger party would otherwise never guess
+                      (SWEEPWEB-17). */}
                   <p className="text-sm text-neutral-600">
-                    This room is taken for {formatLong(room.data.checkin!)} to{' '}
-                    {formatLong(room.data.checkout!)}, or the stay is shorter than its
-                    minimum.
+                    {stay && stay.guests > room.data.maxOccupancy ? (
+                      <>
+                        This room sleeps {room.data.maxOccupancy}, and your search is for{' '}
+                        {stay.guests} guests.
+                      </>
+                    ) : (
+                      <>
+                        This room is taken for {formatLong(room.data.checkin!)} to{' '}
+                        {formatLong(room.data.checkout!)}, or the stay is shorter than its
+                        minimum.
+                      </>
+                    )}
                   </p>
                   <Link
                     to={`/search?${staySearch(stay!)}`}
