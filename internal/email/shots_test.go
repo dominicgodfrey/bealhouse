@@ -61,6 +61,7 @@ func TestWriteEmailShots(t *testing.T) {
 		LogoURL: logoURL,
 		SiteURL: "https://thebealhouse.com",
 		Phone:   phone,
+		Address: httpx.Address(),
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
