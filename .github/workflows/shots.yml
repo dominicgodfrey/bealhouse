@@ -10,6 +10,8 @@ name: Shots
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ux-shots]
 
 env:
   DATABASE_URL: postgres://bealhouse:bealhouse@localhost:5432/bealhouse?sslmode=disable
