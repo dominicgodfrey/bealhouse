@@ -1,0 +1,30 @@
+Your booking at The Beal House: SAMPLE
+
+The Beal House
+
+Dear Sample Guest,
+
+Thank you. Your room is booked and we look forward to having you with us.
+
+Reference: SAMPLE
+Room: The Cornice Room
+Arriving: Friday, June 12, 2026
+Leaving: Sunday, June 14, 2026
+Nights: 2
+Paid today: $162.75
+Total for the stay: $325.50
+
+The balance of $162.75 will be charged automatically to the same card on Friday, June 5, 2026 at 12pm Eastern time, seven days before you arrive.
+
+View or cancel your booking
+
+https://example.test/booking/SAMPLE?t=sample-token
+
+If anything about your plans changes, or there is something we can arrange before you arrive, simply reply to this message.
+
+Warm regards,
+The Beal House
+
+The Beal House · 2 West Main Street, Littleton, NH 03561
+
+(603) 444-2661 · thebealhouse.com

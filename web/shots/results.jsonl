@@ -1,0 +1,182 @@
+{"file":"seed: rooms","status":"ok"}
+{"file":"seed: console session","status":"ok"}
+{"file":"seed: phone booking paid in full by its link","status":"ok"}
+{"file":"seed: booking with a goodwill refund","status":"ok"}
+{"file":"seed: booking cancelled by the guest","status":"ok"}
+{"file":"seed: a hold under a long name","status":"ok"}
+{"file":"seed: a hold not yet paid","status":"ok"}
+{"file":"seed: phone booking, settled at the inn","status":"ok"}
+{"file":"seed: phone booking, paid by emailed link","status":"ok"}
+{"file":"seed: the only room for four, taken","status":"ok"}
+{"file":"seed: inquiries","status":"ok"}
+{"file":"seed: events","status":"ok"}
+{"file":"seed: arrivals today and tomorrow","status":"ok"}
+{"file":"seed: a guest booking next week, paid","status":"ok"}
+{"file":"seed: a room blocked for painting","status":"ok"}
+{"file":"phone/01-home.png","status":"ok"}
+{"file":"phone/03-home-datepicker-checkin-chosen.png","status":"ok"}
+{"file":"phone/02-home-datepicker-open.png","status":"ok"}
+{"file":"phone/04-rooms.png","status":"ok"}
+{"file":"phone/05-room-1-mrs-beals-suite.png","status":"ok"}
+{"file":"phone/05-room-2-garden-suite.png","status":"ok"}
+{"file":"phone/05-room-3-flume.png","status":"ok"}
+{"file":"phone/06-search-no-dates.png","status":"ok"}
+{"file":"phone/07-search-results.png","status":"ok"}
+{"file":"phone/08-search-no-results.png","status":"ok"}
+{"file":"phone/09-search-datepicker-open.png","status":"ok"}
+{"file":"phone/09b-search-datepicker-past-its-horizon.png","status":"ok"}
+{"file":"phone/10-flow-search.png","status":"ok"}
+{"file":"phone/11-flow-room-with-dates.png","status":"ok"}
+{"file":"phone/12-flow-confirm.png","status":"ok"}
+{"file":"phone/13-flow-confirm-error.png","status":"ok"}
+{"file":"phone/14-flow-held.png","status":"ok"}
+{"file":"phone/15-flow-pay.png","status":"ok"}
+{"file":"phone/16-flow-confirmed.png","status":"ok"}
+{"file":"phone/17-manage-deposit-paid.png","status":"ok"}
+{"file":"phone/18-manage-cancel-confirm.png","status":"ok"}
+{"file":"phone/19-manage-just-cancelled.png","status":"ok"}
+{"file":"phone/20-held-page-cancelled.png","status":"ok"}
+{"file":"phone/21-manage-paid-in-full.png","status":"ok"}
+{"file":"phone/21b-manage-short-notice-paid-in-full.png","status":"ok"}
+{"file":"phone/22-manage-cancelled.png","status":"ok"}
+{"file":"phone/23-manage-with-goodwill-refund.png","status":"ok"}
+{"file":"phone/24-manage-link-expired.png","status":"ok"}
+{"file":"phone/12b-confirm-long-name.png","status":"ok"}
+{"file":"phone/25b-held-long-name.png","status":"ok"}
+{"file":"phone/27-pay-already-paid.png","status":"ok"}
+{"file":"phone/27b-pay-cancelled.png","status":"ok"}
+{"file":"phone/25-held-pending.png","status":"ok"}
+{"file":"phone/26-confirm-room-taken.png","status":"ok"}
+{"file":"phone/30-restaurant.png","status":"ok"}
+{"file":"phone/31-events.png","status":"ok"}
+{"file":"phone/32-local-area.png","status":"ok"}
+{"file":"phone/33-about.png","status":"ok"}
+{"file":"phone/34-policies.png","status":"ok"}
+{"file":"phone/35-not-found.png","status":"ok"}
+{"file":"laptop/01-home.png","status":"ok"}
+{"file":"laptop/03-home-datepicker-checkin-chosen.png","status":"ok"}
+{"file":"laptop/02-home-datepicker-open.png","status":"ok"}
+{"file":"laptop/04-rooms.png","status":"ok"}
+{"file":"laptop/05-room-1-mrs-beals-suite.png","status":"ok"}
+{"file":"laptop/05-room-2-garden-suite.png","status":"ok"}
+{"file":"laptop/05-room-3-flume.png","status":"ok"}
+{"file":"laptop/06-search-no-dates.png","status":"ok"}
+{"file":"laptop/07-search-results.png","status":"ok"}
+{"file":"laptop/08-search-no-results.png","status":"ok"}
+{"file":"laptop/09-search-datepicker-open.png","status":"ok"}
+{"file":"laptop/09b-search-datepicker-past-its-horizon.png","status":"ok"}
+{"file":"laptop/10-flow-search.png","status":"ok"}
+{"file":"laptop/11-flow-room-with-dates.png","status":"ok"}
+{"file":"laptop/12-flow-confirm.png","status":"ok"}
+{"file":"laptop/13-flow-confirm-error.png","status":"ok"}
+{"file":"laptop/14-flow-held.png","status":"ok"}
+{"file":"laptop/15-flow-pay.png","status":"ok"}
+{"file":"laptop/16-flow-confirmed.png","status":"ok"}
+{"file":"laptop/17-manage-deposit-paid.png","status":"ok"}
+{"file":"laptop/18-manage-cancel-confirm.png","status":"ok"}
+{"file":"laptop/19-manage-just-cancelled.png","status":"ok"}
+{"file":"laptop/20-held-page-cancelled.png","status":"ok"}
+{"file":"laptop/21-manage-paid-in-full.png","status":"ok"}
+{"file":"laptop/21b-manage-short-notice-paid-in-full.png","status":"ok"}
+{"file":"laptop/22-manage-cancelled.png","status":"ok"}
+{"file":"laptop/23-manage-with-goodwill-refund.png","status":"ok"}
+{"file":"laptop/24-manage-link-expired.png","status":"ok"}
+{"file":"laptop/12b-confirm-long-name.png","status":"ok"}
+{"file":"laptop/25b-held-long-name.png","status":"ok"}
+{"file":"laptop/27-pay-already-paid.png","status":"ok"}
+{"file":"laptop/27b-pay-cancelled.png","status":"ok"}
+{"file":"laptop/25-held-pending.png","status":"ok"}
+{"file":"laptop/26-confirm-room-taken.png","status":"ok"}
+{"file":"laptop/30-restaurant.png","status":"ok"}
+{"file":"laptop/31-events.png","status":"ok"}
+{"file":"laptop/32-local-area.png","status":"ok"}
+{"file":"laptop/33-about.png","status":"ok"}
+{"file":"laptop/34-policies.png","status":"ok"}
+{"file":"laptop/35-not-found.png","status":"ok"}
+{"file":"phone/48-console-sign-in.png","status":"ok"}
+{"file":"phone/49-console-enroll-no-invitation.png","status":"ok"}
+{"file":"phone/50-today.png","status":"ok"}
+{"file":"phone/51-bookings.png","status":"ok"}
+{"file":"phone/52-booking-paid-and-refunded.png","status":"ok"}
+{"file":"phone/53-booking-phone-paid-in-full.png","status":"ok"}
+{"file":"phone/54-booking-cancelled.png","status":"ok"}
+{"file":"phone/55-booking-phone-unpaid.png","status":"ok"}
+{"file":"phone/56-booking-phone-link-sent.png","status":"ok"}
+{"file":"phone/57-booking-held.png","status":"ok"}
+{"file":"phone/57b-booking-held-long-name.png","status":"ok"}
+{"file":"phone/58-new-phone-booking.png","status":"ok"}
+{"file":"phone/59-collect-card.png","status":"ok"}
+{"file":"phone/60-calendar.png","status":"ok"}
+{"file":"phone/62-rates.png","status":"ok"}
+{"file":"phone/63-rooms.png","status":"ok"}
+{"file":"phone/64-menu.png","status":"ok"}
+{"file":"phone/65-events.png","status":"ok"}
+{"file":"phone/66-inquiries.png","status":"ok"}
+{"file":"phone/67-pages.png","status":"ok"}
+{"file":"phone/68-email-templates.png","status":"ok"}
+{"file":"phone/69-settings.png","status":"ok"}
+{"file":"phone/70-account.png","status":"ok"}
+{"file":"phone/61-guest-file.png","status":"SKIP","note":"its booking was not seeded"}
+{"file":"laptop/48-console-sign-in.png","status":"ok"}
+{"file":"laptop/49-console-enroll-no-invitation.png","status":"ok"}
+{"file":"laptop/50-today.png","status":"ok"}
+{"file":"laptop/51-bookings.png","status":"ok"}
+{"file":"laptop/52-booking-paid-and-refunded.png","status":"ok"}
+{"file":"laptop/53-booking-phone-paid-in-full.png","status":"ok"}
+{"file":"laptop/54-booking-cancelled.png","status":"ok"}
+{"file":"laptop/55-booking-phone-unpaid.png","status":"ok"}
+{"file":"laptop/56-booking-phone-link-sent.png","status":"ok"}
+{"file":"laptop/57-booking-held.png","status":"ok"}
+{"file":"laptop/57b-booking-held-long-name.png","status":"ok"}
+{"file":"laptop/58-new-phone-booking.png","status":"ok"}
+{"file":"laptop/59-collect-card.png","status":"ok"}
+{"file":"laptop/60-calendar.png","status":"ok"}
+{"file":"laptop/62-rates.png","status":"ok"}
+{"file":"laptop/63-rooms.png","status":"ok"}
+{"file":"laptop/64-menu.png","status":"ok"}
+{"file":"laptop/65-events.png","status":"ok"}
+{"file":"laptop/66-inquiries.png","status":"ok"}
+{"file":"laptop/67-pages.png","status":"ok"}
+{"file":"laptop/68-email-templates.png","status":"ok"}
+{"file":"laptop/69-settings.png","status":"ok"}
+{"file":"laptop/70-account.png","status":"ok"}
+{"file":"laptop/61-guest-file.png","status":"SKIP","note":"its booking was not seeded"}
+{"file":"email/manifest.json","status":"ok"}
+{"file":"email/01-booking_confirmation-sample-390.png","status":"ok"}
+{"file":"email/02-balance_receipt-sample-390.png","status":"ok"}
+{"file":"email/03-balance_failed-sample-390.png","status":"ok"}
+{"file":"email/04-cancellation_refund-sample-390.png","status":"ok"}
+{"file":"email/05-owner_notification-sample-390.png","status":"ok"}
+{"file":"email/06-owner_balance_failed-sample-390.png","status":"ok"}
+{"file":"email/07-checkout_reminder-sample-390.png","status":"ok"}
+{"file":"email/08-payment_request-sample-390.png","status":"ok"}
+{"file":"email/09-refund_sent-sample-390.png","status":"ok"}
+{"file":"email/10-owner_refund_failed-sample-390.png","status":"ok"}
+{"file":"email/11-booking_confirmation-paid-in-full-390.png","status":"ok"}
+{"file":"email/12-booking_confirmation-phone-nothing-paid-390.png","status":"ok"}
+{"file":"email/13-booking_confirmation-balance-not-scheduled-390.png","status":"ok"}
+{"file":"email/14-owner_notification-phone-nothing-paid-390.png","status":"ok"}
+{"file":"email/15-cancellation_refund-nothing-refunded-390.png","status":"ok"}
+{"file":"email/16-cancellation_refund-room-lost-390.png","status":"ok"}
+{"file":"email/17-cancellation_refund-paid-after-cancelling-390.png","status":"ok"}
+{"file":"email/18-checkout_reminder-balance-outstanding-390.png","status":"ok"}
+{"file":"email/19-payment_request-balance-refused-390.png","status":"ok"}
+{"file":"email/01-booking_confirmation-sample-700.png","status":"ok"}
+{"file":"email/02-balance_receipt-sample-700.png","status":"ok"}
+{"file":"email/03-balance_failed-sample-700.png","status":"ok"}
+{"file":"email/04-cancellation_refund-sample-700.png","status":"ok"}
+{"file":"email/05-owner_notification-sample-700.png","status":"ok"}
+{"file":"email/06-owner_balance_failed-sample-700.png","status":"ok"}
+{"file":"email/07-checkout_reminder-sample-700.png","status":"ok"}
+{"file":"email/08-payment_request-sample-700.png","status":"ok"}
+{"file":"email/09-refund_sent-sample-700.png","status":"ok"}
+{"file":"email/10-owner_refund_failed-sample-700.png","status":"ok"}
+{"file":"email/11-booking_confirmation-paid-in-full-700.png","status":"ok"}
+{"file":"email/12-booking_confirmation-phone-nothing-paid-700.png","status":"ok"}
+{"file":"email/13-booking_confirmation-balance-not-scheduled-700.png","status":"ok"}
+{"file":"email/14-owner_notification-phone-nothing-paid-700.png","status":"ok"}
+{"file":"email/15-cancellation_refund-nothing-refunded-700.png","status":"ok"}
+{"file":"email/16-cancellation_refund-room-lost-700.png","status":"ok"}
+{"file":"email/17-cancellation_refund-paid-after-cancelling-700.png","status":"ok"}
+{"file":"email/18-checkout_reminder-balance-outstanding-700.png","status":"ok"}
+{"file":"email/19-payment_request-balance-refused-700.png","status":"ok"}

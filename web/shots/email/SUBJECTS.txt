@@ -1,0 +1,19 @@
+01-booking_confirmation-sample.html	Your booking at The Beal House: SAMPLE
+02-balance_receipt-sample.html	Balance received: SAMPLE
+03-balance_failed-sample.html	We could not take the balance: SAMPLE
+04-cancellation_refund-sample.html	Your booking has been cancelled: SAMPLE
+05-owner_notification-sample.html	New booking: Sample Guest, Friday, June 12, 2026 (SAMPLE)
+06-owner_balance_failed-sample.html	Balance refused: Sample Guest, Friday, June 12, 2026 (SAMPLE)
+07-checkout_reminder-sample.html	Leaving us today: checkout is 11am
+08-payment_request-sample.html	Payment for your stay: SAMPLE
+09-refund_sent-sample.html	A refund is on its way: SAMPLE
+10-owner_refund_failed-sample.html	Refund failed: Sample Guest, Friday, June 12, 2026 (SAMPLE)
+11-booking_confirmation-paid-in-full.html	Your booking at The Beal House: SAMPLE
+12-booking_confirmation-phone-nothing-paid.html	Your booking at The Beal House: SAMPLE
+13-booking_confirmation-balance-not-scheduled.html	Your booking at The Beal House: SAMPLE
+14-owner_notification-phone-nothing-paid.html	New booking: Sample Guest, Friday, June 12, 2026 (SAMPLE)
+15-cancellation_refund-nothing-refunded.html	Your booking has been cancelled: SAMPLE
+16-cancellation_refund-room-lost.html	We could not confirm your booking: SAMPLE
+17-cancellation_refund-paid-after-cancelling.html	Your payment is being returned: SAMPLE
+18-checkout_reminder-balance-outstanding.html	Leaving us today: checkout is 11am
+19-payment_request-balance-refused.html	Payment for your stay: SAMPLE

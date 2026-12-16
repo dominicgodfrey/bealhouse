@@ -1,0 +1,116 @@
+[
+  {
+    "file": "01-booking_confirmation-sample.html",
+    "name": "booking_confirmation",
+    "variant": "sample",
+    "subject": "Your booking at The Beal House: SAMPLE"
+  },
+  {
+    "file": "02-balance_receipt-sample.html",
+    "name": "balance_receipt",
+    "variant": "sample",
+    "subject": "Balance received: SAMPLE"
+  },
+  {
+    "file": "03-balance_failed-sample.html",
+    "name": "balance_failed",
+    "variant": "sample",
+    "subject": "We could not take the balance: SAMPLE"
+  },
+  {
+    "file": "04-cancellation_refund-sample.html",
+    "name": "cancellation_refund",
+    "variant": "sample",
+    "subject": "Your booking has been cancelled: SAMPLE"
+  },
+  {
+    "file": "05-owner_notification-sample.html",
+    "name": "owner_notification",
+    "variant": "sample",
+    "subject": "New booking: Sample Guest, Friday, June 12, 2026 (SAMPLE)"
+  },
+  {
+    "file": "06-owner_balance_failed-sample.html",
+    "name": "owner_balance_failed",
+    "variant": "sample",
+    "subject": "Balance refused: Sample Guest, Friday, June 12, 2026 (SAMPLE)"
+  },
+  {
+    "file": "07-checkout_reminder-sample.html",
+    "name": "checkout_reminder",
+    "variant": "sample",
+    "subject": "Leaving us today: checkout is 11am"
+  },
+  {
+    "file": "08-payment_request-sample.html",
+    "name": "payment_request",
+    "variant": "sample",
+    "subject": "Payment for your stay: SAMPLE"
+  },
+  {
+    "file": "09-refund_sent-sample.html",
+    "name": "refund_sent",
+    "variant": "sample",
+    "subject": "A refund is on its way: SAMPLE"
+  },
+  {
+    "file": "10-owner_refund_failed-sample.html",
+    "name": "owner_refund_failed",
+    "variant": "sample",
+    "subject": "Refund failed: Sample Guest, Friday, June 12, 2026 (SAMPLE)"
+  },
+  {
+    "file": "11-booking_confirmation-paid-in-full.html",
+    "name": "booking_confirmation",
+    "variant": "paid-in-full",
+    "subject": "Your booking at The Beal House: SAMPLE"
+  },
+  {
+    "file": "12-booking_confirmation-phone-nothing-paid.html",
+    "name": "booking_confirmation",
+    "variant": "phone-nothing-paid",
+    "subject": "Your booking at The Beal House: SAMPLE"
+  },
+  {
+    "file": "13-booking_confirmation-balance-not-scheduled.html",
+    "name": "booking_confirmation",
+    "variant": "balance-not-scheduled",
+    "subject": "Your booking at The Beal House: SAMPLE"
+  },
+  {
+    "file": "14-owner_notification-phone-nothing-paid.html",
+    "name": "owner_notification",
+    "variant": "phone-nothing-paid",
+    "subject": "New booking: Sample Guest, Friday, June 12, 2026 (SAMPLE)"
+  },
+  {
+    "file": "15-cancellation_refund-nothing-refunded.html",
+    "name": "cancellation_refund",
+    "variant": "nothing-refunded",
+    "subject": "Your booking has been cancelled: SAMPLE"
+  },
+  {
+    "file": "16-cancellation_refund-room-lost.html",
+    "name": "cancellation_refund",
+    "variant": "room-lost",
+    "subject": "We could not confirm your booking: SAMPLE"
+  },
+  {
+    "file": "17-cancellation_refund-paid-after-cancelling.html",
+    "name": "cancellation_refund",
+    "variant": "paid-after-cancelling",
+    "subject": "Your payment is being returned: SAMPLE"
+  },
+  {
+    "file": "18-checkout_reminder-balance-outstanding.html",
+    "name": "checkout_reminder",
+    "variant": "balance-outstanding",
+    "subject": "Leaving us today: checkout is 11am"
+  },
+  {
+    "file": "19-payment_request-balance-refused.html",
+    "name": "payment_request",
+    "variant": "balance-refused",
+    "subject": "Payment for your stay: SAMPLE"
+  }
+]

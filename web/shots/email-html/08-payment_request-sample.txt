@@ -1,0 +1,28 @@
+Payment for your stay: SAMPLE
+
+The Beal House
+
+Dear Sample Guest,
+
+Thank you for booking with us over the telephone. Your room is held in your name. This is simply the bill.
+
+Reference: SAMPLE
+Room: The Cornice Room
+Arriving: Friday, June 12, 2026
+Leaving: Sunday, June 14, 2026
+Nights: 2
+Total for the stay: $325.50
+Outstanding: $325.50
+
+Pay $325.50 now
+
+https://example.test/bookings/SAMPLE/pay
+
+If you would rather pay on arrival or over the telephone, that is no trouble at all; simply reply and let us know.
+
+Warm regards,
+The Beal House
+
+The Beal House · 2 West Main Street, Littleton, NH 03561
+
+(603) 444-2661 · thebealhouse.com

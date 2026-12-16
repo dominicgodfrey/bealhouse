@@ -1,0 +1,187 @@
+Beal House screenshots, 2026-12-16T03:28:07.902Z
+Server: http://127.0.0.1:8099 (each page from its own X-Forwarded-For)
+
+ok    seed: rooms
+ok    seed: console session
+ok    seed: phone booking paid in full by its link
+ok    seed: booking with a goodwill refund
+ok    seed: booking cancelled by the guest
+ok    seed: a hold under a long name
+ok    seed: a hold not yet paid
+ok    seed: phone booking, settled at the inn
+ok    seed: phone booking, paid by emailed link
+ok    seed: the only room for four, taken
+ok    seed: inquiries
+ok    seed: events
+ok    seed: arrivals today and tomorrow
+ok    seed: a guest booking next week, paid
+ok    seed: a room blocked for painting
+ok    phone/01-home.png
+ok    phone/03-home-datepicker-checkin-chosen.png
+ok    phone/02-home-datepicker-open.png
+ok    phone/04-rooms.png
+ok    phone/05-room-1-mrs-beals-suite.png
+ok    phone/05-room-2-garden-suite.png
+ok    phone/05-room-3-flume.png
+ok    phone/06-search-no-dates.png
+ok    phone/07-search-results.png
+ok    phone/08-search-no-results.png
+ok    phone/09-search-datepicker-open.png
+ok    phone/09b-search-datepicker-past-its-horizon.png
+ok    phone/10-flow-search.png
+ok    phone/11-flow-room-with-dates.png
+ok    phone/12-flow-confirm.png
+ok    phone/13-flow-confirm-error.png
+ok    phone/14-flow-held.png
+ok    phone/15-flow-pay.png
+ok    phone/16-flow-confirmed.png
+ok    phone/17-manage-deposit-paid.png
+ok    phone/18-manage-cancel-confirm.png
+ok    phone/19-manage-just-cancelled.png
+ok    phone/20-held-page-cancelled.png
+ok    phone/21-manage-paid-in-full.png
+ok    phone/21b-manage-short-notice-paid-in-full.png
+ok    phone/22-manage-cancelled.png
+ok    phone/23-manage-with-goodwill-refund.png
+ok    phone/24-manage-link-expired.png
+ok    phone/12b-confirm-long-name.png
+ok    phone/25b-held-long-name.png
+ok    phone/27-pay-already-paid.png
+ok    phone/27b-pay-cancelled.png
+ok    phone/25-held-pending.png
+ok    phone/26-confirm-room-taken.png
+ok    phone/30-restaurant.png
+ok    phone/31-events.png
+ok    phone/32-local-area.png
+ok    phone/33-about.png
+ok    phone/34-policies.png
+ok    phone/35-not-found.png
+ok    laptop/01-home.png
+ok    laptop/03-home-datepicker-checkin-chosen.png
+ok    laptop/02-home-datepicker-open.png
+ok    laptop/04-rooms.png
+ok    laptop/05-room-1-mrs-beals-suite.png
+ok    laptop/05-room-2-garden-suite.png
+ok    laptop/05-room-3-flume.png
+ok    laptop/06-search-no-dates.png
+ok    laptop/07-search-results.png
+ok    laptop/08-search-no-results.png
+ok    laptop/09-search-datepicker-open.png
+ok    laptop/09b-search-datepicker-past-its-horizon.png
+ok    laptop/10-flow-search.png
+ok    laptop/11-flow-room-with-dates.png
+ok    laptop/12-flow-confirm.png
+ok    laptop/13-flow-confirm-error.png
+ok    laptop/14-flow-held.png
+ok    laptop/15-flow-pay.png
+ok    laptop/16-flow-confirmed.png
+ok    laptop/17-manage-deposit-paid.png
+ok    laptop/18-manage-cancel-confirm.png
+ok    laptop/19-manage-just-cancelled.png
+ok    laptop/20-held-page-cancelled.png
+ok    laptop/21-manage-paid-in-full.png
+ok    laptop/21b-manage-short-notice-paid-in-full.png
+ok    laptop/22-manage-cancelled.png
+ok    laptop/23-manage-with-goodwill-refund.png
+ok    laptop/24-manage-link-expired.png
+ok    laptop/12b-confirm-long-name.png
+ok    laptop/25b-held-long-name.png
+ok    laptop/27-pay-already-paid.png
+ok    laptop/27b-pay-cancelled.png
+ok    laptop/25-held-pending.png
+ok    laptop/26-confirm-room-taken.png
+ok    laptop/30-restaurant.png
+ok    laptop/31-events.png
+ok    laptop/32-local-area.png
+ok    laptop/33-about.png
+ok    laptop/34-policies.png
+ok    laptop/35-not-found.png
+ok    phone/48-console-sign-in.png
+ok    phone/49-console-enroll-no-invitation.png
+ok    phone/50-today.png
+ok    phone/51-bookings.png
+ok    phone/52-booking-paid-and-refunded.png
+ok    phone/53-booking-phone-paid-in-full.png
+ok    phone/54-booking-cancelled.png
+ok    phone/55-booking-phone-unpaid.png
+ok    phone/56-booking-phone-link-sent.png
+ok    phone/57-booking-held.png
+ok    phone/57b-booking-held-long-name.png
+ok    phone/58-new-phone-booking.png
+ok    phone/59-collect-card.png
+ok    phone/60-calendar.png
+ok    phone/62-rates.png
+ok    phone/63-rooms.png
+ok    phone/64-menu.png
+ok    phone/65-events.png
+ok    phone/66-inquiries.png
+ok    phone/67-pages.png
+ok    phone/68-email-templates.png
+ok    phone/69-settings.png
+ok    phone/70-account.png
+SKIP  phone/61-guest-file.png  -- its booking was not seeded
+ok    laptop/48-console-sign-in.png
+ok    laptop/49-console-enroll-no-invitation.png
+ok    laptop/50-today.png
+ok    laptop/51-bookings.png
+ok    laptop/52-booking-paid-and-refunded.png
+ok    laptop/53-booking-phone-paid-in-full.png
+ok    laptop/54-booking-cancelled.png
+ok    laptop/55-booking-phone-unpaid.png
+ok    laptop/56-booking-phone-link-sent.png
+ok    laptop/57-booking-held.png
+ok    laptop/57b-booking-held-long-name.png
+ok    laptop/58-new-phone-booking.png
+ok    laptop/59-collect-card.png
+ok    laptop/60-calendar.png
+ok    laptop/62-rates.png
+ok    laptop/63-rooms.png
+ok    laptop/64-menu.png
+ok    laptop/65-events.png
+ok    laptop/66-inquiries.png
+ok    laptop/67-pages.png
+ok    laptop/68-email-templates.png
+ok    laptop/69-settings.png
+ok    laptop/70-account.png
+SKIP  laptop/61-guest-file.png  -- its booking was not seeded
+ok    email/manifest.json
+ok    email/01-booking_confirmation-sample-390.png
+ok    email/02-balance_receipt-sample-390.png
+ok    email/03-balance_failed-sample-390.png
+ok    email/04-cancellation_refund-sample-390.png
+ok    email/05-owner_notification-sample-390.png
+ok    email/06-owner_balance_failed-sample-390.png
+ok    email/07-checkout_reminder-sample-390.png
+ok    email/08-payment_request-sample-390.png
+ok    email/09-refund_sent-sample-390.png
+ok    email/10-owner_refund_failed-sample-390.png
+ok    email/11-booking_confirmation-paid-in-full-390.png
+ok    email/12-booking_confirmation-phone-nothing-paid-390.png
+ok    email/13-booking_confirmation-balance-not-scheduled-390.png
+ok    email/14-owner_notification-phone-nothing-paid-390.png
+ok    email/15-cancellation_refund-nothing-refunded-390.png
+ok    email/16-cancellation_refund-room-lost-390.png
+ok    email/17-cancellation_refund-paid-after-cancelling-390.png
+ok    email/18-checkout_reminder-balance-outstanding-390.png
+ok    email/19-payment_request-balance-refused-390.png
+ok    email/01-booking_confirmation-sample-700.png
+ok    email/02-balance_receipt-sample-700.png
+ok    email/03-balance_failed-sample-700.png
+ok    email/04-cancellation_refund-sample-700.png
+ok    email/05-owner_notification-sample-700.png
+ok    email/06-owner_balance_failed-sample-700.png
+ok    email/07-checkout_reminder-sample-700.png
+ok    email/08-payment_request-sample-700.png
+ok    email/09-refund_sent-sample-700.png
+ok    email/10-owner_refund_failed-sample-700.png
+ok    email/11-booking_confirmation-paid-in-full-700.png
+ok    email/12-booking_confirmation-phone-nothing-paid-700.png
+ok    email/13-booking_confirmation-balance-not-scheduled-700.png
+ok    email/14-owner_notification-phone-nothing-paid-700.png
+ok    email/15-cancellation_refund-nothing-refunded-700.png
+ok    email/16-cancellation_refund-room-lost-700.png
+ok    email/17-cancellation_refund-paid-after-cancelling-700.png
+ok    email/18-checkout_reminder-balance-outstanding-700.png
+ok    email/19-payment_request-balance-refused-700.png
+
+180 ok, 0 failed, 2 skipped

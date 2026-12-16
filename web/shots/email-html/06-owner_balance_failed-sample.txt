@@ -1,0 +1,18 @@
+Balance refused: Sample Guest, Friday, June 12, 2026 (SAMPLE)
+
+The Beal House
+
+The balance could not be taken from the card on file.
+
+Guest: Sample Guest
+Email: sample.guest@example.test
+Reference: SAMPLE
+Arriving: Friday, June 12, 2026
+Leaving: Sunday, June 14, 2026
+Outstanding: $162.75
+
+The stay is still booked and the guest has been emailed. Ring them, or open the booking in the console to take a card or send them a payment link.
+
+The Beal House · 2 West Main Street, Littleton, NH 03561
+
+(603) 444-2661 · thebealhouse.com

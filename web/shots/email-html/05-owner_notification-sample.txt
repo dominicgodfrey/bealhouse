@@ -1,0 +1,21 @@
+New booking: Sample Guest, Friday, June 12, 2026 (SAMPLE)
+
+The Beal House
+
+A booking has just been paid for.
+
+Guest: Sample Guest
+Email: sample.guest@example.test
+Reference: SAMPLE
+Room: The Cornice Room
+Arriving: Friday, June 12, 2026
+Leaving: Sunday, June 14, 2026
+Nights: 2
+Taken today: $162.75
+Total for the stay: $325.50
+
+The guest has had their confirmation. Nothing needs doing.
+
+The Beal House · 2 West Main Street, Littleton, NH 03561
+
+(603) 444-2661 · thebealhouse.com

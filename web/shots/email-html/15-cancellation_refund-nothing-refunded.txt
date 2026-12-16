@@ -1,0 +1,20 @@
+Your booking has been cancelled: SAMPLE
+
+The Beal House
+
+Dear Sample Guest,
+
+Your booking has been cancelled.
+
+Reference: SAMPLE
+Arriving: Friday, June 12, 2026
+Leaving: Sunday, June 14, 2026
+
+We are sorry not to be seeing you this time, and hope to welcome you another time. If you think anything here is wrong, reply and we will look into it.
+
+Warm regards,
+The Beal House
+
+The Beal House · 2 West Main Street, Littleton, NH 03561
+
+(603) 444-2661 · thebealhouse.com
