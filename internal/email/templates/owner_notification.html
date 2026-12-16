@@ -20,40 +20,54 @@
   {{end}}
 
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
-         style="margin:0 0 16px 0;border-collapse:collapse;">
+         style="margin:4px 0 20px 0;background-color:#e9dccf;border:1px solid #d3b9a8;border-radius:8px;">
     <tr>
-      <td style="padding:6px 0;color:#78716c;width:40%;">Guest</td>
-      <td style="padding:6px 0;"><strong>{{.Data.GuestName}}</strong></td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Email</td>
-      <td style="padding:6px 0;">{{.Data.GuestEmail}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Reference</td>
-      <td style="padding:6px 0;">{{.Data.Code}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Room</td>
-      <td style="padding:6px 0;">{{range .Data.Rooms}}{{.}}<br>{{end}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Dates</td>
-      <td style="padding:6px 0;">{{.Data.Checkin}} → {{.Data.Checkout}} ({{.Data.Nights}} night{{if ne .Data.Nights "1"}}s{{end}})</td>
-    </tr>
-    {{if ne .Data.PaidNow "$0.00"}}
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Taken today</td>
-      <td style="padding:6px 0;">{{.Data.PaidNow}}</td>
-    </tr>
-    {{end}}
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Total</td>
-      <td style="padding:6px 0;">{{.Data.Total}}</td>
+      <td style="padding:12px 14px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+          <tr>
+            <td style="padding:4px 12px 4px 0;width:40%;vertical-align:top;white-space:nowrap;color:#66504b;">Guest</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.GuestName}}</strong></td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Email</td>
+            <td style="padding:4px 0;vertical-align:top;word-break:break-all;">{{.Data.GuestEmail}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Reference</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.Code}}</strong></td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Room</td>
+            <td style="padding:4px 0;vertical-align:top;">{{range $i, $room := .Data.Rooms}}{{if $i}}<br>{{end}}{{$room}}{{end}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Arriving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkin}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Leaving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkout}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Nights</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Nights}}</td>
+          </tr>
+          {{if ne .Data.PaidNow "$0.00"}}
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Taken today</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.PaidNow}}</td>
+          </tr>
+          {{end}}
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Total for the stay</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Total}}</td>
+          </tr>
+        </table>
+      </td>
     </tr>
   </table>
 
-  <p style="margin:0;color:#57534e;">
+  <p style="margin:0;color:#66504b;">
     {{if eq .Data.PaidNow "$0.00"}}The guest has had their confirmation, which says the
     total is still to pay.{{else}}The guest has had their confirmation. Nothing needs
     doing.{{end}}
