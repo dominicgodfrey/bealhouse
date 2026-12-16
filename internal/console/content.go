@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -800,6 +801,11 @@ func (o *Ops) SubmitInquiry(ctx context.Context, in NewInquiry) error {
 		return err
 	}
 
+	// The column is 32-bit. A number past that used to wrap to a negative one,
+	// fail the column's CHECK and come back as "something went wrong".
+	if in.PartySize > math.MaxInt32 {
+		return badf("please give the number of people as a smaller number")
+	}
 	var party *int32
 	if in.PartySize > 0 {
 		n := int32(in.PartySize)

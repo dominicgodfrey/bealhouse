@@ -287,7 +287,12 @@ func hhmm(micros int64) string {
 // The fields themselves are capped again inside SubmitInquiry; this is what
 // stops an anonymous caller making the server read half a megabyte of JSON
 // before finding that out.
-const maxInquiryBody = 8 << 10
+//
+// 32 KiB rather than 8: the fields are capped in characters, and a message the
+// form allows — four thousand of them — is twelve kilobytes in Korean or
+// Japanese and up to sixteen in emoji. At 8 KiB a guest writing in their own
+// language was told their message "could not be read as JSON" (SWEEPWEB-10).
+const maxInquiryBody = 32 << 10
 
 // submitInquiry serves POST /api/inquiries, the events form and the contact
 // form.
