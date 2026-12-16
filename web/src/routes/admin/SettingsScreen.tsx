@@ -11,7 +11,7 @@ import {
   Field,
   Input,
   NumberText,
-  Saved,
+  SaveOutcome,
   Screen,
   Section,
   Textarea,
@@ -50,7 +50,7 @@ export function SettingsScreen() {
   }
 
   return (
-    <Screen title="Settings" subtitle="The house rules the booking engine enforces.">
+    <Screen title="Settings" subtitle="The house rules the website applies to every booking.">
       {loaded.loading && <Loading what="settings" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
 
@@ -61,34 +61,37 @@ export function SettingsScreen() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field
                   label="Shortest stay"
-                  hint="Nights. A season can raise this; nothing lowers it."
+                  hint="A season can raise this; nothing lowers it."
                 >
                   <Input
                     type="number"
                     min={1}
+                    trail="nights"
                     value={draft.defaultMinStay}
                     onChange={(e) => set('defaultMinStay', Number(e.target.value))}
                   />
                 </Field>
                 <Field
                   label="Longest stay"
-                  hint="Beyond this, guests are told to contact you; the deposit split and cleaning a month-plus booking needs are not what this engine does."
+                  hint="For anything longer, the website asks guests to get in touch with you instead."
                 >
                   <Input
                     type="number"
                     min={1}
+                    trail="nights"
                     value={draft.maxStayNights}
                     onChange={(e) => set('maxStayNights', Number(e.target.value))}
                   />
                 </Field>
                 <Field
-                  label="Book up to (months ahead)"
-                  hint={`The latest arrival a guest can book online, up to ${MAX_ADVANCE_MONTHS}. Bookings you take by hand in the console are not limited.`}
+                  label="Guests can book ahead"
+                  hint={`How far ahead a guest can arrive when booking online, up to ${MAX_ADVANCE_MONTHS} months. Bookings you take yourself are not limited.`}
                 >
                   <Input
                     type="number"
                     min={1}
                     max={MAX_ADVANCE_MONTHS}
+                    trail="months"
                     value={draft.maxAdvanceMonths}
                     onChange={(e) => set('maxAdvanceMonths', Number(e.target.value))}
                   />
@@ -118,10 +121,11 @@ export function SettingsScreen() {
             <Card>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field
-                  label="Tax rate (%)"
+                  label="Tax rate"
                   hint="NH Meals & Rooms, 0 to 25. Every booking keeps the rate in force when it was made."
                 >
                   <NumberText
+                    trail="%"
                     value={draft.taxRateScaled}
                     format={percent}
                     parse={scaled}
@@ -129,10 +133,11 @@ export function SettingsScreen() {
                   />
                 </Field>
                 <Field
-                  label="Refund retention (%)"
-                  hint="What the card processor keeps on the way in and does not return. Every refund keeps at least this much, so a cancellation never leaves the inn out of pocket."
+                  label="Kept back from refunds"
+                  hint="The card fee the inn pays on each payment and does not get back. Every refund keeps at least this much, so a cancellation never leaves the inn out of pocket."
                 >
                   <NumberText
+                    trail="%"
                     value={draft.refundProcessingRateScaled}
                     format={percent}
                     parse={scaled}
@@ -147,23 +152,25 @@ export function SettingsScreen() {
             <Card>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field
-                  label="Hold (minutes)"
-                  hint="How long a room is reserved while somebody pays. Too short and a slow card loses the room; too long and an abandoned checkout keeps it off sale."
+                  label="Hold a room while a guest pays"
+                  hint="Too short and a slow card loses the room; too long and a guest who gave up keeps it off sale."
                 >
                   <Input
                     type="number"
                     min={1}
+                    trail="minutes"
                     value={draft.holdTtlMinutes}
                     onChange={(e) => set('holdTtlMinutes', Number(e.target.value))}
                   />
                 </Field>
                 <Field
-                  label="Payment grace (minutes)"
-                  hint="How long a booking mid-payment is left alone. A guest working through a bank's security check can outlive the hold."
+                  label="Extra time to finish paying"
+                  hint="How long a payment already under way is left to finish. A guest going through their bank's security check can take longer than the hold."
                 >
                   <Input
                     type="number"
                     min={1}
+                    trail="minutes"
                     value={draft.paymentGraceMinutes}
                     onChange={(e) => set('paymentGraceMinutes', Number(e.target.value))}
                   />
@@ -179,18 +186,18 @@ export function SettingsScreen() {
                 needs must not find that out on arrival; this sentence is the only place the site
                 says so.
               </Aside>
-              <Textarea
-                rows={4}
-                value={draft.accessibilityNotice}
-                onChange={(e) => set('accessibilityNotice', e.target.value)}
-              />
+              <Field label="What it says">
+                <Textarea
+                  rows={4}
+                  value={draft.accessibilityNotice}
+                  onChange={(e) => set('accessibilityNotice', e.target.value)}
+                />
+              </Field>
             </Card>
           </Section>
 
           {/* Beside the button, not at the top: the button is a long scroll
               down, and the answer belongs where the owner is looking (UX-12). */}
-          {saving.error && <ErrorNote error={saving.error} />}
-          {saving.saved && <Saved>Saved.</Saved>}
           <Button
             kind="primary"
             onClick={() => saving.run(() => saveSettings(draft))}
@@ -198,6 +205,7 @@ export function SettingsScreen() {
           >
             {saving.working ? 'Saving…' : 'Save settings'}
           </Button>
+          <SaveOutcome saving={saving} saved="Saved. The website uses these from now on." />
         </>
       )}
     </Screen>
