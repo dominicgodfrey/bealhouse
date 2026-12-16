@@ -308,8 +308,15 @@ func adminLoginBegin(d adminDeps) http.HandlerFunc {
 	}
 }
 
+// ceremonyBodyLimit bounds what a phone sends back to finish a sign-in or an
+// enrollment (SWEEP-5). The body is handed to the WebAuthn library, which reads
+// it as it comes, and it arrives before anybody is authenticated. A passkey's
+// answer is a few kilobytes even with an attestation certificate chain on it.
+const ceremonyBodyLimit = 64 << 10
+
 func adminLoginFinish(d adminDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, ceremonyBodyLimit)
 		ceremony := ceremonyFrom(r)
 		clearCookie(w, r, d.behindProxy, ceremonyCookie)
 
@@ -356,6 +363,7 @@ func adminEnrollBegin(d adminDeps) http.HandlerFunc {
 
 func adminEnrollFinish(d adminDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, ceremonyBodyLimit)
 		ceremony := ceremonyFrom(r)
 		clearCookie(w, r, d.behindProxy, ceremonyCookie)
 
