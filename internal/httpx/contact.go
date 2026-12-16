@@ -13,6 +13,14 @@ func Contact() (email, phone string) {
 	return innEmail, displayPhone(innPhone)
 }
 
+// Address is the inn's street address on one line, the way the site's footer
+// writes it (web/src/lib/contact.ts innAddressLine): "2 West Main Street,
+// Littleton, NH 03561". For the email footer, from the same constants meta.go
+// publishes, so the letter and the site cannot give two addresses.
+func Address() string {
+	return innStreet + ", " + innLocality + ", " + innRegion + " " + innPostal
+}
+
 // displayPhone turns "+1-603-444-2661" into "(603) 444-2661", the way the
 // site's footer writes it. Anything that is not a North American number comes
 // back as it was given.

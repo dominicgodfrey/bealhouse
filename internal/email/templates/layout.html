@@ -3,6 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {{/* Light, and only light. The palette is the menu's paper and ink and has
+         no dark version; declared, Apple Mail and Outlook leave it alone
+         rather than inventing one, and the clients that invert anyway (Gmail's
+         apps) still have dark ink on a light sheet to invert, which reads. */}}
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
     <title>{{.Brand.InnName}}</title>
   </head>
   <!--
@@ -13,17 +19,24 @@
   -->
   <!--
     The palette is the menu's and the site's: the deeper ground behind, the
-    paper as the sheet, the pale rule as its edge, warm ink for the words. The
-    faces are not — Fraunces and Karla are on nobody's mail client, a webfont in
-    an email is stripped by most of them, and `font-family` here has to name
-    something already installed. Georgia is the serif that stands in for
-    Fraunces on the site too.
+    paper as the sheet, the pale rule as its edge, warm ink for the words and
+    the site's muted brown (#66504b, its text-neutral-600) for labels and small
+    print, which is 6.6:1 on the paper and 5.3:1 on the ground. The faces are
+    not — Fraunces and Karla are on nobody's mail client, a webfont in an email
+    is stripped by most of them, and `font-family` here has to name something
+    already installed. Georgia is the serif that stands in for Fraunces on the
+    site too.
+
+    The templates repeat these values inline rather than borrowing them from
+    here, because the owner edits a template as plain HTML in the console and
+    nothing outside that one file can reach it.
   -->
-  <body style="margin:0;padding:0;background-color:#e4d8ce;">
+  <body style="margin:0;padding:0;background-color:#e4d8ce;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-           style="background-color:#e4d8ce;padding:24px 12px;">
+           style="background-color:#e4d8ce;">
       <tr>
-        <td align="center">
+        <td align="center" style="padding:24px 12px;">
+          {{.OutlookOpen}}
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
                  style="max-width:560px;background-color:#f7f1e8;border:1px solid #e0ccc1;border-radius:8px;">
 
@@ -33,16 +46,24 @@
                    rather than a spacer row: it is one declaration and Word's
                    engine draws it. */}}
               <td align="center"
-                  style="padding:28px 24px 12px 24px;border-bottom:2px solid #a8241e;">
+                  style="padding:28px 24px 16px 24px;border-bottom:2px solid #a8241e;">
                 {{/*
                   The logo when one is configured, the inn's name when not.
                   Never a broken image: a guest with images switched off, or a
                   deploy where the asset has not been uploaded yet, still gets
                   a letterhead that reads.
+
+                  Both dimensions as attributes: with images blocked, which is
+                  most clients for a first message from a new sender, they hold
+                  a box the logo's size with the alt text in it rather than
+                  collapsing the letterhead. 160 × 44 is logo-email.png's
+                  640 × 176 at a quarter.
                 */}}
                 {{if .Brand.LogoURL}}
-                  <img src="{{.Brand.LogoURL}}" alt="{{.Brand.InnName}}" width="160"
-                       style="display:block;border:0;max-width:160px;height:auto;" />
+                  <img src="{{.Brand.LogoURL}}" alt="{{.Brand.InnName}}" width="160" height="44"
+                       style="display:block;border:0;outline:none;text-decoration:none;
+                              width:160px;max-width:160px;height:auto;
+                              font-family:Georgia,'Times New Roman',serif;font-size:16px;color:#33201c;" />
                 {{else}}
                   <p style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:22px;
                             letter-spacing:0.15em;text-transform:uppercase;
@@ -51,8 +72,9 @@
               </td>
             </tr>
 
+            {{/* 24px under the rule: at 8 the greeting sat on it. */}}
             <tr>
-              <td style="padding:8px 24px 28px 24px;font-family:-apple-system,BlinkMacSystemFont,
+              <td style="padding:24px 24px 28px 24px;font-family:-apple-system,BlinkMacSystemFont,
                          'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;
                          color:#33201c;">
                 {{.Data}}
@@ -60,13 +82,21 @@
             </tr>
 
           </table>
+          {{.OutlookClose}}
 
+          {{/* The site's footer, in the same order: the inn and where it is,
+               then how to reach it. */}}
           <p style="margin:16px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',
-                    Helvetica,Arial,sans-serif;font-size:12px;color:#7a625c;">
-            {{.Brand.InnName}}{{if .Brand.Phone}} &middot; {{.Brand.Phone}}{{end}}{{if .Brand.SiteURL}} &middot;
-              <a href="{{.Brand.SiteURL}}" style="color:#7a625c;">{{.Brand.SiteURL}}</a>
-            {{end}}
+                    Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#66504b;">
+            {{.Brand.InnName}}{{if .Brand.Address}} &middot; {{.Brand.Address}}{{end}}
           </p>
+          {{if or .Brand.Phone .Brand.SiteURL}}
+          <p style="margin:2px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',
+                    Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#66504b;">
+            {{.Brand.Phone}}{{if and .Brand.Phone .Brand.SiteURL}} &middot; {{end}}{{if .Brand.SiteURL}}<a
+              href="{{.Brand.SiteURL}}" style="color:#66504b;text-decoration:underline;">{{.Brand.SiteLabel}}</a>{{end}}
+          </p>
+          {{end}}
         </td>
       </tr>
     </table>
