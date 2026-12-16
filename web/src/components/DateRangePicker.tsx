@@ -112,8 +112,12 @@ export function DateRangePicker({
   const start = today()
   const shown = useMonthsShown()
   // The first month the arrows may land on: far enough back that the last month
-  // on screen is the twelfth and no further.
-  const lastMonth = startOfMonth(addMonths(start, MONTHS_AHEAD - shown))
+  // on screen is the twelfth and no further. From the first of this month, not
+  // from today: on the 31st, today plus eleven months is a date that does not
+  // exist, which rolls into the month after and put a thirteenth month on
+  // screen that nothing in it could be chosen from (SWEEPWEB-9).
+  const thisMonth = startOfMonth(start)
+  const lastMonth = addMonths(thisMonth, MONTHS_AHEAD - shown)
 
   const [month, setMonth] = useState(() => startOfMonth(checkin ?? start))
 
@@ -160,7 +164,7 @@ export function DateRangePicker({
    * they are unavailable), because skipping them would make the arrows jump
    * unpredictably across a booked week.
    */
-  const lastDay = addDays(startOfMonth(addMonths(start, MONTHS_AHEAD)), -1)
+  const lastDay = addDays(addMonths(thisMonth, MONTHS_AHEAD), -1)
   const [moved, setActive] = useState<string | null>(null)
   // Until the keyboard has moved it: the check-in, or with nothing chosen the
   // first day a stay can begin rather than today, which is often booked.
@@ -175,11 +179,11 @@ export function DateRangePicker({
   const tabStop = startOfMonth(active) >= month && startOfMonth(active) <= lastShown ? active : month
 
   useEffect(() => {
-    if (!wantFocus.current || !calendar.data) return
+    if (!wantFocus.current || !calendar.data || calendar.loading) return
     wantFocus.current = false
     grid.current?.querySelector<HTMLButtonElement>(`[data-date="${tabStop}"]`)?.focus()
     // `choosing` for "Start over", which takes its own button away.
-  }, [tabStop, month, calendar.data, choosing])
+  }, [tabStop, month, calendar.data, calendar.loading, choosing])
 
   function moveTo(date: string) {
     if (date < start) date = start
@@ -237,7 +241,7 @@ export function DateRangePicker({
         <button
           type="button"
           className="flex size-11 shrink-0 items-center justify-center rounded text-base text-neutral-600 hover:bg-black/5 disabled:invisible"
-          disabled={month <= startOfMonth(start)}
+          disabled={month <= thisMonth}
           onClick={() => setMonth(addMonths(month, -1))}
           aria-label="Previous month"
         >
@@ -271,7 +275,10 @@ export function DateRangePicker({
         </p>
       )}
 
-      {calendar.data && (
+      {/* Not while a new party size is being asked about: the old grid's free
+          days are the old party's, and it used to sit under "Loading…" with
+          them still clickable (SWEEPWEB-9). */}
+      {calendar.data && !calendar.loading && (
         <>
           <div ref={grid} className="grid gap-4 sm:grid-cols-2">
             {months.map((m) => (
