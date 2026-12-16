@@ -4,6 +4,18 @@ import { Link } from 'react-router'
 import { inn, innAddressLine, tabBrand } from '../lib/contact'
 
 /**
+ * The header's and footer's links, with a tap area taller than their text.
+ *
+ * The text is 20px (header) and 16px (footer) tall, which is all a thumb had
+ * to hit — the telephone number in the footer is the button on a phone, and it
+ * was the smallest target on the site (SWEEPWEB-13). An invisible box hung off
+ * each link takes the target to 36px and 40px without moving a pixel of the
+ * layout; padding would have spread the rows apart where the nav wraps.
+ */
+const headerLink = "relative hover:text-neutral-900 after:absolute after:-inset-x-1 after:-inset-y-2 after:content-['']"
+const footerLink = "relative hover:text-neutral-900 after:absolute after:-inset-x-1 after:-inset-y-3 after:content-['']"
+
+/**
  * The site shell.
  *
  * Still deliberately plain: the words on every page come out of the console
@@ -81,19 +93,19 @@ export function Layout({
           </Link>
 
           <nav className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-neutral-600">
-            <Link to="/rooms" className="hover:text-neutral-900">
+            <Link to="/rooms" className={headerLink}>
               Rooms
             </Link>
-            <Link to="/restaurant" className="hover:text-neutral-900">
+            <Link to="/restaurant" className={headerLink}>
               Restaurant
             </Link>
-            <Link to="/events" className="hover:text-neutral-900">
+            <Link to="/events" className={headerLink}>
               Events
             </Link>
-            <Link to="/local-area" className="hover:text-neutral-900">
+            <Link to="/local-area" className={headerLink}>
               Local area
             </Link>
-            <Link to="/about" className="hover:text-neutral-900">
+            <Link to="/about" className={headerLink}>
               About
             </Link>
           </nav>
@@ -133,10 +145,10 @@ export function Layout({
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
             {/* On the device most of this site is read on, the number is the
                 button. */}
-            <a href={inn.phoneHref} className="whitespace-nowrap hover:text-neutral-900">
+            <a href={inn.phoneHref} className={`whitespace-nowrap ${footerLink}`}>
               {inn.phone}
             </a>
-            <Link to="/about" className="hover:text-neutral-900">
+            <Link to="/about" className={footerLink}>
               Contact us
             </Link>
             {/*
@@ -145,7 +157,7 @@ export function Layout({
               moment you are asked to accept them are terms nobody can check
               afterwards.
             */}
-            <Link to="/policies" className="hover:text-neutral-900">
+            <Link to="/policies" className={footerLink}>
               Policies
             </Link>
           </nav>
