@@ -5,6 +5,7 @@ import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { fetchBooking, serverNow, type Booking } from '../lib/api'
 import { formatLong } from '../lib/dates'
+import { staySearch } from '../lib/stay'
 import { useAsync } from '../lib/useAsync'
 
 /** How often the page asks whether the webhook has landed yet. */
@@ -99,10 +100,21 @@ export function Held() {
           // Not "nothing was charged": a payment still on its way when the hold
           // ran out can land later and confirm the stay if the room is still
           // free (decision #24), and the confirmation email is what says so.
-          <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            This hold ran out and the room has gone back on sale. If your payment went through,
-            we will email your confirmation in a few minutes. Otherwise, nothing was charged.
-          </p>
+          <>
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              This hold ran out and the room has gone back on sale. If your payment went through,
+              we will email your confirmation in a few minutes. Otherwise, nothing was charged.
+            </p>
+            {/* The way on from here is the same stay, asked about again. The
+                only link used to be the front page, where the dates had to be
+                chosen from scratch (SWEEPWEB-16). */}
+            <Link
+              to={`/search?${staySearch(held)}`}
+              className="self-start rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white hover:bg-neutral-700"
+            >
+              See what is free for these dates
+            </Link>
+          </>
         )}
 
         {held.status === 'cancelled' && (
