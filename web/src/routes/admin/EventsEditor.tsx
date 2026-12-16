@@ -10,7 +10,7 @@ import {
   type InquiryStatus,
 } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
-import { formatShort } from '../../lib/dates'
+import { formatDay } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
@@ -19,10 +19,12 @@ import {
   Aside,
   Button,
   Card,
+  Choices,
+  ConfirmButton,
   Empty,
   Field,
   Input,
-  Saved,
+  SaveOutcome,
   Screen,
   Textarea,
   report,
@@ -57,13 +59,11 @@ export function EventsEditor() {
     <Screen title="Events" subtitle="What is happening at the inn.">
       {loaded.loading && <Loading what="events" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
-      {saving.error && <ErrorNote error={saving.error} />}
-      {saving.saved && <Saved>Saved.</Saved>}
 
       <Aside>
-        Only published events appear on the site, and only ones that have not already happened.
-        Booking an event is not something this system does; the page collects an inquiry and you
-        answer it.
+        Only published events appear on the site, and only until their date has passed. Guests
+        cannot book an event on the site: the events page sends you a message, which you find
+        under Messages, and you answer it.
       </Aside>
 
       {events?.length === 0 && <Empty>No events yet.</Empty>}
@@ -98,6 +98,8 @@ export function EventsEditor() {
           </Button>
         </div>
       )}
+
+      <SaveOutcome saving={saving} saved="Saved. The events page shows it now." />
     </Screen>
   )
 }
@@ -144,7 +146,13 @@ function EventCard({
         Published, visible on the site
       </label>
 
-      <Button onClick={onRemove}>Remove this event</Button>
+      <ConfirmButton
+        confirm={`Yes, remove ${event.title || 'this event'}`}
+        consequence="It comes off the site, with its photos, once you save events."
+        onConfirm={onRemove}
+      >
+        Remove this event
+      </ConfirmButton>
     </Card>
   )
 }
@@ -171,42 +179,44 @@ export function Inquiries() {
       title="Messages"
       subtitle="From the events page and the contact form."
       actions={
+        // Filters, so they look like a choice and not like three black buttons
+        // that each do something.
         <div className="flex flex-col gap-2 sm:items-end">
-          <div className="flex flex-wrap gap-2">
-            {[
+          <Choices
+            label="Which messages"
+            value={status}
+            onChange={setStatus}
+            options={[
               ['', 'All'],
               ['new', 'New'],
               ['contacted', 'Answered'],
               ['closed', 'Closed'],
-            ].map(([value, label]) => (
-              <Button key={value} onClick={() => setStatus(value)} kind={status === value ? 'primary' : 'plain'}>
-                {label}
-              </Button>
-            ))}
-          </div>
+            ]}
+          />
 
           {/*
             One inbox with a filter rather than two screens. Both are messages a
             person reads and answers the same way, and a second screen is a
             second place to forget to look.
           */}
-          <div className="flex flex-wrap gap-2">
-            {[
+          <Choices
+            label="From where"
+            value={kind}
+            onChange={setKind}
+            options={[
               ['', 'Both kinds'],
               ['event', 'Events'],
               ['contact', 'Contact form'],
-            ].map(([value, label]) => (
-              <Button key={value} onClick={() => setKind(value)} kind={kind === value ? 'primary' : 'plain'}>
-                {label}
-              </Button>
-            ))}
-          </div>
+            ]}
+          />
         </div>
       }
     >
-      {inquiries.loading && <Loading what="inquiries" />}
+      {inquiries.loading && <Loading what="messages" />}
       {inquiries.error && <ErrorNote error={inquiries.error} />}
-      {inquiries.data?.length === 0 && <Empty>Nothing here.</Empty>}
+      {inquiries.data?.length === 0 && (
+        <Empty>{status || kind ? 'No messages match that.' : 'No messages yet.'}</Empty>
+      )}
       {inquiries.data?.map((inquiry) => (
         <InquiryCard key={inquiry.id} inquiry={inquiry} onChanged={reload} />
       ))}
@@ -238,6 +248,12 @@ function InquiryCard({ inquiry, onChanged }: { inquiry: Inquiry; onChanged: () =
           <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
             {inquiry.kind === 'contact' ? 'Contact form' : 'Events'}
           </span>
+          {/* Under "All" there was no telling which were already answered. */}
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-medium ${inquiryTones[inquiry.status]}`}
+          >
+            {inquiryWords[inquiry.status]}
+          </span>
         </span>
         <span className="text-xs text-neutral-500">{formatInstant(inquiry.at)}</span>
       </div>
@@ -249,7 +265,7 @@ function InquiryCard({ inquiry, onChanged }: { inquiry: Inquiry; onChanged: () =
         {inquiry.phone && (
           <>
             {' · '}
-            <a href={`tel:${inquiry.phone}`} className="underline">
+            <a href={`tel:${inquiry.phone}`} className="whitespace-nowrap underline">
               {inquiry.phone}
             </a>
           </>
@@ -263,7 +279,7 @@ function InquiryCard({ inquiry, onChanged }: { inquiry: Inquiry; onChanged: () =
       */}
       {inquiry.kind !== 'contact' && (
         <p className="text-sm text-neutral-600">
-          {inquiry.eventDate ? formatShort(inquiry.eventDate) : 'no date given'}
+          {inquiry.eventDate ? formatDay(inquiry.eventDate) : 'No date given'}
           {inquiry.partySize ? ` · about ${inquiry.partySize} people` : ''}
         </p>
       )}
@@ -274,9 +290,23 @@ function InquiryCard({ inquiry, onChanged }: { inquiry: Inquiry; onChanged: () =
         {inquiry.status !== 'contacted' && (
           <Button onClick={() => move('contacted')}>Mark answered</Button>
         )}
-        {inquiry.status !== 'closed' && <Button onClick={() => move('closed')}>Close</Button>}
+        {inquiry.status !== 'closed' && (
+          <Button onClick={() => move('closed')}>Mark closed</Button>
+        )}
         {inquiry.status !== 'new' && <Button onClick={() => move('new')}>Back to new</Button>}
       </div>
     </Card>
   )
+}
+
+const inquiryWords: Record<InquiryStatus, string> = {
+  new: 'New',
+  contacted: 'Answered',
+  closed: 'Closed',
+}
+
+const inquiryTones: Record<InquiryStatus, string> = {
+  new: 'bg-amber-100 text-amber-900',
+  contacted: 'bg-emerald-100 text-emerald-900',
+  closed: 'bg-neutral-100 text-neutral-600',
 }

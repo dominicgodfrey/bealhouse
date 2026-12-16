@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { Link, NavLink, Outlet, useOutletContext } from 'react-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, NavLink, Outlet, useLocation, useOutletContext } from 'react-router'
 
 import { ApiError } from '../../lib/api'
 import { fetchIdentity, beginSignIn, finishSignIn, signOut, type Identity } from '../../lib/admin'
@@ -110,29 +110,7 @@ function Shell({
           {identity && onSignedOut && <SignOutButton onSignedOut={onSignedOut} />}
         </div>
 
-        {identity && (
-          // One scrolling row rather than a menu behind a button. There are a
-          // dozen screens and a phone shows five at a time, but a hamburger
-          // costs a tap on every single navigation and hides which screen you
-          // are on — which is the thing a one-handed user most needs to know.
-          //
-          // Operations first, then content, then the account: roughly the order
-          // of how often a morning needs them.
-          <nav className="mx-auto flex max-w-4xl gap-1 overflow-x-auto px-4 pb-2 text-sm">
-            <Tab to="/admin/today">Today</Tab>
-            <Tab to="/admin/bookings">Bookings</Tab>
-            <Tab to="/admin/calendar">Calendar</Tab>
-            <Tab to="/admin/rates">Rates</Tab>
-            <Tab to="/admin/rooms">Rooms</Tab>
-            <Tab to="/admin/menu">Menu</Tab>
-            <Tab to="/admin/events">Events</Tab>
-            <Tab to="/admin/inquiries">Inquiries</Tab>
-            <Tab to="/admin/pages">Pages</Tab>
-            <Tab to="/admin/email">Email</Tab>
-            <Tab to="/admin/settings">Settings</Tab>
-            <Tab to="/admin/account">Phones</Tab>
-          </nav>
-        )}
+        {identity && <Nav />}
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6">{children}</main>
@@ -140,15 +118,70 @@ function Shell({
   )
 }
 
-function Tab({ to, children }: { to: string; children: ReactNode }) {
+/**
+ * One scrolling row on a phone rather than a menu behind a button. There are a
+ * dozen screens and a phone shows five at a time, but a hamburger costs a tap on
+ * every single navigation and hides which screen you are on — which is the thing
+ * a one-handed user most needs to know.
+ *
+ * That only holds if the screen you are on is in view, so the row scrolls its
+ * tab into sight whenever the screen changes: opened on Settings, the row used
+ * to show Today to Rooms and no sign of where you were. On anything wider than
+ * a phone the row wraps instead, since a laptop has the room to show every tab
+ * and was cutting the last one in half.
+ *
+ * Operations first, then content, then the account: roughly the order of how
+ * often a morning needs them.
+ */
+function Nav() {
+  const row = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    row.current
+      ?.querySelector('[data-current]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [pathname])
+
+  // A guest's file is reached from a booking or the search on the bookings
+  // screen, so that is the tab it belongs under.
+  const inBookings = pathname.startsWith('/admin/guests')
+
+  return (
+    <nav
+      ref={row}
+      aria-label="Console"
+      className="mx-auto flex max-w-4xl gap-1 overflow-x-auto px-4 pb-2 text-sm sm:flex-wrap sm:overflow-visible"
+    >
+      <Tab to="/admin/today">Today</Tab>
+      <Tab to="/admin/bookings" active={inBookings}>
+        Bookings
+      </Tab>
+      <Tab to="/admin/calendar">Calendar</Tab>
+      <Tab to="/admin/rates">Rates</Tab>
+      <Tab to="/admin/rooms">Rooms</Tab>
+      <Tab to="/admin/menu">Menu</Tab>
+      <Tab to="/admin/events">Events</Tab>
+      <Tab to="/admin/inquiries">Messages</Tab>
+      <Tab to="/admin/pages">Pages</Tab>
+      <Tab to="/admin/email">Email</Tab>
+      <Tab to="/admin/settings">Settings</Tab>
+      <Tab to="/admin/account">Phones</Tab>
+    </nav>
+  )
+}
+
+function Tab({ to, active, children }: { to: string; active?: boolean; children: ReactNode }) {
+  const { pathname } = useLocation()
+  const current = active || pathname === to || pathname.startsWith(`${to}/`)
+
   return (
     <NavLink
       to={to}
-      className={({ isActive }) =>
-        `rounded-lg px-3 py-2 font-medium ${
-          isActive ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
-        }`
-      }
+      data-current={current || undefined}
+      className={`rounded-lg px-3 py-2 font-medium whitespace-nowrap ${
+        current ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-100'
+      }`}
     >
       {children}
     </NavLink>
@@ -214,8 +247,8 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight">The Beal House console</h1>
         <p className="text-sm text-neutral-600">
-          Sign in with the phone you enrolled. It will ask for Face ID, a fingerprint, or your
-          passcode.
+          Sign in on a phone that has been set up for the console. It will ask for Face ID, a
+          fingerprint, or your passcode.
         </p>
       </div>
 
@@ -228,13 +261,13 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           disabled={working}
           className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
         >
-          {working ? 'Waiting for your phone…' : 'Sign in with your passkey'}
+          {working ? 'Waiting for your phone…' : 'Sign in'}
         </button>
       ) : (
         <ErrorNote
           error={
             new Error(
-              'This browser cannot use passkeys, so it cannot open the console. Try it on your phone, or in an up-to-date Safari, Chrome or Firefox.',
+              'This browser cannot sign in to the console. Try it on your phone, or in an up-to-date Safari, Chrome or Firefox.',
             )
           }
         />

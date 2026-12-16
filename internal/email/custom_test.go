@@ -219,3 +219,45 @@ func TestNoStoreMeansTheShippedCopy(t *testing.T) {
 		t.Error("no subject")
 	}
 }
+
+// The editor's starting text has to be the copy as it was written, however many
+// messages the server has sent since it started.
+//
+// html/template escapes a template the first time it runs it, and does so by
+// rewriting the parse tree in place: every action gains a call to an internal
+// escaper. Current used to read the shipped copy back out of the same tree the
+// live renderer sends with, so after the first email the editor opened on
+// `{{.Data.Code | _html_template_htmlescaper}}`. Saving that is refused, since
+// the escaper is not a function a template may call, and so is a preview: an
+// owner editing a word of a placeholder could not save it (P4-UXC-1).
+func TestTheEditorsCopyIsUnchangedBySendingMessages(t *testing.T) {
+	r := editedRenderer(t, nil)
+
+	before, err := r.Current(context.Background())
+	if err != nil {
+		t.Fatalf("listing the copy: %v", err)
+	}
+
+	for _, name := range Names() {
+		if _, err := r.Render(context.Background(), name, Sample(name)); err != nil {
+			t.Fatalf("rendering %s: %v", name, err)
+		}
+	}
+
+	after, err := r.Current(context.Background())
+	if err != nil {
+		t.Fatalf("listing the copy again: %v", err)
+	}
+
+	for i, c := range after {
+		if c.Subject != before[i].Subject || c.Body != before[i].Body {
+			t.Errorf("%s: the editor's copy changed after a message was sent", c.Name)
+		}
+		if strings.Contains(c.Subject+c.Body, "_html_template_") {
+			t.Errorf("%s: the editor's copy carries the escaper's own calls", c.Name)
+		}
+		if _, err := Parse(c.Name, c.Subject, c.Body); err != nil {
+			t.Errorf("%s: saving the copy exactly as the editor shows it is refused: %v", c.Name, err)
+		}
+	}
+}

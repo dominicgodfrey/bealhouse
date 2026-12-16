@@ -14,7 +14,7 @@ test('the console asks for a passkey rather than showing a screen', async ({ pag
   await page.goto('/admin/bookings')
 
   await expect(page.getByRole('heading', { name: 'The Beal House console' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Sign in with your passkey/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
 
   // The URL survives, so signing in lands where the owner was going and a
   // session expiring under an open console is a prompt rather than a page that

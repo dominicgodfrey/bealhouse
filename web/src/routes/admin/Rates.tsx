@@ -10,7 +10,7 @@ import {
   type RateChange,
   type Season,
 } from '../../lib/console'
-import { addMonths, formatShort, today } from '../../lib/dates'
+import { addMonths, formatDate, formatSpan, today } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
@@ -44,7 +44,10 @@ export function Rates() {
   const board = useAsync(fetchRates, [nonce])
 
   return (
-    <Screen title="Rates" subtitle="Per room, per season. Saving regenerates the nightly calendar.">
+    <Screen
+      title="Rates"
+      subtitle="The price of each room, season by season. Saving a season updates the price of every night it covers."
+    >
       {board.loading && <Loading what="the rate grid" />}
       {board.error && <ErrorNote error={board.error} />}
       {board.data && <Board board={board.data} onChanged={reload} />}
@@ -63,10 +66,11 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
       {horizonIsShort && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           {board.horizon
-            ? `The calendar is only priced to ${formatShort(board.horizon)}.`
-            : 'No nights are priced at all, so no room can be sold.'}{' '}
-          Nights past the end of it cannot be booked, silently; the room just stops appearing in
-          searches. Rebuild below, and check the monthly job is running.
+            ? `Rooms only have prices up to ${formatDate(board.horizon)}.`
+            : 'No nights have a price, so no room can be booked.'}{' '}
+          Guests cannot book after that, and nothing warns them: the rooms just stop appearing in
+          searches. Press “Rebuild the calendar”, and if this comes back, tell whoever looks after
+          the website.
         </p>
       )}
 
@@ -88,6 +92,15 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
         />
       ) : (
         <>
+          {/* At the top, not under six seasons: the one thing to do here was
+              a long scroll away on a phone. */}
+          <div className="flex flex-wrap gap-2">
+            <Button kind="primary" onClick={() => setEditing(blank())}>
+              New season
+            </Button>
+            <RebuildButton onDone={onChanged} />
+          </div>
+
           <Section title="Seasons">
             {board.seasons.length === 0 ? (
               <Empty>No seasons yet, so nothing has a price and nothing can be booked.</Empty>
@@ -97,12 +110,12 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="font-medium">{season.name}</span>
                     <span className="text-sm text-neutral-600">
-                      {formatShort(season.startsOn)} – {formatShort(season.endsOn)}
+                      {formatSpan(season.startsOn, season.endsOn)}
                     </span>
                   </div>
 
                   <p className="text-sm text-neutral-600">
-                    Minimum stay {season.minStay ?? board.defaultMinStay}
+                    Minimum stay {season.minStay ?? board.defaultMinStay} nights
                     {season.minStay ? '' : ' (the house default)'} · priority {season.priority}
                   </p>
 
@@ -130,12 +143,6 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
             )}
           </Section>
 
-          <div className="flex flex-wrap gap-2">
-            <Button kind="primary" onClick={() => setEditing(blank())}>
-              New season
-            </Button>
-            <RebuildButton onDone={onChanged} />
-          </div>
         </>
       )}
     </>
@@ -219,7 +226,7 @@ function Editor({
             onChange={(e) => set('startsOn', e.target.value)}
           />
         </Field>
-        <Field label="Last night" hint="Inclusive: a night somebody sleeps here.">
+        <Field label="Last night" hint="A night somebody sleeps here, not the morning they leave.">
           <Input type="date" value={draft.endsOn} onChange={(e) => set('endsOn', e.target.value)} />
         </Field>
       </div>
@@ -227,7 +234,7 @@ function Editor({
       <div className="grid gap-3 sm:grid-cols-2">
         <Field
           label="Minimum stay"
-          hint={`Blank uses the house default of ${board.defaultMinStay}. A season can raise it, not lower it.`}
+          hint={`Leave it empty to use the house default of ${board.defaultMinStay} nights. A season can raise it, not lower it.`}
         >
           <Input
             type="number"
@@ -235,9 +242,10 @@ function Editor({
             value={draft.minStay ?? ''}
             onChange={(e) => set('minStay', e.target.value ? Number(e.target.value) : null)}
             placeholder={String(board.defaultMinStay)}
+            trail="nights"
           />
         </Field>
-        <Field label="Priority" hint="Higher wins where seasons overlap.">
+        <Field label="Priority" hint="Where two seasons cover the same night, the higher number wins.">
           <Input
             type="number"
             value={draft.priority}
@@ -248,7 +256,7 @@ function Editor({
 
       <Section
         title="Price per night"
-        note="A room left blank is not priced by this season, and falls through to whatever else covers those nights."
+        note="Leave a room empty and this season does not set its price; another season covering those nights does."
       >
         <div className="grid gap-3 sm:grid-cols-2">
           {board.rooms.map((room) => (
@@ -308,7 +316,7 @@ function Diff({ change }: { change: RateChange }) {
             {change.rooms === 1 ? 'room' : 'rooms'}
             {change.firstNight && (
               <>
-                , {formatShort(change.firstNight)} to {formatShort(change.lastNight!)}
+                , {formatDate(change.firstNight)} to {formatDate(change.lastNight!)}
               </>
             )}
             .
@@ -363,7 +371,7 @@ function DeleteSeason({ id, name, onDone }: { id: number; name: string; onDone: 
       {confirming ? (
         <>
           <p className="text-sm text-neutral-600">
-            Nights this season was the only cover for lose their price and stop being sellable.
+            Any night only this season covers loses its price, and guests can no longer book it.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button kind="danger" onClick={submit} disabled={working}>
