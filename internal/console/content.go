@@ -800,6 +800,13 @@ func (o *Ops) SubmitInquiry(ctx context.Context, in NewInquiry) error {
 		return err
 	}
 
+	// Checked before it is narrowed to the column's 32 bits, where it would
+	// otherwise wrap: to a negative number the table refuses with a 500, or to
+	// a small one stored as if the sender had typed it (SWEEP-6).
+	if !fitsColumn(int64(in.PartySize)) {
+		return badf("that party size is not a number we can take; please check it")
+	}
+
 	var party *int32
 	if in.PartySize > 0 {
 		n := int32(in.PartySize)

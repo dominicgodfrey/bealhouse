@@ -947,3 +947,35 @@ func TestAnOverlongInquiryIsRefused(t *testing.T) {
 		t.Fatalf("err = %v, want a BadRequest", err)
 	}
 }
+
+// A party size the column cannot hold is the sender's mistake, not a server
+// error (SWEEP-6). It was narrowed to 32 bits unchecked, so 2147483648 wrapped
+// to a negative number, failed the table's CHECK and answered a stranger with
+// a 500 and an error report; 4294967297 wrapped to 1 and was stored as a party
+// of one.
+func TestAPartySizeTooLargeToStoreIsRefused(t *testing.T) {
+	o, tx := ops(t)
+	ctx := context.Background()
+
+	for _, size := range []int{2147483648, 4294967297} {
+		err := o.SubmitInquiry(ctx, console.NewInquiry{
+			Name:      "A. Guest",
+			Email:     "party-size@example.test",
+			Message:   "a wedding",
+			PartySize: size,
+		})
+		var bad console.BadRequest
+		if !errors.As(err, &bad) {
+			t.Errorf("a party of %d answered %v, want a BadRequest", size, err)
+		}
+	}
+
+	var rows int
+	if err := tx.QueryRow(ctx,
+		"SELECT count(*) FROM event_inquiries WHERE email = 'party-size@example.test'").Scan(&rows); err != nil {
+		t.Fatalf("counting inquiries: %v", err)
+	}
+	if rows != 0 {
+		t.Errorf("%d inquiries stored with a party size that does not fit, want none", rows)
+	}
+}
