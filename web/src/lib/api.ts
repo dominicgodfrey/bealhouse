@@ -124,7 +124,7 @@ export class ApiError extends Error {
  * a guest can act on.
  */
 export const unreachable =
-  "We couldn't reach the inn just now. Check your connection and try again."
+  "We could not reach the inn just now. Check your connection and try again."
 
 /**
  * How far the server's clock is ahead of this device's, in milliseconds.

@@ -13,6 +13,7 @@ import {
 } from '../lib/dates'
 import { indexSpans } from '../lib/spans'
 import { useAsync } from '../lib/useAsync'
+import { quietLink } from './ui'
 
 /**
  * Column heads. Hidden from a screen reader, because every day already says its
@@ -325,7 +326,7 @@ export function DateRangePicker({
           {choosing === 'checkout' && (
             <button
               type="button"
-              className="mt-3 text-sm text-neutral-600 underline underline-offset-4"
+              className={`mt-3 ${quietLink}`}
               onClick={() => {
                 // The button goes with the check-in it clears; focus goes back
                 // to the calendar rather than to the page.

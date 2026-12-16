@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
-import { ErrorNote, Layout, Loading } from '../components/Layout'
+import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
+import { buttonDanger, buttonSecondary, quietLink, reference } from '../components/ui'
 import {
   ApiError,
   cancelBooking,
@@ -38,7 +39,16 @@ export function Manage() {
   // Not while reading it again: the page stays, and the cancel panel keeps the
   // note saying why the figures moved.
   if (managed.loading && !managed.data) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
-  if (managed.error) return <Layout title="Your booking"><ErrorNote error={managed.error} /></Layout>
+  if (managed.error)
+    return (
+      <Layout title="Your booking">
+        <ErrorPage heading="Your booking" error={managed.error}>
+          <Link to="/" className={`self-start ${quietLink}`}>
+            Back to the inn
+          </Link>
+        </ErrorPage>
+      </Layout>
+    )
   if (!managed.data) return null
 
   const { booking, refund } = managed.data
@@ -56,7 +66,7 @@ export function Manage() {
         <header className="flex flex-col gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">Your booking</h1>
           <p className="text-sm text-neutral-600">
-            Booking reference <span className="font-mono font-medium">{booking.code}</span>
+            Booking reference <span className={reference}>{booking.code}</span>
           </p>
         </header>
 
@@ -74,7 +84,7 @@ export function Manage() {
           <div>
             <h2 className="font-medium">{room?.name}</h2>
             <p className="text-sm text-neutral-600">
-              {formatLong(booking.checkin)} → {formatLong(booking.checkout)} · {booking.nights}{' '}
+              {formatLong(booking.checkin)} → {formatLong(booking.checkout)}&nbsp;· {booking.nights}{' '}
               {booking.nights === 1 ? 'night' : 'nights'}
             </p>
             <p className="text-sm text-neutral-600">
@@ -97,7 +107,7 @@ export function Manage() {
         */}
         <a
           href={confirmationPdfUrl(code, token)}
-          className="self-start text-sm text-neutral-600 underline underline-offset-4"
+          className={`self-start ${quietLink}`}
         >
           {isCancelled ? 'Download cancellation record (PDF)' : 'Download confirmation (PDF)'}
         </a>
@@ -112,7 +122,7 @@ export function Manage() {
           />
         )}
 
-        <Link to="/" className="text-sm text-neutral-600 underline underline-offset-4">
+        <Link to="/" className={`self-start ${quietLink}`}>
           Back to the inn
         </Link>
       </div>
@@ -179,7 +189,7 @@ function CancelPanel({
     <section className="flex flex-col gap-3 rounded-lg border border-sienna-line bg-sienna p-4">
       <h2 className="font-medium">Cancel this booking</h2>
 
-      <dl className="flex flex-col gap-1 text-sm">
+      <dl className="flex flex-col gap-1 text-sm tabular-nums">
         <Row label="Paid so far" value={formatCents(refund.paidCents)} />
         {/* Only when something has gone back already, such as a goodwill
             refund: without it the rows do not add up and the guest is left
@@ -212,7 +222,7 @@ function CancelPanel({
             type="button"
             onClick={submit}
             disabled={working}
-            className="rounded-lg bg-red-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
+            className={buttonDanger}
           >
             {working ? 'Cancelling…' : `Yes, cancel and refund ${formatCents(refund.refundCents)}`}
           </button>
@@ -220,7 +230,7 @@ function CancelPanel({
             type="button"
             onClick={() => setConfirming(false)}
             disabled={working}
-            className="rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
+            className={buttonSecondary}
           >
             Keep my booking
           </button>
@@ -229,7 +239,7 @@ function CancelPanel({
         <button
           type="button"
           onClick={() => setConfirming(true)}
-          className="self-start rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
+          className={`self-start ${buttonSecondary}`}
         >
           Cancel this booking
         </button>

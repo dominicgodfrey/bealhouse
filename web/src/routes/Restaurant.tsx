@@ -10,6 +10,7 @@ import { useAsync } from '../lib/useAsync'
 import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
 import { DietBadges, DietKey } from '../components/Diet'
 import { Photo } from '../components/Photo'
+import { inlineLink } from '../components/ui'
 import { inn } from '../lib/contact'
 
 /**
@@ -51,8 +52,8 @@ export function Restaurant() {
 
         {menu.data?.length === 0 && (
           <p className="rounded-lg border border-dashed border-neutral-300 px-6 py-10 text-center text-neutral-500">
-            The menu isn’t up yet. To ask about the restaurant, call the inn at{' '}
-            <a href={inn.phoneHref} className="whitespace-nowrap underline underline-offset-4">
+            The menu is not up yet. To ask about the restaurant, call the inn at{' '}
+            <a href={inn.phoneHref} className={`whitespace-nowrap ${inlineLink}`}>
               {inn.phone}
             </a>
             .
@@ -142,7 +143,11 @@ function PhotoRow({ photos }: { photos: PagePhoto[] }) {
  * same pictures underneath the menu.
  */
 function SideColumn({ photos }: { photos: PagePhoto[] }) {
-  if (photos.length === 0) return null
+  // Still a column when it is empty: the menu is placed in the grid by its
+  // position, so with no photographs on the left it fell into the first track
+  // and sat in a 240px strip at the left edge of a wide screen, with nothing
+  // either side of it.
+  if (photos.length === 0) return <div aria-hidden="true" className="hidden lg:block" />
 
   return (
     <div className="grid grid-cols-2 gap-4 lg:flex lg:flex-col lg:gap-6">

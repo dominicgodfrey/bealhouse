@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { describeBeds } from '../components/RoomCard'
 import { PriceBreakdown } from '../components/PriceBreakdown'
+import { buttonPrimary, quietLink } from '../components/ui'
 import { ApiError, fetchRoom } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
@@ -42,7 +43,7 @@ export function Room() {
           says the same thing in words and offers the rooms that do exist. */}
       {room.error instanceof ApiError && room.error.status === 404 ? (
         <NotFoundNote
-          heading="We couldn't find that room"
+          heading="We could not find that room"
           text="It may have been renamed, or the address may have a typo in it."
         />
       ) : (
@@ -57,7 +58,7 @@ export function Room() {
             how the room gets booked, and both read worse centred.
           */}
           <header className="flex flex-col items-center gap-2 text-center">
-            <h1 className="text-3xl font-semibold tracking-tight">{room.data.name}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{room.data.name}</h1>
             {room.data.view && <p className="text-neutral-600">{room.data.view}</p>}
           </header>
 
@@ -116,12 +117,14 @@ export function Room() {
                 </div>
               )}
 
-              <p className="rounded-lg bg-sienna px-4 py-3 text-sm text-neutral-600">
+              <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm text-neutral-600">
                 {room.data.accessibilityNotice}
               </p>
             </div>
 
-            <aside className="flex flex-col gap-3 rounded-lg border border-sienna-line bg-sienna p-4">
+            {/* self-start: stretched to the height of the description beside it,
+                the panel was a tall empty box under one button. */}
+            <aside className="flex flex-col gap-3 self-start rounded-lg border border-sienna-line bg-sienna p-4">
               {!room.data.hasDates && (
                 <>
                   <p className="text-sm text-neutral-600">
@@ -129,7 +132,7 @@ export function Room() {
                   </p>
                   <Link
                     to="/"
-                    className="rounded-lg bg-neutral-900 px-4 py-2 text-center text-sm font-medium text-white hover:bg-neutral-700"
+                    className={buttonPrimary}
                   >
                     Check dates
                   </Link>
@@ -159,7 +162,7 @@ export function Room() {
                   </p>
                   <Link
                     to={`/search?${staySearch(stay!)}`}
-                    className="text-sm text-neutral-600 underline underline-offset-4"
+                    className={`self-start ${quietLink}`}
                   >
                     See what is available
                   </Link>
@@ -178,7 +181,7 @@ export function Room() {
                   />
                   <Link
                     to={`/book/${room.data.slug}?${staySearch(stay)}`}
-                    className="rounded-lg bg-neutral-900 px-4 py-2 text-center text-sm font-medium text-white hover:bg-neutral-700"
+                    className={buttonPrimary}
                   >
                     Book this room
                   </Link>

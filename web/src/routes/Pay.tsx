@@ -7,7 +7,8 @@ import type { Stripe } from '@stripe/stripe-js'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { ErrorNote, Layout, Loading } from '../components/Layout'
+import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
+import { buttonPrimary, quietLink, reference } from '../components/ui'
 import {
   ApiError,
   devPay,
@@ -98,17 +99,20 @@ export function Pay() {
     const known = page.error instanceof ApiError && page.error.status === 409
     return (
       <Layout title="Payment">
-        <div className="flex max-w-xl flex-col gap-4">
-          <ErrorNote error={page.error} />
-          {known && (
+        <ErrorPage heading="Payment" error={page.error}>
+          {known ? (
             <Link
               to={`/bookings/${code}`}
-              className="self-start text-sm text-neutral-600 underline underline-offset-4"
+              className={`self-start ${quietLink}`}
             >
               See your booking
             </Link>
+          ) : (
+            <Link to="/" className={`self-start ${quietLink}`}>
+              Back to the inn
+            </Link>
           )}
-        </div>
+        </ErrorPage>
       </Layout>
     )
   }
@@ -122,7 +126,7 @@ export function Pay() {
         <header className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Payment</h1>
           <p className="text-sm text-neutral-600">
-            Booking reference <span className="font-mono font-medium">{code}</span> ·{' '}
+            Booking reference <span className={reference}>{code}</span> ·{' '}
             <span className="font-medium text-neutral-900">
               {formatCents(payment.amountCents)}
             </span>{' '}
@@ -228,7 +232,7 @@ function CardFormDidNotLoad() {
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="self-start rounded-lg bg-neutral-900 px-4 py-2 font-medium text-white hover:bg-neutral-700"
+        className={`self-start ${buttonPrimary}`}
       >
         Try again
       </button>
@@ -265,7 +269,7 @@ function CardForm({ code, onLoadError }: { code: string; onLoadError: () => void
       // Thrown rather than returned when the request to Stripe never got
       // there. Left uncaught, the button stayed on "Working…" for good.
       setError(
-        "We couldn't reach the card processor. Check your connection and try again; " +
+        "We could not reach the card processor. Check your connection and try again; " +
           'if your card was charged, your confirmation email will say so.',
       )
     }
@@ -283,9 +287,9 @@ function CardForm({ code, onLoadError }: { code: string; onLoadError: () => void
       <button
         type="submit"
         disabled={!stripe || submitting}
-        className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
+        className={buttonPrimary}
       >
-        {submitting ? 'Working…' : 'Pay and confirm'}
+        {submitting ? 'Processing payment…' : 'Pay and confirm'}
       </button>
 
       <p className="text-xs text-neutral-500">
@@ -334,7 +338,7 @@ function StandInPayment({ code }: { code: string }) {
         type="button"
         onClick={pretend}
         disabled={submitting}
-        className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
+        className={buttonPrimary}
       >
         {submitting ? 'Working…' : 'Pretend the card was accepted'}
       </button>

@@ -75,8 +75,8 @@ function Results({
             : `${rooms.length} ${rooms.length === 1 ? 'room' : 'rooms'} available`}
         </h1>
         <p className="text-sm text-neutral-600">
-          {formatLong(stay.checkin)} → {formatLong(stay.checkout)} · {nights}{' '}
-          {nights === 1 ? 'night' : 'nights'} · {stay.guests}{' '}
+          {formatLong(stay.checkin)} → {formatLong(stay.checkout)}&nbsp;· {nights}{' '}
+          {nights === 1 ? 'night' : 'nights'}&nbsp;· {stay.guests}{' '}
           {stay.guests === 1 ? 'guest' : 'guests'}
         </p>
       </div>

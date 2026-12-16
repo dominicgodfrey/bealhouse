@@ -7,6 +7,8 @@ import { useAsync } from '../lib/useAsync'
 import { ErrorNote, Layout, Prose } from '../components/Layout'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
 import { Honeypot } from '../components/Honeypot'
+import { Field } from '../components/Field'
+import { buttonPrimary, fieldInput, inlineLink, quietLink } from '../components/ui'
 
 /**
  * Who runs the inn, where it is, and how to reach them.
@@ -32,14 +34,20 @@ export function About() {
           column simply holds whichever there is.
         */}
         {copy.data && (copy.data.written || copy.data.photos.length > 0) && (
-          <section className="grid items-center gap-8 sm:grid-cols-2">
+          // Two columns only when there is a photograph for one of them. With
+          // none the words sat in the left half of a wide screen beside an
+          // empty right half, and are centred under the heading instead, as
+          // every other page's are.
+          <section
+            className={`grid items-center gap-8 ${copy.data.photos.length > 0 ? 'sm:grid-cols-2' : ''}`}
+          >
             {copy.data.photos.length > 0 && (
               <Gallery photos={fromPagePhotos(copy.data.photos)} eager aspect="aspect-[4/5]" />
             )}
             <Prose
               heading={copy.data.heading}
               paragraphs={paragraphs(copy.data.body)}
-              align="left"
+              align={copy.data.photos.length > 0 ? 'left' : 'center'}
             />
           </section>
         )}
@@ -72,12 +80,12 @@ function FindUs() {
           {inn.locality}, {inn.region} {inn.postalCode}
         </p>
         <p className="flex flex-wrap gap-x-4 gap-y-1">
-          <a href={inn.phoneHref} className="underline underline-offset-4 hover:text-neutral-900">
+          <a href={inn.phoneHref} className={inlineLink}>
             {inn.phone}
           </a>
           <a
             href={`mailto:${inn.email}`}
-            className="underline underline-offset-4 hover:text-neutral-900"
+            className={inlineLink}
           >
             {inn.email}
           </a>
@@ -99,7 +107,7 @@ function FindUs() {
         href={mapLinkUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="self-start text-sm text-neutral-600 underline underline-offset-4 hover:text-neutral-900"
+        className={`self-start ${quietLink}`}
       >
         Open the map for directions
       </a>
@@ -172,17 +180,17 @@ function ContactForm() {
       {/* Left-aligned: it is a form, like the search on the home page. */}
       <form onSubmit={submit} className="flex flex-col gap-4 text-left">
         <Honeypot value={form.website} onChange={(v) => set('website', v)} />
-        <ContactField label="Your name" required>
+        <Field label="Your name">
           <input
             required
             maxLength={200}
             value={form.name}
             onChange={(e) => set('name', e.target.value)}
             autoComplete="name"
-            className={contactInput}
+            className={fieldInput}
           />
-        </ContactField>
-        <ContactField label="Email" required>
+        </Field>
+        <Field label="Email">
           <input
             required
             type="email"
@@ -190,29 +198,29 @@ function ContactForm() {
             value={form.email}
             onChange={(e) => set('email', e.target.value)}
             autoComplete="email"
-            className={contactInput}
+            className={fieldInput}
           />
-        </ContactField>
-        <ContactField label="Phone">
+        </Field>
+        <Field label="Phone" optional>
           <input
             type="tel"
             maxLength={40}
             value={form.phone}
             onChange={(e) => set('phone', e.target.value)}
             autoComplete="tel"
-            className={contactInput}
+            className={fieldInput}
           />
-        </ContactField>
-        <ContactField label="Your message" required>
+        </Field>
+        <Field label="Your message">
           <textarea
             required
             rows={5}
             maxLength={4000}
             value={form.message}
             onChange={(e) => set('message', e.target.value)}
-            className={contactInput}
+            className={fieldInput}
           />
-        </ContactField>
+        </Field>
 
         {/* Beside the button that was pressed, not above a form a phone has
             scrolled past: there, a refusal was announced and never seen. */}
@@ -221,63 +229,19 @@ function ContactForm() {
         <button
           type="submit"
           disabled={working}
-          className="self-start rounded-lg bg-neutral-900 px-5 py-3 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-60"
+          className={`self-start ${buttonPrimary}`}
         >
           {working ? 'Sending…' : 'Send it'}
         </button>
 
         <p className="text-xs text-neutral-500">
           What you send is kept so we can reply to it. The{' '}
-          <Link to="/policies#privacy" className="underline underline-offset-4 hover:text-neutral-900">
+          <Link to="/policies#privacy" className={inlineLink}>
             policies
           </Link>{' '}
           say what we keep and how to have it deleted.
         </p>
       </form>
     </section>
-  )
-}
-
-// py-3 rather than py-2: a 44px target is what a thumb can hit, and iOS zooms
-// the whole page in on focus if the text is under 16px.
-// Paper inside the sienna panel, with an edge dark enough to read as a field.
-const contactInput = 'w-full rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base'
-
-function ContactField({
-  label,
-  hint,
-  required = false,
-  children,
-}: {
-  label: string
-  hint?: string
-  /**
-   * Marks the label rather than the input — the `required` attribute on the
-   * control is what actually enforces it, and this is the part somebody can see
-   * before they start typing.
-   */
-  required?: boolean
-  children: React.ReactNode
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium">
-        {label}
-        {/*
-          aria-hidden, because the input's own `required` is already what a
-          screen reader announces — read out, this would be the word "asterisk"
-          in the middle of the label. The colour is not carrying the meaning on
-          its own either: the star is there in any palette, and the fields
-          without one are the optional ones.
-        */}
-        {required && (
-          <span aria-hidden="true" className="ml-0.5 text-red-600">
-            *
-          </span>
-        )}
-      </span>
-      {children}
-      {hint && <span className="text-xs text-neutral-500">{hint}</span>}
-    </label>
   )
 }
