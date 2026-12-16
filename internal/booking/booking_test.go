@@ -551,3 +551,24 @@ func TestABookingCannotSkipThePolicies(t *testing.T) {
 		t.Errorf("accepted at %v, which is %v ago — that is not this transaction's clock", *acceptedAt, since)
 	}
 }
+
+// A telephone number typed with a Japanese or Chinese input method comes out in
+// full-width digits, and one typed on an Arabic keyboard in Arabic-Indic ones.
+// They are digits, and the owner can dial them; counting only ASCII 0-9 told
+// those guests a phone number was required beside the one they had typed
+// (SWEEPWEB-15). Checked against validate alone, since nothing past it differs.
+func TestAPhoneNumberInAnotherScriptsDigitsIsANumber(t *testing.T) {
+	for _, phone := range []string{
+		"０９０-１２３４-５６７８",    // full-width, as a Japanese IME types it
+		"٠٥٠١٢٣٤٥٦٧",       // Arabic-Indic
+		"+44 20 7946 0958", // and the plain kind still passes
+	} {
+		req := Request{
+			Guest:            Guest{Name: "Ada", Email: "ada@example.com", Phone: phone},
+			AcceptedPolicies: true,
+		}
+		if err := req.validate(); err != nil {
+			t.Errorf("phone %q refused: %v", phone, err)
+		}
+	}
+}
