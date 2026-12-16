@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
@@ -298,6 +298,9 @@ type FieldProps = {
 }
 
 function Field({ label, value, onChange, type = 'text', autoComplete, required, hint }: FieldProps) {
+  // The hint is read with the field, not only seen beside it: "your
+  // confirmation goes here" is why the email matters.
+  const hintId = useId()
   return (
     <label className="flex flex-col gap-1">
       <span className="text-sm font-medium">
@@ -311,8 +314,13 @@ function Field({ label, value, onChange, type = 'text', autoComplete, required, 
         type={type}
         autoComplete={autoComplete}
         required={required}
+        aria-describedby={hint ? hintId : undefined}
       />
-      {hint && <span className="text-xs text-neutral-500">{hint}</span>}
+      {hint && (
+        <span id={hintId} className="text-xs text-neutral-500">
+          {hint}
+        </span>
+      )}
     </label>
   )
 }
