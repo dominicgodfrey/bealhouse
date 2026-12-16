@@ -245,25 +245,29 @@ function Payment({
   ]
 
   return (
-    <fieldset className="flex flex-col gap-2 rounded-lg bg-neutral-50 p-3">
-      <legend className="text-sm font-medium">How are they paying?</legend>
+    // The legend sits outside the shaded box: inside a padded fieldset a
+    // browser draws it on the box's edge, out of line with every other label.
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1 text-sm font-medium">How are they paying?</legend>
 
-      {options.map((option) => (
-        <label key={option.value} className="flex gap-2 text-sm">
-          <input
-            type="radio"
-            name="payment"
-            checked={chosen === option.value}
-            onChange={() => onChoose(option.value)}
-            className="mt-1"
-          />
-          <span>
-            <span className="font-medium">{option.label}</span>
-            <br />
-            <span className="text-neutral-600">{option.hint}</span>
-          </span>
-        </label>
-      ))}
+      <div className="flex flex-col gap-3 rounded-lg bg-neutral-50 p-3">
+        {options.map((option) => (
+          <label key={option.value} className="flex gap-2 text-sm">
+            <input
+              type="radio"
+              name="payment"
+              checked={chosen === option.value}
+              onChange={() => onChoose(option.value)}
+              className="mt-1"
+            />
+            <span>
+              <span className="font-medium">{option.label}</span>
+              <br />
+              <span className="text-neutral-600">{option.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
     </fieldset>
   )
 }
