@@ -10,6 +10,7 @@ import { useAsync } from '../lib/useAsync'
 import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
 import { DietBadges, DietKey } from '../components/Diet'
 import { Photo } from '../components/Photo'
+import { inlineLink } from '../components/ui'
 import { inn } from '../lib/contact'
 
 /**
@@ -52,7 +53,7 @@ export function Restaurant() {
         {menu.data?.length === 0 && (
           <p className="rounded-lg border border-dashed border-neutral-300 px-6 py-10 text-center text-neutral-500">
             The menu isn’t up yet. To ask about the restaurant, call the inn at{' '}
-            <a href={inn.phoneHref} className="whitespace-nowrap underline underline-offset-4">
+            <a href={inn.phoneHref} className={`whitespace-nowrap ${inlineLink}`}>
               {inn.phone}
             </a>
             .

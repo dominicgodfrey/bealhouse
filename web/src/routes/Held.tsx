@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
+import { buttonPrimary, quietLink } from '../components/ui'
 import { ApiError, fetchBooking, serverNow, type Booking } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { staySearch } from '../lib/stay'
@@ -103,7 +104,7 @@ export function Held() {
             <Countdown expiresAt={held.holdExpiresAt} />
             <Link
               to={`/bookings/${held.code}/pay`}
-              className="rounded-lg bg-neutral-900 px-4 py-3 text-center text-sm font-medium text-white"
+              className={buttonPrimary}
             >
               Pay and confirm
             </Link>
@@ -124,7 +125,7 @@ export function Held() {
                 chosen from scratch (SWEEPWEB-16). */}
             <Link
               to={`/search?${staySearch(held)}`}
-              className="self-start rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white hover:bg-neutral-700"
+              className={`self-start ${buttonPrimary}`}
             >
               See what is free for these dates
             </Link>
@@ -165,7 +166,7 @@ export function Held() {
           />
         </section>
 
-        <Link to="/" className="text-sm text-neutral-600 underline underline-offset-4">
+        <Link to="/" className={`self-start ${quietLink}`}>
           Back to the inn
         </Link>
       </div>

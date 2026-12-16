@@ -2,6 +2,7 @@ import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { inn, innAddressLine, tabBrand } from '../lib/contact'
+import { inlineLink } from './ui'
 
 /**
  * The header's and footer's links, with a tap area taller than their text.
@@ -253,7 +254,7 @@ function linkify(text: string) {
         // noreferrer as well as noopener: the target page has no business
         // knowing which page of the inn's site somebody left from.
         rel="noopener noreferrer"
-        className="underline underline-offset-4 hover:text-neutral-900"
+        className={inlineLink}
       >
         {shown}
       </a>,

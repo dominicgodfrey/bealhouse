@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 
 import { Layout } from '../components/Layout'
+import { buttonPrimary, buttonSecondary, inlineLink } from '../components/ui'
 import { inn } from '../lib/contact'
 
 /**
@@ -37,7 +38,7 @@ export function NotFoundNote({
       <h1 className="text-3xl font-semibold tracking-tight">{heading}</h1>
       <p className="max-w-prose text-neutral-700">
         {text} If you need a hand, call the inn at{' '}
-        <a href={inn.phoneHref} className="whitespace-nowrap underline underline-offset-4">
+        <a href={inn.phoneHref} className={`whitespace-nowrap ${inlineLink}`}>
           {inn.phone}
         </a>
         .
@@ -45,13 +46,13 @@ export function NotFoundNote({
       <div className="flex flex-wrap justify-center gap-3 pt-2">
         <Link
           to="/rooms"
-          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700"
+          className={buttonPrimary}
         >
           See the rooms
         </Link>
         <Link
           to="/"
-          className="rounded-lg border border-sienna-line bg-sienna px-4 py-2 text-sm font-medium text-neutral-900 hover:border-neutral-400"
+          className={buttonSecondary}
         >
           Back to the front page
         </Link>

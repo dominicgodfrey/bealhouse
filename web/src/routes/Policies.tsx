@@ -7,6 +7,7 @@ import { policySections, rules, tokenize, tokenValues } from '../lib/policies'
 import { useAsync } from '../lib/useAsync'
 import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
+import { inlineLink } from '../components/ui'
 
 /**
  * The Beal House policies — the page the booking flow asks you to agree to.
@@ -110,7 +111,7 @@ function Filled({ text, values }: { text: string; values: Record<string, string>
         if (part.token === 'email' || part.token === 'phone') {
           const href = part.token === 'email' ? `mailto:${inn.email}` : inn.phoneHref
           return (
-            <a key={i} href={href} className="underline underline-offset-4 hover:text-neutral-900">
+            <a key={i} href={href} className={inlineLink}>
               {value}
             </a>
           )

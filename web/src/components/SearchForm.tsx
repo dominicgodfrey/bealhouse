@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import type { Stay } from '../lib/api'
 import { formatLong, nights } from '../lib/dates'
 import { DateRangePicker } from './DateRangePicker'
+import { buttonPrimary } from './ui'
 
 /** The largest party any room sleeps. Beyond this nothing can be offered. */
 const MAX_GUESTS = 4
@@ -178,10 +179,12 @@ export function SearchForm({ initial, overlay = false }: Props) {
             setOpen((was) => !was)
           }}
           aria-expanded={open}
-          className="col-span-2 rounded-lg border border-neutral-400 bg-white px-4 py-3 text-left hover:border-neutral-600 sm:col-span-1"
+          className="col-span-2 rounded-lg border border-neutral-400 bg-white px-4 py-3 text-left outline-none hover:border-neutral-600 focus-visible:border-neutral-900 focus-visible:ring-2 focus-visible:ring-neutral-900 sm:col-span-1"
         >
           <span className="block text-xs uppercase tracking-wide text-neutral-500">Dates</span>
-          <span className="block text-sm">
+          {/* The same size as the party beside it, which is 16px for iOS's
+              sake; the two values sat a size apart in one row of fields. */}
+          <span className="block text-base">
             {complete ? (
               <>
                 {formatLong(checkin!)} → {formatLong(checkout!)}{' '}
@@ -223,7 +226,7 @@ export function SearchForm({ initial, overlay = false }: Props) {
         <button
           type="button"
           onClick={(event) => submit(event.detail === 0)}
-          className="rounded-lg bg-neutral-900 px-6 py-3 text-sm font-medium text-white hover:bg-neutral-700"
+          className={buttonPrimary}
         >
           Search
         </button>

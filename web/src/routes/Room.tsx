@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { describeBeds } from '../components/RoomCard'
 import { PriceBreakdown } from '../components/PriceBreakdown'
+import { buttonPrimary, quietLink } from '../components/ui'
 import { ApiError, fetchRoom } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
@@ -129,7 +130,7 @@ export function Room() {
                   </p>
                   <Link
                     to="/"
-                    className="rounded-lg bg-neutral-900 px-4 py-2 text-center text-sm font-medium text-white hover:bg-neutral-700"
+                    className={buttonPrimary}
                   >
                     Check dates
                   </Link>
@@ -159,7 +160,7 @@ export function Room() {
                   </p>
                   <Link
                     to={`/search?${staySearch(stay!)}`}
-                    className="text-sm text-neutral-600 underline underline-offset-4"
+                    className={`self-start ${quietLink}`}
                   >
                     See what is available
                   </Link>
@@ -178,7 +179,7 @@ export function Room() {
                   />
                   <Link
                     to={`/book/${room.data.slug}?${staySearch(stay)}`}
-                    className="rounded-lg bg-neutral-900 px-4 py-2 text-center text-sm font-medium text-white hover:bg-neutral-700"
+                    className={buttonPrimary}
                   >
                     Book this room
                   </Link>

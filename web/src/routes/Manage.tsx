@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
+import { buttonDanger, buttonSecondary, quietLink } from '../components/ui'
 import {
   ApiError,
   cancelBooking,
@@ -97,7 +98,7 @@ export function Manage() {
         */}
         <a
           href={confirmationPdfUrl(code, token)}
-          className="self-start text-sm text-neutral-600 underline underline-offset-4"
+          className={`self-start ${quietLink}`}
         >
           {isCancelled ? 'Download cancellation record (PDF)' : 'Download confirmation (PDF)'}
         </a>
@@ -112,7 +113,7 @@ export function Manage() {
           />
         )}
 
-        <Link to="/" className="text-sm text-neutral-600 underline underline-offset-4">
+        <Link to="/" className={`self-start ${quietLink}`}>
           Back to the inn
         </Link>
       </div>
@@ -212,7 +213,7 @@ function CancelPanel({
             type="button"
             onClick={submit}
             disabled={working}
-            className="rounded-lg bg-red-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
+            className={buttonDanger}
           >
             {working ? 'Cancelling…' : `Yes, cancel and refund ${formatCents(refund.refundCents)}`}
           </button>
@@ -220,7 +221,7 @@ function CancelPanel({
             type="button"
             onClick={() => setConfirming(false)}
             disabled={working}
-            className="rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
+            className={buttonSecondary}
           >
             Keep my booking
           </button>
@@ -229,7 +230,7 @@ function CancelPanel({
         <button
           type="button"
           onClick={() => setConfirming(true)}
-          className="self-start rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
+          className={`self-start ${buttonSecondary}`}
         >
           Cancel this booking
         </button>

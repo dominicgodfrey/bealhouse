@@ -4,6 +4,7 @@ import type { Room, Stay } from '../lib/api'
 import { formatCents, formatCentsShort } from '../lib/money'
 import { staySearch } from '../lib/stay'
 import { Photo } from './Photo'
+import { buttonPrimary, quietLink } from './ui'
 
 /**
  * One result.
@@ -59,13 +60,13 @@ export function RoomCard({ room, stay }: { room: Room; stay: Stay }) {
         <div className="mt-auto flex items-center gap-3 pt-2">
           <Link
             to={`/book/${room.slug}?${query}`}
-            className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700"
+            className={buttonPrimary}
           >
             Book this room
           </Link>
           <Link
             to={`/rooms/${room.slug}?${query}`}
-            className="text-sm text-neutral-600 underline underline-offset-4"
+            className={quietLink}
           >
             See the room
           </Link>

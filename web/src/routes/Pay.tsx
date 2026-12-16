@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
+import { buttonPrimary, quietLink } from '../components/ui'
 import {
   ApiError,
   devPay,
@@ -103,7 +104,7 @@ export function Pay() {
           {known && (
             <Link
               to={`/bookings/${code}`}
-              className="self-start text-sm text-neutral-600 underline underline-offset-4"
+              className={`self-start ${quietLink}`}
             >
               See your booking
             </Link>
@@ -228,7 +229,7 @@ function CardFormDidNotLoad() {
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="self-start rounded-lg bg-neutral-900 px-4 py-2 font-medium text-white hover:bg-neutral-700"
+        className={`self-start ${buttonPrimary}`}
       >
         Try again
       </button>
@@ -283,7 +284,7 @@ function CardForm({ code, onLoadError }: { code: string; onLoadError: () => void
       <button
         type="submit"
         disabled={!stripe || submitting}
-        className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
+        className={buttonPrimary}
       >
         {submitting ? 'Working…' : 'Pay and confirm'}
       </button>
@@ -334,7 +335,7 @@ function StandInPayment({ code }: { code: string }) {
         type="button"
         onClick={pretend}
         disabled={submitting}
-        className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
+        className={buttonPrimary}
       >
         {submitting ? 'Working…' : 'Pretend the card was accepted'}
       </button>

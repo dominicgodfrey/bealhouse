@@ -13,6 +13,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType 
 
 import './index.css'
 import { Layout, Loading } from './components/Layout'
+import { buttonPrimary, inlineLink } from './components/ui'
 import { inn } from './lib/contact'
 import { About } from './routes/About'
 import { Confirm } from './routes/Confirm'
@@ -86,7 +87,7 @@ class ChunkBoundary extends Component<{ path: string; children: ReactNode }, { f
           <h1 className="text-3xl font-semibold tracking-tight">This page did not load</h1>
           <p className="max-w-prose text-neutral-700">
             Check your connection and try again. If it keeps happening, call the inn at{' '}
-            <a href={inn.phoneHref} className="whitespace-nowrap underline underline-offset-4">
+            <a href={inn.phoneHref} className={`whitespace-nowrap ${inlineLink}`}>
               {inn.phone}
             </a>
             .
@@ -94,7 +95,7 @@ class ChunkBoundary extends Component<{ path: string; children: ReactNode }, { f
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700"
+            className={buttonPrimary}
           >
             Try again
           </button>
