@@ -11,7 +11,19 @@ import {
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
-import { Aside, Button, Card, Field, Input, Saved, Screen, Textarea, useReload, useSaving } from './ui'
+import {
+  Aside,
+  Button,
+  Card,
+  ConfirmButton,
+  Field,
+  Input,
+  SaveOutcome,
+  Screen,
+  Textarea,
+  useReload,
+  useSaving,
+} from './ui'
 
 /**
  * The eight messages the inn sends.
@@ -35,7 +47,7 @@ export function EmailCopy() {
   const unwritten = copies.data?.filter((c) => !c.edited).length ?? 0
 
   return (
-    <Screen title="Email copy" subtitle="What guests read when the inn writes to them.">
+    <Screen title="Email" subtitle="What guests read when the inn writes to them.">
       {copies.loading && <Loading what="the messages" />}
       {copies.error && <ErrorNote error={copies.error} />}
 
@@ -48,9 +60,8 @@ export function EmailCopy() {
       )}
 
       <Aside>
-        A save applies to the very next message, not the next deploy. Copy that will not render is
-        refused here rather than at send time, which would be after a guest’s card had been
-        charged.
+        What you save is used from the very next email. Wording with a mistake that would stop an
+        email going out is refused when you save it, rather than when a guest is waiting for it.
       </Aside>
 
       {copies.data?.map((copy) => <Message key={copy.name} copy={copy} onChanged={reload} />)}
@@ -90,8 +101,8 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <span className="font-medium">{titles[copy.name] ?? copy.name}</span>
           {!copy.edited && (
-            <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
-              still the placeholder
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-amber-900">
+              Not written yet
             </span>
           )}
         </div>
@@ -103,14 +114,7 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
 
   return (
     <Card>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-medium">{titles[copy.name] ?? copy.name}</span>
-        <span className="font-mono text-xs text-neutral-500">{copy.name}</span>
-      </div>
-
-      {saving.error && <ErrorNote error={saving.error} />}
-      {saving.saved && <Saved>Saved. The next message uses it.</Saved>}
-      {previewError && <ErrorNote error={previewError} />}
+      <span className="font-medium">{titles[copy.name] ?? copy.name}</span>
 
       <Field label="Subject">
         <Input
@@ -130,7 +134,8 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
             setDraft({ ...draft, body: e.target.value })
             saving.clear()
           }}
-          className="font-mono text-xs"
+          // Small type on a laptop only: under 16px a phone zooms the page.
+          className="font-mono sm:text-xs"
         />
       </Field>
 
@@ -188,8 +193,8 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
           />
 
           <p className="text-xs text-neutral-500">
-            Rendered against a sample booking (Sample Guest, code SAMPLE), not a real one. The
-            figures are invented.
+            Shown with a made-up booking (Sample Guest, code SAMPLE), not a real one. The figures
+            are invented.
           </p>
         </div>
       )}
@@ -228,25 +233,34 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
           }}
           disabled={previewing}
         >
-          {previewing ? 'Rendering…' : 'See what it looks like'}
+          {previewing ? 'Getting it ready…' : 'See what it looks like'}
         </Button>
 
         <Button onClick={() => setOpen(false)}>Close</Button>
-        {copy.edited && (
-          <Button
-            onClick={() =>
-              saving.run(async () => {
-                await resetEmailCopy(draft.name)
-                setOpen(false)
-                onChanged()
-              })
-            }
-            disabled={saving.working}
-          >
-            Put the original back
-          </Button>
-        )}
       </div>
+
+      {/* Under the buttons, where the owner is looking when they press one. */}
+      {previewError && <ErrorNote error={previewError} />}
+      <SaveOutcome saving={saving} saved="Saved. The next email uses it." />
+
+      {/* Throws away the owner's wording, so it asks first. */}
+      {copy.edited && (
+        <ConfirmButton
+          confirm="Yes, put the original back"
+          consequence="Your wording for this email is thrown away and the original is sent instead."
+          working={saving.working}
+          workingLabel="Putting it back…"
+          onConfirm={() =>
+            saving.run(async () => {
+              await resetEmailCopy(draft.name)
+              setOpen(false)
+              onChanged()
+            })
+          }
+        >
+          Put the original back
+        </ConfirmButton>
+      )}
     </Card>
   )
 }

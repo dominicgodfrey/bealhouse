@@ -91,7 +91,7 @@ export function Enroll() {
           <ErrorNote
             error={
               new Error(
-                'This browser cannot create passkeys, so it cannot be enrolled. Open the link on your phone instead.',
+                'This browser cannot be set up for the console. Open the link on your phone instead.',
               )
             }
           />

@@ -247,8 +247,8 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold tracking-tight">The Beal House console</h1>
         <p className="text-sm text-neutral-600">
-          Sign in with the phone you enrolled. It will ask for Face ID, a fingerprint, or your
-          passcode.
+          Sign in on a phone that has been set up for the console. It will ask for Face ID, a
+          fingerprint, or your passcode.
         </p>
       </div>
 
@@ -261,13 +261,13 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           disabled={working}
           className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
         >
-          {working ? 'Waiting for your phone…' : 'Sign in with your passkey'}
+          {working ? 'Waiting for your phone…' : 'Sign in'}
         </button>
       ) : (
         <ErrorNote
           error={
             new Error(
-              'This browser cannot use passkeys, so it cannot open the console. Try it on your phone, or in an up-to-date Safari, Chrome or Firefox.',
+              'This browser cannot sign in to the console. Try it on your phone, or in an up-to-date Safari, Chrome or Firefox.',
             )
           }
         />
