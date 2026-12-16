@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
-import { ErrorNote, Layout, Loading } from '../components/Layout'
+import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { buttonDanger, buttonSecondary, quietLink, reference } from '../components/ui'
 import {
@@ -39,7 +39,16 @@ export function Manage() {
   // Not while reading it again: the page stays, and the cancel panel keeps the
   // note saying why the figures moved.
   if (managed.loading && !managed.data) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
-  if (managed.error) return <Layout title="Your booking"><ErrorNote error={managed.error} /></Layout>
+  if (managed.error)
+    return (
+      <Layout title="Your booking">
+        <ErrorPage heading="Your booking" error={managed.error}>
+          <Link to="/" className={`self-start ${quietLink}`}>
+            Back to the inn
+          </Link>
+        </ErrorPage>
+      </Layout>
+    )
   if (!managed.data) return null
 
   const { booking, refund } = managed.data

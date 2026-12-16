@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
-import { ErrorNote, Layout, Loading } from '../components/Layout'
+import { ErrorPage, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { buttonPrimary, quietLink, reference } from '../components/ui'
 import { ApiError, fetchBooking, serverNow, type Booking } from '../lib/api'
@@ -57,7 +57,16 @@ export function Held() {
       </Layout>
     )
   }
-  if (booking.error) return <Layout title="Your booking"><ErrorNote error={booking.error} /></Layout>
+  if (booking.error)
+    return (
+      <Layout title="Your booking">
+        <ErrorPage heading="Your booking" error={booking.error}>
+          <Link to="/" className={`self-start ${quietLink}`}>
+            Back to the inn
+          </Link>
+        </ErrorPage>
+      </Layout>
+    )
   if (!booking.data) return null
 
   const held = settled.booking ?? booking.data

@@ -307,3 +307,43 @@ export function Loading({ what }: { what: string }) {
     </p>
   )
 }
+
+/**
+ * A booking page that could not show the booking: an expired manage link, a
+ * payment that cannot be opened, a server that did not answer.
+ *
+ * It used to be the red note on its own under the header — no heading, no
+ * number to ring, no way on — which on the expired-link page (the one a guest
+ * reaches from an old confirmation email) looked like the site had failed
+ * rather than told them something. The heading is the page's own, so a
+ * screen reader lands where it would on the working page.
+ */
+export function ErrorPage({
+  heading,
+  error,
+  children,
+}: {
+  heading: string
+  error: Error
+  /** The way on: a link back to the booking, or to the front page. */
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex max-w-2xl flex-col gap-4">
+      <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
+      <ErrorNote error={error} />
+      <p className="text-sm text-neutral-600">
+        If you need a hand, call the inn at{' '}
+        <a href={inn.phoneHref} className={`whitespace-nowrap ${inlineLink}`}>
+          {inn.phone}
+        </a>{' '}
+        or email{' '}
+        <a href={`mailto:${inn.email}`} className={inlineLink}>
+          {inn.email}
+        </a>
+        .
+      </p>
+      {children}
+    </div>
+  )
+}

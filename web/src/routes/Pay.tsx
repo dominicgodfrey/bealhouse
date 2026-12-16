@@ -7,7 +7,7 @@ import type { Stripe } from '@stripe/stripe-js'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { ErrorNote, Layout, Loading } from '../components/Layout'
+import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
 import { buttonPrimary, quietLink, reference } from '../components/ui'
 import {
   ApiError,
@@ -99,17 +99,20 @@ export function Pay() {
     const known = page.error instanceof ApiError && page.error.status === 409
     return (
       <Layout title="Payment">
-        <div className="flex max-w-xl flex-col gap-4">
-          <ErrorNote error={page.error} />
-          {known && (
+        <ErrorPage heading="Payment" error={page.error}>
+          {known ? (
             <Link
               to={`/bookings/${code}`}
               className={`self-start ${quietLink}`}
             >
               See your booking
             </Link>
+          ) : (
+            <Link to="/" className={`self-start ${quietLink}`}>
+              Back to the inn
+            </Link>
           )}
-        </div>
+        </ErrorPage>
       </Layout>
     )
   }
