@@ -5,14 +5,14 @@ import { loadStripe } from '@stripe/stripe-js/pure'
 // function and not the types.
 import type { Stripe } from '@stripe/stripe-js'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 
 import { collectPayment, fetchStay, type CardPayment } from '../../lib/console'
 import { devPay } from '../../lib/api'
 import { formatCents } from '../../lib/money'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { Aside, Button, Card, Screen } from './ui'
+import { Aside, Button, ButtonLink, Card, Screen } from './ui'
 
 /**
  * Taking a card the guest is reading out over the telephone.
@@ -42,9 +42,7 @@ export function Collect() {
         </>
       }
       actions={
-        <Link to={`/admin/bookings/${code}`}>
-          <Button>Back to the booking</Button>
-        </Link>
+        <ButtonLink to={`/admin/bookings/${code}`}>Back to the booking</ButtonLink>
       }
     >
       {payment.loading && <Loading what="the card form" />}

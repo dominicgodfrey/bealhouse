@@ -1,21 +1,21 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 
 import { addNote, deleteNote, fetchGuest } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
-import { formatShort } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
 import {
   Button,
+  ButtonLink,
   Card,
+  ConfirmButton,
   Empty,
   Money,
-  MoneyLine,
   Screen,
   Section,
-  StatusPill,
+  StayCard,
   Textarea,
   report,
   useReload,
@@ -44,11 +44,9 @@ export function GuestFile() {
     <Screen
       title={guest.data?.guest.name ?? 'Guest'}
       subtitle={guest.data?.guest.email}
-      actions={
-        <Link to="/admin/guests">
-          <Button>All guests</Button>
-        </Link>
-      }
+      // The guest list is the Bookings search now; "All guests" landed there
+      // under another name.
+      actions={<ButtonLink to="/admin/bookings">All bookings</ButtonLink>}
     >
       {guest.loading && <Loading what="this guest" />}
       {guest.error && <ErrorNote error={guest.error} />}
@@ -94,22 +92,7 @@ export function GuestFile() {
               <Empty>No bookings.</Empty>
             ) : (
               guest.data.bookings.map((stay) => (
-                <Card key={stay.code}>
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <Link
-                      to={`/admin/bookings/${stay.code}`}
-                      className="font-mono text-sm underline-offset-2 hover:underline"
-                    >
-                      {stay.code}
-                    </Link>
-                    <StatusPill status={stay.status} />
-                  </div>
-                  <p className="text-sm text-neutral-600">
-                    {formatShort(stay.checkin)} → {formatShort(stay.checkout)} ·{' '}
-                    {stay.rooms || '-'}
-                  </p>
-                  <MoneyLine stay={stay} />
-                </Card>
+                <StayCard key={stay.code} stay={stay} status />
               ))
             )}
           </Section>
@@ -179,7 +162,13 @@ function Notes({
             {note.author ? `${note.author} · ` : ''}
             {formatInstant(note.at)}
           </p>
-          <Button onClick={() => drop(note.id)}>Delete</Button>
+          <ConfirmButton
+            confirm="Yes, delete the note"
+            keep="Keep it"
+            onConfirm={() => drop(note.id)}
+          >
+            Delete
+          </ConfirmButton>
         </Card>
       ))}
     </Section>

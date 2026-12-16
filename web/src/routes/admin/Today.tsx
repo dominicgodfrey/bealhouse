@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { fetchBoard, type Stay } from '../../lib/console'
-import { addDays, formatLong, today } from '../../lib/dates'
+import { fetchBoard } from '../../lib/console'
+import { addDays, formatDay, today } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { Button, Card, Empty, MoneyLine, Screen, Section } from './ui'
+import { Button, Empty, Screen, Section, StayCard } from './ui'
 
 /**
  * What is happening at the inn today: who arrives, who leaves, who is in a bed.
@@ -24,16 +24,27 @@ export function Today() {
 
   return (
     <Screen
-      title={board.data?.date === today() ? 'Today' : formatLong(on)}
+      // The day is always written out, "Today" included: the owner checking
+      // the board in the evening wants to see that it is still the right day.
+      title={on === today() ? 'Today' : formatDay(on)}
       subtitle={
-        board.data &&
-        `Check-in from ${board.data.checkinTime} · check-out by ${board.data.checkoutTime}`
+        <>
+          {on === today() && `${formatDay(on)} · `}
+          {board.data &&
+            `Check-in from ${board.data.checkinTime} · check-out by ${board.data.checkoutTime}`}
+        </>
       }
       actions={
         <div className="flex gap-2">
-          <Button onClick={() => setOn(addDays(on, -1))}>←</Button>
-          <Button onClick={() => setOn(today())}>Today</Button>
-          <Button onClick={() => setOn(addDays(on, 1))}>→</Button>
+          <Button label="The day before" onClick={() => setOn(addDays(on, -1))}>
+            ←
+          </Button>
+          <Button onClick={() => setOn(today())} disabled={on === today()}>
+            Today
+          </Button>
+          <Button label="The day after" onClick={() => setOn(addDays(on, 1))}>
+            →
+          </Button>
         </div>
       }
     >
@@ -65,10 +76,12 @@ export function Today() {
               to="/admin/inquiries"
               className="rounded-lg border border-neutral-300 bg-white px-4 py-3 text-sm font-medium"
             >
+              {/* The count is of the whole inbox, the contact form's messages
+                  as well as the events page's, so it is not called "event". */}
               {board.data.newInquiries === 1
-                ? '1 new event inquiry'
-                : `${board.data.newInquiries} new event inquiries`}{' '}
-              →
+                ? '1 new message'
+                : `${board.data.newInquiries} new messages`}{' '}
+              · read them →
             </Link>
           )}
 
@@ -76,7 +89,7 @@ export function Today() {
             {board.data.arrivals.length === 0 ? (
               <Empty>Nobody arrives today.</Empty>
             ) : (
-              board.data.arrivals.map((stay) => <StayRow key={stay.code} stay={stay} />)
+              board.data.arrivals.map((stay) => <StayCard key={stay.code} stay={stay} contact />)
             )}
           </Section>
 
@@ -84,59 +97,25 @@ export function Today() {
             {board.data.departures.length === 0 ? (
               <Empty>Nobody leaves today.</Empty>
             ) : (
-              board.data.departures.map((stay) => <StayRow key={stay.code} stay={stay} />)
+              board.data.departures.map((stay) => <StayCard key={stay.code} stay={stay} contact />)
             )}
           </Section>
 
-          <Section title="In house">
+          {/* Mid-stay only: tonight's arrivals are in the list above, so with
+              anyone arriving "no rooms are occupied tonight" was untrue. */}
+          <Section title="Staying on">
             {board.data.inHouse.length === 0 ? (
-              <Empty>No rooms are occupied tonight.</Empty>
+              <Empty>
+                {board.data.arrivals.length > 0
+                  ? 'Nobody else is mid-stay.'
+                  : 'No rooms are occupied tonight.'}
+              </Empty>
             ) : (
-              board.data.inHouse.map((stay) => <StayRow key={stay.code} stay={stay} />)
+              board.data.inHouse.map((stay) => <StayCard key={stay.code} stay={stay} contact />)
             )}
           </Section>
         </>
       )}
     </Screen>
-  )
-}
-
-/**
- * One stay on the board.
- *
- * The phone number is a link because the reason an owner is looking at this row
- * is usually that they need to ring the person in it.
- */
-function StayRow({ stay }: { stay: Stay }) {
-  return (
-    <Card tone={stay.chargeFailed ? 'alarm' : 'plain'}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <Link to={`/admin/bookings/${stay.code}`} className="font-medium underline-offset-2 hover:underline">
-          {stay.guestName}
-        </Link>
-        <span className="font-mono text-xs text-neutral-500">{stay.code}</span>
-      </div>
-
-      <div className="text-sm text-neutral-600">
-        {stay.rooms || 'no room recorded'} · {stay.guests}{' '}
-        {stay.guests === 1 ? 'guest' : 'guests'}
-        <br />
-        {formatLong(stay.checkin)} → {formatLong(stay.checkout)} ({stay.nights}{' '}
-        {stay.nights === 1 ? 'night' : 'nights'})
-      </div>
-
-      <MoneyLine stay={stay} />
-
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <a href={`mailto:${stay.guestEmail}`} className="text-neutral-700 underline">
-          {stay.guestEmail}
-        </a>
-        {stay.guestPhone && (
-          <a href={`tel:${stay.guestPhone}`} className="text-neutral-700 underline">
-            {stay.guestPhone}
-          </a>
-        )}
-      </div>
-    </Card>
   )
 }

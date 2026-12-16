@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 
 import { ApiError } from '../../lib/api'
 import { formatCents } from '../../lib/money'
+import { formatDay, formatStay } from '../../lib/dates'
 import type { BookingStatus, Stay } from '../../lib/console'
+import { ErrorNote } from '../../components/Layout'
 
 /**
  * The console's shared furniture.
@@ -72,36 +75,168 @@ export function Empty({ children }: { children: ReactNode }) {
   )
 }
 
+const buttonStyles = {
+  plain: 'border border-neutral-300 bg-white',
+  primary: 'bg-neutral-900 text-white',
+  danger: 'bg-red-700 text-white',
+}
+
+// py-3 rather than py-2 throughout: this is used one-handed on a phone and a
+// 44px target is the difference between tapping and aiming.
+const buttonShape = 'rounded-lg px-4 py-3 text-sm font-medium disabled:opacity-60'
+
+/**
+ * The console's one button.
+ *
+ * Three kinds and a rule for each: `primary` is the one thing a screen is for
+ * and appears once on it, `danger` is money leaving or something gone for good
+ * and is always the second step of a confirmation (see ConfirmButton), and
+ * everything else is `plain`. `label` is for a button whose face is an arrow:
+ * a screen reader otherwise announces "left arrow" and nothing about what it does.
+ */
 export function Button({
   children,
   onClick,
   disabled,
   kind = 'plain',
   type = 'button',
+  label,
 }: {
   children: ReactNode
   onClick?: () => void
   disabled?: boolean
   kind?: 'plain' | 'primary' | 'danger'
   type?: 'button' | 'submit'
+  label?: string
 }) {
-  const styles = {
-    plain: 'border border-neutral-300 bg-white',
-    primary: 'bg-neutral-900 text-white',
-    danger: 'bg-red-700 text-white',
-  }[kind]
-
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      // py-3 rather than py-2 throughout: this is used one-handed on a phone and
-      // a 44px target is the difference between tapping and aiming.
-      className={`rounded-lg px-4 py-3 text-sm font-medium disabled:opacity-60 ${styles}`}
+      aria-label={label}
+      title={label}
+      className={`${buttonShape} ${buttonStyles[kind]}`}
     >
       {children}
     </button>
+  )
+}
+
+/**
+ * A link that looks like a Button, for the buttons that go somewhere.
+ *
+ * These used to be a <Button> inside a <Link>, which is a button inside a link:
+ * two stops for the Tab key, and markup a screen reader announces twice.
+ */
+export function ButtonLink({
+  to,
+  children,
+  kind = 'plain',
+}: {
+  to: string
+  children: ReactNode
+  kind?: 'plain' | 'primary'
+}) {
+  return (
+    <Link to={to} className={`inline-block text-center ${buttonShape} ${buttonStyles[kind]}`}>
+      {children}
+    </Link>
+  )
+}
+
+/**
+ * A destructive act, asked about once before it is done.
+ *
+ * The first press only asks; the red button is the second step, beside a way
+ * back, with the consequence in a sentence under it. The pattern the booking
+ * screen's cancel and the phones screen already used, so every irreversible
+ * button in the console behaves the same way.
+ */
+export function ConfirmButton({
+  children,
+  confirm,
+  consequence,
+  working,
+  workingLabel,
+  onConfirm,
+  keep = 'Keep it',
+  disabled,
+}: {
+  children: ReactNode
+  confirm: ReactNode
+  consequence?: ReactNode
+  working?: boolean
+  workingLabel?: ReactNode
+  onConfirm: () => void
+  keep?: ReactNode
+  disabled?: boolean
+}) {
+  const [asking, setAsking] = useState(false)
+
+  if (!asking) {
+    return (
+      <div>
+        <Button onClick={() => setAsking(true)} disabled={disabled}>
+          {children}
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {consequence && <p className="text-sm text-neutral-600">{consequence}</p>}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button kind="danger" onClick={onConfirm} disabled={working}>
+          {working ? (workingLabel ?? confirm) : confirm}
+        </Button>
+        <Button onClick={() => setAsking(false)} disabled={working}>
+          {keep}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * One of a few mutually exclusive filters: a list's "New / Answered / Closed".
+ *
+ * Not Buttons. A filter styled as the primary button made two or three black
+ * buttons on one screen, none of which did anything but narrow a list.
+ */
+export function Choices<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T
+  options: [T, string][]
+  onChange: (value: T) => void
+  label: string
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {options.map(([option, text]) => {
+        const on = option === value
+        return (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(option)}
+            className={`rounded-full border px-4 py-2 text-sm ${
+              on
+                ? 'border-neutral-900 bg-neutral-900/5 font-medium text-neutral-900'
+                : 'border-neutral-300 bg-white text-neutral-600'
+            }`}
+          >
+            {text}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -127,8 +262,40 @@ export function Field({
 // the owner is left pinching back out after every box (UX-11).
 export const inputClass = 'rounded-lg border border-neutral-300 px-3 py-3 text-base sm:text-sm'
 
-export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`${inputClass} ${props.className ?? ''}`} />
+/**
+ * A text box, optionally with its unit printed inside it: `lead` before the
+ * value ("$"), `trail` after it ("%", "nights").
+ *
+ * The unit is in the box rather than in the label so a price reads as a price
+ * while it is being typed, the way it does everywhere it is shown.
+ */
+export function Input({
+  lead,
+  trail,
+  ...props
+}: React.InputHTMLAttributes<HTMLInputElement> & { lead?: string; trail?: string }) {
+  if (!lead && !trail) {
+    return <input {...props} className={`${inputClass} ${props.className ?? ''}`} />
+  }
+
+  return (
+    <div className={`relative ${props.className ?? ''}`}>
+      {lead && (
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-neutral-500 sm:text-sm">
+          {lead}
+        </span>
+      )}
+      <input
+        {...props}
+        className={`${inputClass} w-full ${lead ? 'pl-7' : ''} ${trail ? 'pr-20' : ''}`}
+      />
+      {trail && (
+        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-base text-neutral-500 sm:text-sm">
+          {trail}
+        </span>
+      )}
+    </div>
+  )
 }
 
 export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -181,6 +348,8 @@ export function NumberText({
   onBlur,
   ...rest
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
+  lead?: string
+  trail?: string
   value: number
   format: (value: number) => string
   parse: (text: string) => number
@@ -224,8 +393,30 @@ export function MoneyInput(
 ) {
   const { cents, onCents, ...rest } = props
   return (
-    <NumberText {...rest} value={cents} format={centsToInput} parse={inputToCents} onValue={onCents} />
+    <NumberText
+      lead="$"
+      {...rest}
+      value={cents}
+      format={centsToInput}
+      parse={inputToCents}
+      onValue={onCents}
+    />
   )
+}
+
+/**
+ * A booking's status, in the same words and colours on every screen that shows
+ * one — the list, the booking, a guest's file — and in the colours the calendar
+ * draws them in: a hold is amber there and amber here.
+ *
+ * Words for the owner rather than the database's: "pending" is a guest who is
+ * on the payment page right now, and "expired" is one who left it.
+ */
+export const statusWords: Record<BookingStatus, string> = {
+  confirmed: 'Confirmed',
+  pending: 'Held, not paid',
+  cancelled: 'Cancelled',
+  expired: 'Hold ran out',
 }
 
 const statusStyles: Record<BookingStatus, string> = {
@@ -237,8 +428,10 @@ const statusStyles: Record<BookingStatus, string> = {
 
 export function StatusPill({ status }: { status: BookingStatus }) {
   return (
-    <span className={`rounded px-2 py-0.5 text-xs font-medium ${statusStyles[status]}`}>
-      {status}
+    <span
+      className={`rounded px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusStyles[status]}`}
+    >
+      {statusWords[status]}
     </span>
   )
 }
@@ -249,24 +442,121 @@ export function StatusPill({ status }: { status: BookingStatus }) {
  * A refused charge is red and says so in words, not only in colour: an owner
  * scanning this on a phone in daylight is the person who has to notice it, and
  * ARCHITECTURE calls for it to be unmissable.
+ *
+ * "Paid of total" only means something for a stay that is going ahead. A
+ * cancelled one owes nothing, so "$406.88 of $813.75" read as half a bill still
+ * open; and a hold that was never paid has paid nothing *yet* rather than owing.
  */
 export function MoneyLine({ stay }: { stay: Stay }) {
+  if (stay.status === 'cancelled' || stay.status === 'expired') {
+    return (
+      <p className="text-sm text-neutral-600">
+        {stay.paidCents > 0 ? (
+          <>
+            <Money cents={stay.paidCents} /> was paid before it was cancelled
+          </>
+        ) : (
+          'Nothing was paid'
+        )}
+      </p>
+    )
+  }
+
+  if (stay.status === 'pending') {
+    return (
+      <p className="text-sm text-neutral-600">
+        <Money cents={stay.totalCents} /> · not paid yet
+      </p>
+    )
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       <span className="text-neutral-600">
-        <Money cents={stay.paidCents} /> of <Money cents={stay.totalCents} />
+        <Money cents={stay.paidCents} /> paid of <Money cents={stay.totalCents} />
       </span>
-      {stay.outstandingCents > 0 && stay.status === 'confirmed' && (
+      {stay.outstandingCents > 0 && (
         <span className="text-neutral-500">
           · <Money cents={stay.outstandingCents} /> outstanding
         </span>
       )}
       {stay.chargeFailed && (
         <span className="rounded bg-red-700 px-2 py-0.5 text-xs font-medium text-white">
-          card refused
+          Card refused
         </span>
       )}
     </div>
+  )
+}
+
+/**
+ * One stay, as every list of stays shows it: Today's board, the bookings list.
+ *
+ * One card rather than one per screen, so a stay reads the same wherever the
+ * owner meets it — name and code on top, the room, the dates, then the money.
+ * `contact` adds the email and the telephone, which is what the morning board
+ * is for; `status` adds the pill, which a list of confirmed stays only would
+ * print seven times over.
+ */
+export function StayCard({
+  stay,
+  contact,
+  status,
+  children,
+}: {
+  stay: Stay
+  contact?: boolean
+  status?: boolean
+  children?: ReactNode
+}) {
+  return (
+    <Card tone={stay.chargeFailed ? 'alarm' : 'plain'}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <Link
+          to={`/admin/bookings/${stay.code}`}
+          className="font-medium underline underline-offset-2 decoration-neutral-300 hover:decoration-neutral-900"
+        >
+          {stay.guestName}
+        </Link>
+        <span className="flex items-center gap-2">
+          {status && <StatusPill status={stay.status} />}
+          <span className="font-mono text-xs text-neutral-500">{stay.code}</span>
+        </span>
+      </div>
+
+      <p className="text-sm text-neutral-600">
+        {stay.rooms || 'No room recorded'} · {stay.guests} {stay.guests === 1 ? 'guest' : 'guests'}
+        <br />
+        {formatStay(stay.checkin, stay.checkout)} ({stay.nights}{' '}
+        {stay.nights === 1 ? 'night' : 'nights'})
+      </p>
+
+      <MoneyLine stay={stay} />
+
+      {stay.balanceChargeOn &&
+        stay.status === 'confirmed' &&
+        !stay.chargeFailed &&
+        stay.outstandingCents > 0 && (
+          <p className="text-sm text-neutral-500">
+            The balance comes off their card on {formatDay(stay.balanceChargeOn)} at noon.
+          </p>
+        )}
+
+      {contact && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <a href={`mailto:${stay.guestEmail}`} className="text-neutral-700 underline">
+            {stay.guestEmail}
+          </a>
+          {stay.guestPhone && (
+            <a href={`tel:${stay.guestPhone}`} className="text-neutral-700 underline">
+              {stay.guestPhone}
+            </a>
+          )}
+        </div>
+      )}
+
+      {children}
+    </Card>
   )
 }
 
@@ -320,9 +610,32 @@ export function useReload(): [number, () => void] {
   return [nonce, () => setNonce((n) => n + 1)]
 }
 
+/**
+ * What happened to the last save, for putting directly above its button.
+ *
+ * Every editor here ends in a save button at the bottom of a long page, and an
+ * answer printed at the top of that page was an answer the owner, on a phone,
+ * never saw: the button just stopped saying "Saving…" (UX-12, which settled it
+ * for the settings screen; this is the same rule for the rest).
+ */
+export function SaveOutcome({
+  saving,
+  saved,
+}: {
+  saving: { error: Error | null; saved: boolean }
+  saved: ReactNode
+}) {
+  if (saving.error) return <ErrorNote error={saving.error} />
+  if (saving.saved) return <Saved>{saved}</Saved>
+  return null
+}
+
 export function Saved({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+    <p
+      role="status"
+      className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+    >
       {children}
     </p>
   )
