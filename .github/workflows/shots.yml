@@ -1,0 +1,96 @@
+# Screenshots of every screen, for a design review. TEMPORARY: lives on the
+# throwaway p4/shots branch and is run by hand; it gates nothing.
+#
+# The same Postgres, migration and seed as ci.yml, plus the owner's copy and
+# the mock menu so the marketing pages have words on them. Then the emails are
+# rendered to HTML by the Go renderer and web/e2e/shots.spec.ts photographs
+# everything. web/shots/ is uploaded whatever happens, with INDEX.txt listing
+# each picture and anything that could not be taken.
+name: Shots
+
+on:
+  workflow_dispatch:
+
+env:
+  DATABASE_URL: postgres://bealhouse:bealhouse@localhost:5432/bealhouse?sslmode=disable
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: bealhouse
+          POSTGRES_PASSWORD: bealhouse
+          POSTGRES_DB: bealhouse
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bealhouse -d bealhouse"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the SPA
+        run: cd web && npm ci --no-fund --no-audit && npm run build
+
+      - name: Migrate
+        run: go run ./cmd/server migrate up
+
+      - name: Seed
+        # rooms.sql before content.sql: rooms upserts the placeholder
+        # descriptions that content then replaces. menu-mock is never run on a
+        # real database; here it is what lets the restaurant page be seen.
+        run: |
+          for f in rooms content attractions rates menu-mock; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/db/seed/$f.sql
+          done
+          psql "$DATABASE_URL" -tAc 'SELECT count(*) FROM rooms' | grep -qx 7 \
+            || { echo "the seed did not load"; exit 1; }
+
+      - name: Render the emails
+        # Every template the server sends, through the real renderer, to HTML
+        # files the spec photographs. Not fatal: the spec reports it missing.
+        continue-on-error: true
+        run: EMAIL_SHOTS_DIR=web/shots/email-html go test -tags shots -count=1 -run TestWriteEmailShots ./internal/email
+
+      - name: Install a browser
+        run: cd web && npx playwright install --with-deps chromium
+
+      - name: Take the screenshots
+        # The webServer block in playwright.config.ts starts the server (go
+        # run, STRIPE_FAKE, ENV=dev) exactly as the e2e job does.
+        env:
+          SHOTS: "1"
+        run: cd web && npx playwright test e2e/shots.spec.ts
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: web/shots/
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Keep the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-playwright-report
+          path: web/playwright-report/
+          retention-days: 3
