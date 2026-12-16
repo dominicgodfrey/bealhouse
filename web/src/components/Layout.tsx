@@ -100,14 +100,19 @@ export function Layout({
         </div>
       </header>
 
+      {/* Focusable from script only: a client-side navigation puts focus here
+          (main.tsx), so a screen reader starts reading the new page. No ring —
+          nothing was activated, and a frame round the whole page would look
+          like a fault. */}
       <main
-        className={
+        tabIndex={-1}
+        className={`outline-none ${
           fills
             ? // isolate, or the backdrop's -z-10 stacks against the page and
               // disappears behind the white body.
               'relative isolate min-h-0 flex-1'
             : 'mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6'
-        }
+        }`}
       >
         {backdrop && <div className="absolute inset-0 -z-10 overflow-hidden">{backdrop}</div>}
         {children}
