@@ -88,7 +88,10 @@ export function Layout({
             to="/"
             className="flex items-center gap-3 font-serif text-base font-semibold tracking-[0.15em] uppercase [text-indent:0.15em]"
           >
-            <img src="/logo.svg" alt="" className="h-6 w-auto" />
+            {/* width and height are the mark's own 211 × 58, for the ratio:
+                without them the wordmark sat at the left edge and jumped right
+                once the file arrived (SWEEPWEB-20). */}
+            <img src="/logo.svg" alt="" width={211} height={58} className="h-6 w-auto" />
             {inn.name}
           </Link>
 
