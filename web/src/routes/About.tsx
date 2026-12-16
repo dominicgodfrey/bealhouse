@@ -169,8 +169,6 @@ function ContactForm() {
         </p>
       </div>
 
-      {error && <ErrorNote error={error} />}
-
       {/* Left-aligned: it is a form, like the search on the home page. */}
       <form onSubmit={submit} className="flex flex-col gap-4 text-left">
         <Honeypot value={form.website} onChange={(v) => set('website', v)} />
@@ -215,6 +213,10 @@ function ContactForm() {
             className={contactInput}
           />
         </ContactField>
+
+        {/* Beside the button that was pressed, not above a form a phone has
+            scrolled past: there, a refusal was announced and never seen. */}
+        {error && <ErrorNote error={error} />}
 
         <button
           type="submit"

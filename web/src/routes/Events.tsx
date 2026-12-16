@@ -181,8 +181,6 @@ function InquiryForm() {
         </p>
       </div>
 
-      {error && <ErrorNote error={error} />}
-
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Honeypot value={form.website} onChange={(v) => set('website', v)} />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -192,6 +190,7 @@ function InquiryForm() {
               maxLength={200}
               value={form.name}
               onChange={(e) => set('name', e.target.value)}
+              autoComplete="name"
               className={inputClass}
             />
           </Field>
@@ -202,14 +201,19 @@ function InquiryForm() {
               maxLength={254}
               value={form.email}
               onChange={(e) => set('email', e.target.value)}
+              autoComplete="email"
               className={inputClass}
             />
           </Field>
           <Field label="Phone" hint="Optional.">
+            {/* tel, as on the contact form and the booking form: a phone gets
+                its number pad and the browser can offer the guest's own. */}
             <input
+              type="tel"
               maxLength={40}
               value={form.phone}
               onChange={(e) => set('phone', e.target.value)}
+              autoComplete="tel"
               className={inputClass}
             />
           </Field>
@@ -241,6 +245,10 @@ function InquiryForm() {
             className={inputClass}
           />
         </Field>
+
+        {/* Beside the button that was pressed, not above a form a phone has
+            scrolled past: there, a refusal was announced and never seen. */}
+        {error && <ErrorNote error={error} />}
 
         <button
           type="submit"
