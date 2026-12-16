@@ -9,7 +9,7 @@ import {
   type BookingDetail as Detail,
 } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
-import { formatLong, formatShort } from '../../lib/dates'
+import { formatDay, formatStay } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
@@ -17,6 +17,7 @@ import type { CardTaken } from './Collect'
 import {
   Aside,
   Button,
+  ButtonLink,
   Card,
   Empty,
   Field,
@@ -64,11 +65,7 @@ export function BookingDetail() {
           )}
         </>
       }
-      actions={
-        <Link to="/admin/bookings">
-          <Button>All reservations</Button>
-        </Link>
-      }
+      actions={<ButtonLink to="/admin/bookings">All bookings</ButtonLink>}
     >
       {booking.loading && <Loading what="the booking" />}
       {booking.error && <ErrorNote error={booking.error} />}
@@ -99,7 +96,7 @@ function Stay({ detail }: { detail: Detail }) {
     <Section title="The stay">
       <Card tone={stay.chargeFailed ? 'alarm' : 'plain'}>
         <p className="text-sm">
-          {formatLong(stay.checkin)} → {formatLong(stay.checkout)}
+          {formatStay(stay.checkin, stay.checkout)}
           <br />
           <span className="text-neutral-600">
             {stay.nights} {stay.nights === 1 ? 'night' : 'nights'} · {stay.guests}{' '}
@@ -133,7 +130,8 @@ function Stay({ detail }: { detail: Detail }) {
         {detail.holdExpiresAt && (
           <Aside>
             This is a hold, not a booking. It reserves the room until{' '}
-            {formatInstant(detail.holdExpiresAt)}, and the sweeper takes the room back after that.
+            {formatInstant(detail.holdExpiresAt)} while the guest finishes paying. If they do not, the
+            room goes back on sale by itself.
           </Aside>
         )}
 
@@ -149,7 +147,7 @@ function Stay({ detail }: { detail: Detail }) {
 }
 
 /**
- * The quote as it was snapshotted when the guest booked.
+ * The quote as it was fixed when the guest booked.
  *
  * Nothing here is recomputed. A season edited since then cannot change what this
  * says, which is the whole reason booking_rooms carries its own nightly prices —
@@ -157,9 +155,15 @@ function Stay({ detail }: { detail: Detail }) {
  */
 function Quote({ detail }: { detail: Detail }) {
   const { quote, stay } = detail
+  const refunded = detail.payments
+    .filter((p) => p.kind === 'refund' && p.status === 'succeeded')
+    .reduce((sum, p) => sum + p.amountCents, 0)
 
   return (
-    <Section title="What it costs" note="Snapshotted when the guest booked. A rate change since then cannot reach it.">
+    <Section
+      title="What it costs"
+      note="The prices on the day it was booked. Changing the rates since does not change them."
+    >
       <Card>
         <Line label={`Room, ${quote.nights} ${quote.nights === 1 ? 'night' : 'nights'}`} cents={quote.roomSubtotalCents} />
         <Line label={`NH Meals & Rooms tax (${quote.taxRatePercent}%)`} cents={quote.taxCents} />
@@ -169,32 +173,42 @@ function Quote({ detail }: { detail: Detail }) {
 
         <Line label="Deposit" cents={quote.depositCents} />
         <Line label="Balance" cents={quote.balanceCents} />
-        <Line label="Collected" cents={stay.paidCents} strong />
-        {stay.outstandingCents > 0 && (
-          <Line label="Still outstanding" cents={stay.outstandingCents} strong />
+        <Line label="Paid" cents={stay.paidCents} strong />
+        {/* What was paid never goes down when money is returned, so the
+            refunds are counted beside it rather than taken off it. */}
+        {refunded > 0 && <Line label="Given back" cents={refunded} />}
+        {stay.outstandingCents > 0 && stay.status === 'confirmed' && (
+          <Line label="Still to pay" cents={stay.outstandingCents} strong />
         )}
 
-        {stay.status === 'cancelled' || stay.status === 'expired' ? (
-          <p className="text-sm text-neutral-600">
-            This stay is not going ahead, so nothing more will be charged.
-          </p>
-        ) : stay.balanceChargeOn ? (
-          <p className="text-sm text-neutral-600">
-            {stay.chargeFailed
-              ? `The saved card was refused for the balance due on ${formatShort(stay.balanceChargeOn)}.`
-              : stay.outstandingCents > 0
-                ? `The balance comes off the saved card on ${formatShort(stay.balanceChargeOn)}.`
-                : `Paid in full. The balance was due on ${formatShort(stay.balanceChargeOn)}.`}
-          </p>
-        ) : (
-          <p className="text-sm text-neutral-600">
-            No scheduled charge: this stay was either paid in full at booking, or taken by phone and
-            settled outside the system.
-          </p>
-        )}
+        <p className="text-sm text-neutral-600">{chargeNote(detail)}</p>
       </Card>
     </Section>
   )
+}
+
+/**
+ * One sentence on what happens to the money next, for each state a stay can be
+ * in. It used to talk about the saved card on a hold nobody had paid for, and
+ * about a stay "settled outside the system" while it still owed hundreds.
+ */
+function chargeNote({ stay }: Detail): string {
+  if (stay.status === 'cancelled' || stay.status === 'expired') {
+    return 'This stay is not going ahead, so nothing more will be charged.'
+  }
+  if (stay.status === 'pending') {
+    return 'Nothing has been paid yet. The guest is still at the payment page.'
+  }
+  if (stay.outstandingCents <= 0) return 'Paid in full.'
+  if (stay.chargeFailed) {
+    return stay.balanceChargeOn
+      ? `Their card was refused for the balance due on ${formatDay(stay.balanceChargeOn)}.`
+      : 'Their card was refused for the balance.'
+  }
+  if (stay.balanceChargeOn) {
+    return `The balance comes off their card on ${formatDay(stay.balanceChargeOn)} at noon.`
+  }
+  return 'Nothing will be charged by itself. Collect it below.'
 }
 
 function Line({ label, cents, strong }: { label: string; cents: number; strong?: boolean }) {
@@ -293,7 +307,7 @@ function Collecting({
     >
       <Card>
         <p className="text-sm">
-          <Money cents={stay.outstandingCents} /> outstanding.
+          <Money cents={stay.outstandingCents} /> still to pay.
         </p>
 
         {error && <ErrorNote error={error} />}
@@ -304,9 +318,9 @@ function Collecting({
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Link to={`/admin/bookings/${stay.code}/collect`}>
-            <Button kind="primary">Take a card now</Button>
-          </Link>
+          <ButtonLink to={`/admin/bookings/${stay.code}/collect`} kind="primary">
+            Take a card now
+          </ButtonLink>
           <Button onClick={send} disabled={working}>
             {working ? 'Sending…' : sent ? 'Send it again' : 'Email them a link'}
           </Button>
@@ -333,20 +347,36 @@ function Ledger({ detail }: { detail: Detail }) {
           <Card key={`${payment.stripeId}:${payment.status}:${i}`}>
             <div className="flex justify-between text-sm">
               <span className="font-medium">
-                {payment.kind} · {payment.status}
+                {paymentWords[payment.kind] ?? payment.kind}
+                {payment.status === 'failed' && (
+                  <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-900">
+                    Refused
+                  </span>
+                )}
               </span>
-              <span>
+              <span className={payment.status === 'failed' ? 'text-neutral-500 line-through' : ''}>
+                {payment.kind === 'refund' && '−'}
                 <Money cents={payment.amountCents} />
               </span>
             </div>
+            {/* The card processor's reference stays, small, for the day a
+                charge is disputed and the bank asks which one. */}
             <p className="text-xs break-all text-neutral-500">
-              {formatInstant(payment.at)} · {payment.stripeId}
+              {formatInstant(payment.at)} · Stripe reference {payment.stripeId}
             </p>
           </Card>
         ))
       )}
     </Section>
   )
+}
+
+// The ledger's own words for each kind of payment, which read as code.
+const paymentWords: Record<string, string> = {
+  deposit: 'Deposit',
+  full: 'Paid in full',
+  balance: 'Balance',
+  refund: 'Given back',
 }
 
 /**
@@ -384,6 +414,11 @@ function Cancel({
     }
   }
 
+  // A stay that is already over has its badge at the top of the page; a
+  // section saying "only a confirmed stay can be cancelled" under it was
+  // noise. A hold lets go of the room by itself.
+  if (!detail.cancellable && detail.stay.status !== 'confirmed') return null
+
   if (!detail.cancellable) {
     return (
       <Section title="Cancelling">
@@ -397,9 +432,14 @@ function Cancel({
   return (
     <Section title="Cancelling">
       <Card>
-        {refund && (
+        {refund && refund.paidCents === 0 && (
+          <p className="text-sm text-neutral-600">
+            Nothing has been paid, so there is nothing to give back.
+          </p>
+        )}
+        {refund && refund.paidCents > 0 && (
           <div className="flex flex-col gap-1">
-            <Line label="Collected" cents={refund.paidCents} />
+            <Line label="Paid" cents={refund.paidCents} />
             {refund.alreadyRefundedCents > 0 && (
               <Line label="Already refunded" cents={refund.alreadyRefundedCents} />
             )}
@@ -500,8 +540,8 @@ function Refund({
 
   return (
     <Section
-      title="Refund without cancelling"
-      note="For a no-show, a shortened stay, or a gesture: anything the cancellation policy does not describe."
+      title={detail.stay.status === 'confirmed' ? 'Refund without cancelling' : 'Give money back'}
+      note="For a no-show, a shortened stay or a goodwill gesture: anything the cancellation policy does not cover."
     >
       <Card>
         {sent !== null && (
@@ -515,12 +555,13 @@ function Refund({
           label="How much?"
           hint={
             <>
-              At most <Money cents={detail.refundableCents} />: what has been collected, less what
-              has already gone back.
+              At most <Money cents={detail.refundableCents} />: what has been paid, less what has
+              already gone back.
             </>
           }
         >
           <Input
+            lead="$"
             inputMode="decimal"
             value={amount}
             onChange={(e) => edit(e.target.value)}
