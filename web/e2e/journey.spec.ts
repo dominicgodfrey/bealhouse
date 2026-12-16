@@ -126,6 +126,34 @@ test('a room already held is refused rather than double-booked', async ({ page, 
   await expect(page.getByRole('link', { name: 'See what else is free' })).toBeVisible()
 })
 
+test('back from the hold finds the guest\'s own booking, not a room gone', async ({ page }) => {
+  const stay = stayFor(3)
+
+  await page.goto(`/search?${staySearch(stay)}`)
+  await expect(page.getByRole('heading', { name: /rooms? available/ })).toBeVisible()
+  await page.getByRole('link', { name: 'Book this room' }).first().click()
+
+  await expect(page.getByRole('heading', { name: 'Confirm your stay' })).toBeVisible()
+  await page.getByLabel('Name').fill('E2E Guest')
+  await page.getByLabel('Email').fill('e2e@example.test')
+  await page.getByLabel('Phone').fill('603 555 0100')
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Hold this room' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Your room is held' })).toBeVisible()
+  const code = page.url().split('/').pop()!
+
+  // The guest's own hold has taken the room off sale. What they meet on the
+  // way back is that hold, and the way to it — not "no longer available" and
+  // a search for some other room (SWEEPWEB-6).
+  await page.goBack()
+  await expect(
+    page.getByRole('heading', { name: 'You have already started a booking for this room' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Go to your booking' }).click()
+  await expect(page).toHaveURL(new RegExp(`/bookings/${code}$`))
+})
+
 test('search with no dates asks for them instead of showing an empty list', async ({ page }) => {
   await page.goto('/search')
 

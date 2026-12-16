@@ -1,6 +1,15 @@
-import { Component, StrictMode, Suspense, lazy, type ComponentType, type ReactNode } from 'react'
+import {
+  Component,
+  StrictMode,
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  type ComponentType,
+  type ReactNode,
+} from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router'
 
 import './index.css'
 import { Layout, Loading } from './components/Layout'
@@ -100,6 +109,45 @@ function Boundary({ children }: { children: ReactNode }) {
   return <ChunkBoundary path={pathname}>{children}</ChunkBoundary>
 }
 
+/**
+ * What a full page load does for free and a client-side navigation does not:
+ * start the new page at the top, and put focus at its start.
+ *
+ * Without it a link low on one page opened the next page at the same offset —
+ * "Book this room" under a room's description landed the guest halfway down the
+ * confirm form on a phone, below the stay they were confirming — and a screen
+ * reader stayed on a link that was no longer in the document (SWEEPWEB-1).
+ *
+ * Only for a new address. Back and forward leave the browser to restore where
+ * the guest was, and an address with a #fragment is the page's own to scroll
+ * (the policies page jumps to #privacy once its sections exist). A change of
+ * query alone is the same page — the search page re-running with new dates —
+ * and moving the guest off the form they just used would be the wrong thing.
+ * The console is left as it was: it has its own shell and is not a guest's.
+ *
+ * Runs before the page's own effects (it renders first), so a page that wants
+ * focus somewhere particular — the calendar, a thank-you heading — still gets
+ * the last word.
+ */
+function OnNavigate() {
+  const { pathname, hash } = useLocation()
+  const type = useNavigationType()
+  // The previous address rather than a "first render" flag, so StrictMode's
+  // second mount in development does not count as a navigation.
+  const last = useRef(pathname)
+
+  useEffect(() => {
+    if (last.current === pathname) return
+    last.current = pathname
+    if (type === 'POP' || hash || pathname.startsWith('/admin')) return
+
+    window.scrollTo(0, 0)
+    document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
+  }, [pathname, hash, type])
+
+  return null
+}
+
 const adminConsole = () => import('./adminConsole')
 const Account = deferred(adminConsole, 'Account')
 const BookingDetail = deferred(adminConsole, 'BookingDetail')
@@ -128,6 +176,7 @@ if (!root) throw new Error('#root is missing from index.html')
 createRoot(root).render(
   <StrictMode>
     <BrowserRouter>
+      <OnNavigate />
       <Boundary>
         {/* Only the deferred routes above ever suspend. */}
         <Suspense fallback={<Loading what="the page" />}>

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -569,10 +570,15 @@ const (
 )
 
 // digits counts the digits in a string and ignores everything else.
+//
+// Any script's digits, not only ASCII: a Japanese or Chinese input method types
+// a number in full-width digits and an Arabic keyboard in Arabic-Indic ones,
+// and those guests were told a phone number was required beside the one they
+// had typed (SWEEPWEB-15).
 func digits(s string) int {
 	n := 0
 	for _, r := range s {
-		if r >= '0' && r <= '9' {
+		if unicode.IsDigit(r) {
 			n++
 		}
 	}

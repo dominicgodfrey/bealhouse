@@ -3,9 +3,11 @@ import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
-import { fetchBooking, serverNow, type Booking } from '../lib/api'
+import { ApiError, fetchBooking, serverNow, type Booking } from '../lib/api'
 import { formatLong } from '../lib/dates'
+import { staySearch } from '../lib/stay'
 import { useAsync } from '../lib/useAsync'
+import { NotFoundNote } from './NotFound'
 
 /** How often the page asks whether the webhook has landed yet. */
 const POLL_MS = 1500
@@ -41,6 +43,19 @@ export function Held() {
   const settled = usePollUntilSettled(code, returning && !!booking.data && awaitingMoney(booking.data))
 
   if (booking.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
+  // A reference that names no booking — mistyped, or a link cut short — gets
+  // the same page as any other address that names nothing, with a way on,
+  // rather than "No such booking." and nothing else (SWEEPWEB-21).
+  if (booking.error instanceof ApiError && booking.error.status === 404) {
+    return (
+      <Layout title="Booking not found">
+        <NotFoundNote
+          heading="We couldn't find that booking"
+          text="The booking reference in the address may have a typo in it."
+        />
+      </Layout>
+    )
+  }
   if (booking.error) return <Layout title="Your booking"><ErrorNote error={booking.error} /></Layout>
   if (!booking.data) return null
 
@@ -99,10 +114,21 @@ export function Held() {
           // Not "nothing was charged": a payment still on its way when the hold
           // ran out can land later and confirm the stay if the room is still
           // free (decision #24), and the confirmation email is what says so.
-          <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            This hold ran out and the room has gone back on sale. If your payment went through,
-            we will email your confirmation in a few minutes. Otherwise, nothing was charged.
-          </p>
+          <>
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              This hold ran out and the room has gone back on sale. If your payment went through,
+              we will email your confirmation in a few minutes. Otherwise, nothing was charged.
+            </p>
+            {/* The way on from here is the same stay, asked about again. The
+                only link used to be the front page, where the dates had to be
+                chosen from scratch (SWEEPWEB-16). */}
+            <Link
+              to={`/search?${staySearch(held)}`}
+              className="self-start rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white hover:bg-neutral-700"
+            >
+              See what is free for these dates
+            </Link>
+          </>
         )}
 
         {held.status === 'cancelled' && (

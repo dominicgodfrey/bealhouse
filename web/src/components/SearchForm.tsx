@@ -68,6 +68,19 @@ export function SearchForm({ initial, overlay = false }: Props) {
 
   const complete = Boolean(checkin && checkout)
 
+  // Follow the address when it changes under the form. The search page keeps
+  // this form mounted from one search to the next, so back and forward between
+  // two searches changed the results and left the later search's dates in the
+  // field — and pressing Search then searched the wrong stay (SWEEPWEB-7).
+  // Synced rather than remounted by key, so focus stays on the button that was
+  // pressed.
+  useEffect(() => {
+    if (!initial?.checkin || !initial.checkout) return
+    setCheckin(initial.checkin)
+    setCheckout(initial.checkout)
+    if (initial.guests) setGuests(initial.guests)
+  }, [initial?.checkin, initial?.checkout, initial?.guests])
+
   /**
    * Give the open calendar exactly the room there is under the field.
    *

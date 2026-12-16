@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
-import { createBooking, fetchRoom, type RoomDetail } from '../lib/api'
+import { ApiError, createBooking, fetchRoom, type RoomDetail } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
 import type { Stay } from '../lib/api'
@@ -20,25 +20,72 @@ export function Confirm() {
   const { slug = '' } = useParams()
   const [params] = useSearchParams()
   const stay = parseStay(params)
+  // Bumped to ask the server again, when holding the room was refused because
+  // what this page shows has gone out of date.
+  const [version, setVersion] = useState(0)
 
   const room = useAsync(() => fetchRoom(slug, stay ?? undefined), [
     slug,
     stay?.checkin,
     stay?.checkout,
     stay?.guests,
+    version,
   ])
 
   return (
     <Layout title="Confirm your stay">
       {!stay && <p className="text-neutral-600">Those dates are incomplete. Start from the search.</p>}
-      {stay && room.loading && <Loading what="your stay" />}
+      {/* Not while asking again: the form stays, with what the guest typed. */}
+      {stay && room.loading && !room.data && <Loading what="your stay" />}
       {stay && room.error && <ErrorNote error={room.error} />}
-      {stay && room.data && <ConfirmForm room={room.data} stay={stay} />}
+      {stay && room.data && (
+        <ConfirmForm room={room.data} stay={stay} onStale={() => setVersion((v) => v + 1)} />
+      )}
     </Layout>
   )
 }
 
-function ConfirmForm({ room, stay }: { room: RoomDetail; stay: Stay }) {
+/**
+ * Remembers, for this tab, which booking holds a room for a stay.
+ *
+ * A hold takes the room off sale — to the guest who made it as much as to
+ * anybody — so pressing back from the hold page to correct an email address
+ * used to land on "That room is no longer available", about the guest's own
+ * hold, with a link to look for another room (SWEEPWEB-6). With this the page
+ * can say whose hold it is and send them back to it. Session storage, so it is
+ * this tab's and is gone with it; storage that refuses (some private modes)
+ * only costs the note.
+ */
+function holdKey(slug: string, stay: Stay): string {
+  return `bh-hold:${slug}:${stay.checkin}:${stay.checkout}`
+}
+
+function rememberHold(slug: string, stay: Stay, code: string) {
+  try {
+    sessionStorage.setItem(holdKey(slug, stay), code)
+  } catch {
+    // Nothing to do: the note is a convenience.
+  }
+}
+
+function heldHere(slug: string, stay: Stay): string | null {
+  try {
+    return sessionStorage.getItem(holdKey(slug, stay))
+  } catch {
+    return null
+  }
+}
+
+function ConfirmForm({
+  room,
+  stay,
+  onStale,
+}: {
+  room: RoomDetail
+  stay: Stay
+  /** Holding was refused because the room or its price moved: ask again. */
+  onStale: () => void
+}) {
   const navigate = useNavigate()
 
   const [name, setName] = useState('')
@@ -47,6 +94,30 @@ function ConfirmForm({ room, stay }: { room: RoomDetail; stay: Stay }) {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [agreed, setAgreed] = useState(false)
+
+  const ours = room.available ? null : heldHere(room.slug, stay)
+  if (ours) {
+    return (
+      <div className="flex flex-col gap-3">
+        {/* Started, not held: the hold may since have run out or been paid
+            for, and the booking's own page is what says which. */}
+        <h1 className="text-2xl font-semibold tracking-tight">
+          You have already started a booking for this room
+        </h1>
+        <p className="text-neutral-600">
+          {room.name} for {formatLong(stay.checkin)} to {formatLong(stay.checkout)} is under
+          booking reference <span className="font-mono font-medium">{ours}</span>. Your booking
+          shows where it stands and how to pay for it.
+        </p>
+        <Link
+          to={`/bookings/${ours}`}
+          className="self-start rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white hover:bg-neutral-700"
+        >
+          Go to your booking
+        </Link>
+      </div>
+    )
+  }
 
   if (!room.available) {
     return (
@@ -87,10 +158,16 @@ function ConfirmForm({ room, stay }: { room: RoomDetail; stay: Stay }) {
         // nothing about when.
         acceptedPolicies: agreed,
       })
+      rememberHold(room.slug, stay, booking.code)
       navigate(`/bookings/${booking.code}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The booking could not be completed.')
       setSubmitting(false)
+      // A 409 is the room taken or the price moved since this page loaded. The
+      // server says so; asking it again puts the new total, or "no longer
+      // available", on the page in place of the old one. Before, the old total
+      // stayed and every further press was refused the same way (SWEEPWEB-3).
+      if (e instanceof ApiError && e.status === 409) onStale()
     }
   }
 
@@ -221,6 +298,9 @@ type FieldProps = {
 }
 
 function Field({ label, value, onChange, type = 'text', autoComplete, required, hint }: FieldProps) {
+  // The hint is read with the field, not only seen beside it: "your
+  // confirmation goes here" is why the email matters.
+  const hintId = useId()
   return (
     <label className="flex flex-col gap-1">
       <span className="text-sm font-medium">
@@ -234,8 +314,13 @@ function Field({ label, value, onChange, type = 'text', autoComplete, required, 
         type={type}
         autoComplete={autoComplete}
         required={required}
+        aria-describedby={hint ? hintId : undefined}
       />
-      {hint && <span className="text-xs text-neutral-500">{hint}</span>}
+      {hint && (
+        <span id={hintId} className="text-xs text-neutral-500">
+          {hint}
+        </span>
+      )}
     </label>
   )
 }

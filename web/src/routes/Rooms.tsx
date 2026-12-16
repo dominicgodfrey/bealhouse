@@ -55,8 +55,11 @@ function Card({ room }: { room: RoomCard }) {
         src={photo?.url ?? room.placeholderPhotoUrl}
         alt={photo?.alt ?? ''}
         sources={photo}
-        // The grid is one column on a phone, two at sm, three at lg.
-        sizes="(min-width: 1024px) 320px, (min-width: 640px) 45vw, 100vw"
+        // One column on a phone and two from sm, inside the page's 64rem and
+        // the card's own padding: 444px once the page stops widening. It said
+        // 320px for a three-column grid this page never had, so a wide screen
+        // got the rung below what it showed and a soft photograph (SWEEPWEB-12).
+        sizes="(min-width: 1024px) 444px, (min-width: 640px) calc(50vw - 68px), calc(100vw - 64px)"
         className="aspect-[4/3] w-full rounded object-cover"
       />
 
