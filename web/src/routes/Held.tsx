@@ -3,10 +3,11 @@ import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
-import { fetchBooking, serverNow, type Booking } from '../lib/api'
+import { ApiError, fetchBooking, serverNow, type Booking } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { staySearch } from '../lib/stay'
 import { useAsync } from '../lib/useAsync'
+import { NotFoundNote } from './NotFound'
 
 /** How often the page asks whether the webhook has landed yet. */
 const POLL_MS = 1500
@@ -42,6 +43,19 @@ export function Held() {
   const settled = usePollUntilSettled(code, returning && !!booking.data && awaitingMoney(booking.data))
 
   if (booking.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
+  // A reference that names no booking — mistyped, or a link cut short — gets
+  // the same page as any other address that names nothing, with a way on,
+  // rather than "No such booking." and nothing else (SWEEPWEB-21).
+  if (booking.error instanceof ApiError && booking.error.status === 404) {
+    return (
+      <Layout title="Booking not found">
+        <NotFoundNote
+          heading="We couldn't find that booking"
+          text="The booking reference in the address may have a typo in it."
+        />
+      </Layout>
+    )
+  }
   if (booking.error) return <Layout title="Your booking"><ErrorNote error={booking.error} /></Layout>
   if (!booking.data) return null
 
