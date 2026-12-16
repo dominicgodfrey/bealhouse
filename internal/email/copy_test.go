@@ -16,7 +16,9 @@ func renderWith(t *testing.T, name string, payload any) Message {
 }
 
 // A one-night stay is "1 night", never "1 nights", in every message that
-// counts them (EMAIL-8). Manual bookings can be a single night.
+// counts them (EMAIL-8). Manual bookings can be a single night. The messages
+// with a panel give the count as its own row, the way the confirmation always
+// has (UXEMAIL-3), so there is no plural to get wrong there.
 func TestOneNightIsSingular(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -24,19 +26,20 @@ func TestOneNightIsSingular(t *testing.T) {
 		want    string
 	}{
 		{CheckoutReminder, CheckoutReminderData{Nights: "1", CheckoutTime: "11am"}, "enjoyed your night with us"},
-		{OwnerNotification, OwnerNotificationData{Nights: "1", PaidNow: "$10.00"}, "(1 night)"},
-		{PaymentRequest, PaymentRequestData{Nights: "1"}, "(1 night)"},
+		{OwnerNotification, OwnerNotificationData{Nights: "1", PaidNow: "$10.00"}, "Nights: 1\n"},
+		{PaymentRequest, PaymentRequestData{Nights: "1"}, "Nights: 1\n"},
+		{BookingConfirmation, BookingConfirmationData{Nights: "1"}, "Nights: 1\n"},
 	} {
-		html := renderWith(t, c.name, c.payload).HTML
-		if strings.Contains(html, "1 nights") {
+		msg := renderWith(t, c.name, c.payload)
+		if strings.Contains(msg.HTML, "1 nights") || strings.Contains(msg.Text, "1 nights") {
 			t.Errorf("%s says \"1 nights\"", c.name)
 		}
-		if !strings.Contains(html, c.want) {
+		if !strings.Contains(msg.HTML, c.want) && !strings.Contains(msg.Text, c.want) {
 			t.Errorf("%s does not say %q", c.name, c.want)
 		}
 	}
 
-	if html := renderWith(t, PaymentRequest, PaymentRequestData{Nights: "3"}).HTML; !strings.Contains(html, "(3 nights)") {
+	if msg := renderWith(t, CheckoutReminder, CheckoutReminderData{Nights: "3", CheckoutTime: "11am"}); !strings.Contains(msg.Text, "your 3 nights with us") {
 		t.Error("three nights lost their plural")
 	}
 }

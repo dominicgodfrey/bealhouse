@@ -2,6 +2,7 @@ package email
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -258,6 +259,22 @@ func TestTheEditorsCopyIsUnchangedBySendingMessages(t *testing.T) {
 		}
 		if _, err := Parse(c.Name, c.Subject, c.Body); err != nil {
 			t.Errorf("%s: saving the copy exactly as the editor shows it is refused: %v", c.Name, err)
+		}
+	}
+}
+
+// Every message the editor offers lists the fields it can use, and they are
+// the fields of the payload the message is actually sent with (UXEMAIL-1).
+// The refund notices were added after the switch in payload and had no list,
+// so the owner editing either was told it could mention nothing.
+func TestEveryMessageListsItsFields(t *testing.T) {
+	for _, name := range Names() {
+		if Fields(name) == nil {
+			t.Errorf("%s lists no fields for the editor", name)
+			continue
+		}
+		if got, want := reflect.TypeOf(payload(name)), reflect.TypeOf(Sample(name)); got != want {
+			t.Errorf("%s: the editor describes %v but the preview renders %v", name, got, want)
 		}
 	}
 }

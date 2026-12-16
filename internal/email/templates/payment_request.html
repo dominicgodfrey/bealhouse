@@ -1,4 +1,4 @@
-{{define "payment_request_subject"}}Your stay at The Beal House{{if .Data}}: payment for {{.Data.Code}}{{end}}{{end}}
+{{define "payment_request_subject"}}Payment for your stay{{if .Data}}: {{.Data.Code}}{{end}}{{end}}
 
 {{define "payment_request_body"}}{{if .Data}}
   {{/*
@@ -28,48 +28,63 @@
   {{end}}
 
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
-         style="margin:0 0 16px 0;border-collapse:collapse;">
+         style="margin:4px 0 20px 0;background-color:#e9dccf;border:1px solid #d3b9a8;border-radius:8px;">
     <tr>
-      <td style="padding:6px 0;color:#78716c;width:40%;">Reference</td>
-      <td style="padding:6px 0;"><strong>{{.Data.Code}}</strong></td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Room</td>
-      <td style="padding:6px 0;">{{range .Data.Rooms}}{{.}}<br>{{end}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Dates</td>
-      <td style="padding:6px 0;">{{.Data.Checkin}} → {{.Data.Checkout}} ({{.Data.Nights}} night{{if ne .Data.Nights "1"}}s{{end}})</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Total for the stay</td>
-      <td style="padding:6px 0;">{{.Data.Total}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Outstanding</td>
-      <td style="padding:6px 0;"><strong>{{.Data.Amount}}</strong></td>
+      <td style="padding:12px 14px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+          <tr>
+            <td style="padding:4px 12px 4px 0;width:40%;vertical-align:top;white-space:nowrap;color:#66504b;">Reference</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.Code}}</strong></td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Room</td>
+            <td style="padding:4px 0;vertical-align:top;">{{range $i, $room := .Data.Rooms}}{{if $i}}<br>{{end}}{{$room}}{{end}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Arriving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkin}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Leaving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkout}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Nights</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Nights}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Total for the stay</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Total}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Outstanding</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.Amount}}</strong></td>
+          </tr>
+        </table>
+      </td>
     </tr>
   </table>
 
   {{with .Data}}{{if .PayURL}}
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0"
-           style="margin:20px 0 8px 0;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px 0;">
       <tr>
-        <td align="center" style="border-radius:6px;background-color:#1c1917;">
+        <td align="center" style="border-radius:8px;background-color:#33201c;">
           <a href="{{.PayURL}}"
-             style="display:inline-block;padding:11px 20px;font-family:-apple-system,
-                    BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;
-                    color:#ffffff;text-decoration:none;">Pay {{.Amount}} now</a>
+             style="display:inline-block;padding:12px 22px;border-radius:8px;background-color:#33201c;
+                    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;
+                    font-size:15px;font-weight:600;line-height:1.2;color:#f7f1e8;text-decoration:none;">Pay {{.Amount}} now</a>
         </td>
       </tr>
     </table>
-    <p style="margin:0 0 16px 0;font-size:12px;line-height:1.5;color:#78716c;word-break:break-all;">
+    <p style="margin:0 0 16px 0;font-size:12px;line-height:1.5;color:#66504b;word-break:break-all;">
       {{.PayURL}}
     </p>
   {{end}}{{end}}
 
-  <p style="margin:0;">
+  <p style="margin:0 0 16px 0;">
     If you would rather pay on arrival or over the telephone, that is no trouble at all;
     simply reply and let us know.
   </p>
+
+  <p style="margin:0;">Warm regards,<br>The Beal House</p>
 {{end}}{{end}}
