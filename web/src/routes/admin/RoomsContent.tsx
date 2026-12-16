@@ -11,7 +11,7 @@ import {
   Card,
   Field,
   Input,
-  Saved,
+  SaveOutcome,
   Screen,
   Textarea,
   useReload,
@@ -57,10 +57,7 @@ function RoomEditor({ room, onSaved }: { room: RoomContent; onSaved: () => void 
   if (!open) {
     return (
       <Card>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <span className="font-medium">{room.name}</span>
-          <span className="font-mono text-xs text-neutral-500">{room.slug}</span>
-        </div>
+        <span className="font-medium">{room.name}</span>
         <p className="text-sm text-neutral-600">
           Sleeps {room.maxOccupancy} · {room.photos.length}{' '}
           {room.photos.length === 1 ? 'photo' : 'photos'} ·{' '}
@@ -79,13 +76,7 @@ function RoomEditor({ room, onSaved }: { room: RoomContent; onSaved: () => void 
 
   return (
     <Card>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-medium">{room.name}</span>
-        <span className="font-mono text-xs text-neutral-500">{room.slug}</span>
-      </div>
-
-      {saving.error && <ErrorNote error={saving.error} />}
-      {saving.saved && <Saved>Saved. The public page shows it now.</Saved>}
+      <span className="font-medium">{room.name}</span>
 
       <Field label="Name">
         <Input value={draft.name} onChange={(e) => set('name', e.target.value)} />
@@ -103,12 +94,16 @@ function RoomEditor({ room, onSaved }: { room: RoomContent; onSaved: () => void 
         <Field label="View" hint="Optional: “over the garden”, “towards the mountains”.">
           <Input value={draft.view ?? ''} onChange={(e) => set('view', e.target.value)} />
         </Field>
-        <Field label="Sleeps" hint="A capacity filter only, never a price input.">
+        <Field
+          label="Sleeps"
+          hint="The most guests the room takes. It does not change the price."
+        >
           <Input
             type="number"
             min={1}
             value={draft.maxOccupancy}
             onChange={(e) => set('maxOccupancy', Number(e.target.value))}
+            trail="guests"
           />
         </Field>
       </div>
@@ -139,6 +134,10 @@ function RoomEditor({ room, onSaved }: { room: RoomContent; onSaved: () => void 
         </Button>
         <Button onClick={() => setOpen(false)}>Close</Button>
       </div>
+
+      {/* Beside the button: at the top of a form this long it was off the
+          screen when the owner pressed Save. */}
+      <SaveOutcome saving={saving} saved="Saved. The room's page on the website shows it now." />
     </Card>
   )
 }
@@ -150,7 +149,15 @@ function Beds({
   draft: RoomContent
   set: <K extends keyof RoomContent>(key: K, value: RoomContent[K]) => void
 }) {
-  const types = ['king', 'queen', 'full', 'twin', 'daybed', 'sofa_bed']
+  // Stored as codes; shown as the words on the room page.
+  const types: [string, string][] = [
+    ['king', 'King'],
+    ['queen', 'Queen'],
+    ['full', 'Full'],
+    ['twin', 'Twin'],
+    ['daybed', 'Daybed'],
+    ['sofa_bed', 'Sofa bed'],
+  ]
 
   return (
     <div className="flex flex-col gap-2">
@@ -158,6 +165,7 @@ function Beds({
       {draft.beds.map((bed, i) => (
         <div key={i} className="flex flex-wrap gap-2">
           <select
+            aria-label="Kind of bed"
             value={bed.type}
             onChange={(e) => {
               const beds = [...draft.beds]
@@ -166,15 +174,16 @@ function Beds({
             }}
             className="rounded-lg border border-neutral-300 bg-white px-3 py-3 text-base sm:text-sm"
           >
-            {types.map((t) => (
-              <option key={t} value={t}>
-                {t.replace('_', ' ')}
+            {types.map(([value, words]) => (
+              <option key={value} value={value}>
+                {words}
               </option>
             ))}
           </select>
           <Input
             type="number"
             min={1}
+            aria-label="How many"
             value={bed.count}
             onChange={(e) => {
               const beds = [...draft.beds]
@@ -184,6 +193,7 @@ function Beds({
             className="w-20"
           />
           <Input
+            aria-label="Where in the room"
             value={bed.location ?? ''}
             placeholder="where, if it matters"
             onChange={(e) => {

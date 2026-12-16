@@ -8,6 +8,8 @@ import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
 import { Honeypot } from '../components/Honeypot'
 import { Photo } from '../components/Photo'
+import { Field } from '../components/Field'
+import { buttonPrimary, fieldInput, inlineLink } from '../components/ui'
 
 /**
  * The events business: what is on, and the form that starts a conversation.
@@ -38,7 +40,7 @@ export function Events() {
         */}
         {copy.data && <Gallery photos={fromPagePhotos(copy.data.photos)} eager />}
 
-        {events.loading && <Loading what="what's on" />}
+        {events.loading && <Loading what="the events" />}
         {events.error && <ErrorNote error={events.error} />}
 
         {events.data && events.data.length > 0 && (
@@ -177,7 +179,7 @@ function InquiryForm() {
         <h2 className="text-2xl font-semibold tracking-tight">Tell us about it</h2>
         <p className="max-w-prose text-sm text-neutral-600">
           A rough date and a rough number is enough to start. Nothing here books anything or takes a
-          payment, we'll read it and write back as soon as we can.
+          payment. We will read it and write back as soon as we can.
         </p>
       </div>
 
@@ -191,7 +193,7 @@ function InquiryForm() {
               value={form.name}
               onChange={(e) => set('name', e.target.value)}
               autoComplete="name"
-              className={inputClass}
+              className={fieldInput}
             />
           </Field>
           <Field label="Email">
@@ -202,10 +204,10 @@ function InquiryForm() {
               value={form.email}
               onChange={(e) => set('email', e.target.value)}
               autoComplete="email"
-              className={inputClass}
+              className={fieldInput}
             />
           </Field>
-          <Field label="Phone" hint="Optional.">
+          <Field label="Phone" optional>
             {/* tel, as on the contact form and the booking form: a phone gets
                 its number pad and the browser can offer the guest's own. */}
             <input
@@ -214,35 +216,35 @@ function InquiryForm() {
               value={form.phone}
               onChange={(e) => set('phone', e.target.value)}
               autoComplete="tel"
-              className={inputClass}
+              className={fieldInput}
             />
           </Field>
-          <Field label="Roughly when?" hint="Optional.">
+          <Field label="Roughly when?" optional>
             <input
               type="date"
               value={form.eventDate}
               onChange={(e) => set('eventDate', e.target.value)}
-              className={inputClass}
+              className={fieldInput}
             />
           </Field>
-          <Field label="Roughly how many people?" hint="Optional.">
+          <Field label="Roughly how many people?" optional>
             <input
               type="number"
               min={1}
               value={form.partySize || ''}
               onChange={(e) => set('partySize', Number(e.target.value))}
-              className={inputClass}
+              className={fieldInput}
             />
           </Field>
         </div>
 
-        <Field label="What are you thinking of?">
+        <Field label="What are you thinking of?" optional>
           <textarea
             rows={5}
             maxLength={4000}
             value={form.message}
             onChange={(e) => set('message', e.target.value)}
-            className={inputClass}
+            className={fieldInput}
           />
         </Field>
 
@@ -253,42 +255,19 @@ function InquiryForm() {
         <button
           type="submit"
           disabled={working}
-          className="self-start rounded-lg bg-neutral-900 px-5 py-3 text-sm font-medium text-white disabled:opacity-60"
+          className={`self-start ${buttonPrimary}`}
         >
           {working ? 'Sending…' : 'Send it'}
         </button>
 
         <p className="text-xs text-neutral-500">
           What you send is kept so we can reply to it. The{' '}
-          <Link to="/policies#privacy" className="underline underline-offset-4 hover:text-neutral-900">
+          <Link to="/policies#privacy" className={inlineLink}>
             policies
           </Link>{' '}
           say what we keep and how to have it deleted.
         </p>
       </form>
     </section>
-  )
-}
-
-// text-base, not text-sm: iOS zooms the whole page in when a focused field's
-// text is under 16px, and the page never zooms back out.
-// Paper inside the sienna panel, with an edge dark enough to read as a field.
-const inputClass = 'rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base'
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string
-  hint?: string
-  children: React.ReactNode
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium">{label}</span>
-      {children}
-      {hint && <span className="text-xs text-neutral-500">{hint}</span>}
-    </label>
   )
 }

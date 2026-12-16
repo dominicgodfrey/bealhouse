@@ -113,6 +113,20 @@ type Brand struct {
 	// messages say "give us a ring", and one with no number anywhere in it is
 	// asking the guest to go and look one up. Empty leaves it out.
 	Phone string
+
+	// Address is the inn's street address on one line, as the site's footer
+	// writes it: "2 West Main Street, Littleton, NH 03561". The footer of every
+	// message carries it beside the name, the way the site's does. Empty
+	// leaves it out.
+	Address string
+}
+
+// SiteLabel is the public origin as the footer prints it: the host without
+// its scheme or a trailing slash, "thebealhouse.com", the way the inn writes
+// its address on paper. The link itself still goes to SiteURL.
+func (b Brand) SiteLabel() string {
+	s := strings.TrimPrefix(strings.TrimPrefix(b.SiteURL, "https://"), "http://")
+	return strings.TrimSuffix(s, "/")
 }
 
 // Message is a rendered email.
@@ -165,6 +179,28 @@ type data struct {
 	Data  any
 }
 
+// frame is what the layout is rendered against: the letterhead, the finished
+// body, and the two halves of the frame only Outlook reads.
+//
+// Outlook on Windows lays mail out with Word, which ignores max-width, so the
+// sheet that is 560 wide everywhere else runs the width of its reading pane.
+// A table of fixed width inside a conditional comment is the one thing that
+// holds it there, and every other client skips it as a comment. They are
+// values rather than text in layout.html because html/template drops
+// comments from a template's own source, this one included.
+type frame struct {
+	Brand        Brand
+	Data         template.HTML
+	OutlookOpen  template.HTML
+	OutlookClose template.HTML
+}
+
+const (
+	outlookOpen = `<!--[if mso]><table role="presentation" width="560" align="center" ` +
+		`cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->`
+	outlookClose = `<!--[if mso]></td></tr></table><![endif]-->`
+)
+
 // Render produces one message.
 //
 // Each template file defines two blocks: `<name>_subject` and `<name>_body`.
@@ -211,7 +247,12 @@ func (r *Renderer) assemble(set *template.Template, name string, payload any) (M
 	// carries the letterhead and the table scaffolding that survives Outlook,
 	// and one mistake in it would break every message the inn sends rather than
 	// the one being edited.
-	rendered, err := render(r.templates, "layout", data{Brand: r.brand, Data: template.HTML(body)})
+	rendered, err := render(r.templates, "layout", frame{
+		Brand:        r.brand,
+		Data:         template.HTML(body),
+		OutlookOpen:  outlookOpen,
+		OutlookClose: outlookClose,
+	})
 	if err != nil {
 		return Message{}, err
 	}
@@ -228,7 +269,7 @@ func (r *Renderer) assemble(set *template.Template, name string, payload any) (M
 	}, nil
 }
 
-func render(set *template.Template, block string, in data) (string, error) {
+func render(set *template.Template, block string, in any) (string, error) {
 	var buf bytes.Buffer
 	if err := set.ExecuteTemplate(&buf, block, in); err != nil {
 		return "", fmt.Errorf("email: rendering %q: %w", block, err)

@@ -17,7 +17,7 @@ import (
 // Room descriptions, photos, rate seasons and the accessibility notice are all
 // data the owner edits rather than code somebody deploys, and email copy is no
 // different: a sentence that reads badly to the person whose inn it is has to
-// be fixable that afternoon. So the eight templates ship as a starting point, and
+// be fixable that afternoon. So the templates ship as a starting point, and
 // the words that replace them live in `email_templates` — a row per message the owner has
 // actually written, with the shipped file standing in for every message they
 // have not.
@@ -104,14 +104,30 @@ func Parse(name, subject, body string) (*template.Template, error) {
 // is the right way round: those comments are notes to whoever writes the copy
 // next, and they live in the repository where that person is.
 func Shipped(name string) (subject, body string, err error) {
-	r, err := New(Brand{}, nil)
+	set, err := pristine()
 	if err != nil {
 		return "", "", err
 	}
-	return r.shipped(name)
+	return shipped(set, name)
 }
 
-func (r *Renderer) shipped(name string) (subject, body string, err error) {
+// pristine parses the shipped files afresh, for reading their words back.
+//
+// Never the Renderer's own set. html/template escapes a template the first time
+// it runs it by rewriting the parse tree in place, so once the live renderer
+// has sent a message its tree prints every action with the escaper's calls
+// added — `{{.Data.Code | _html_template_htmlescaper}}` — which the editor then
+// showed as the shipped copy, and which no save or preview accepts (P4-UXC-1).
+// A set nothing has executed still reads as the file was written.
+func pristine() (*template.Template, error) {
+	set, err := template.ParseFS(files, "templates/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("email: parsing templates: %w", err)
+	}
+	return set, nil
+}
+
+func shipped(set *template.Template, name string) (subject, body string, err error) {
 	for _, part := range []struct {
 		block string
 		into  *string
@@ -119,7 +135,7 @@ func (r *Renderer) shipped(name string) (subject, body string, err error) {
 		{name + "_subject", &subject},
 		{name + "_body", &body},
 	} {
-		t := r.templates.Lookup(part.block)
+		t := set.Lookup(part.block)
 		if t == nil || t.Tree == nil || t.Tree.Root == nil {
 			return "", "", fmt.Errorf("email: no shipped template named %q", name)
 		}
@@ -184,6 +200,10 @@ func payload(name string) any {
 		return CheckoutReminderData{}
 	case PaymentRequest:
 		return PaymentRequestData{}
+	case RefundSent:
+		return RefundSentData{}
+	case OwnerRefundFailed:
+		return OwnerRefundFailedData{}
 	default:
 		return nil
 	}
@@ -222,9 +242,14 @@ func Fields(name string) []Field {
 // release has to appear in the editor immediately, with the shipped words in
 // it, and not wait for somebody to insert a row.
 func (r *Renderer) Current(ctx context.Context) ([]Copy, error) {
+	set, err := pristine()
+	if err != nil {
+		return nil, err
+	}
+
 	out := make([]Copy, 0, len(Names()))
 	for _, name := range Names() {
-		subject, body, err := r.shipped(name)
+		subject, body, err := shipped(set, name)
 		if err != nil {
 			return nil, err
 		}

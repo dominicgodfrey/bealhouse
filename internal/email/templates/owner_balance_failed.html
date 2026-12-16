@@ -9,26 +9,36 @@
   <p style="margin:0 0 16px 0;"><strong>The balance could not be taken from the card on file.</strong></p>
 
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
-         style="margin:0 0 16px 0;border-collapse:collapse;">
+         style="margin:4px 0 20px 0;background-color:#e9dccf;border:1px solid #d3b9a8;border-radius:8px;">
     <tr>
-      <td style="padding:6px 0;color:#78716c;width:40%;">Guest</td>
-      <td style="padding:6px 0;"><strong>{{.Data.GuestName}}</strong></td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Email</td>
-      <td style="padding:6px 0;">{{.Data.GuestEmail}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Reference</td>
-      <td style="padding:6px 0;">{{.Data.Code}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Dates</td>
-      <td style="padding:6px 0;">{{.Data.Checkin}} → {{.Data.Checkout}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Outstanding</td>
-      <td style="padding:6px 0;"><strong>{{.Data.Outstanding}}</strong></td>
+      <td style="padding:12px 14px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+          <tr>
+            <td style="padding:4px 12px 4px 0;width:40%;vertical-align:top;white-space:nowrap;color:#66504b;">Guest</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.GuestName}}</strong></td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Email</td>
+            <td style="padding:4px 0;vertical-align:top;word-break:break-all;">{{.Data.GuestEmail}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Reference</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.Code}}</strong></td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Arriving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkin}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Leaving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkout}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Outstanding</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.Outstanding}}</strong></td>
+          </tr>
+        </table>
+      </td>
     </tr>
   </table>
 

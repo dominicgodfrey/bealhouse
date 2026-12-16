@@ -14,7 +14,18 @@ import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
 import { Photos } from './Photos'
 import { policySections, tokenNames } from '../../lib/policies'
-import { Aside, Button, Card, Field, Input, Saved, Screen, Textarea, useReload, useSaving } from './ui'
+import {
+  Aside,
+  Button,
+  Card,
+  Field,
+  Input,
+  SaveOutcome,
+  Screen,
+  Textarea,
+  useReload,
+  useSaving,
+} from './ui'
 
 /**
  * The words and the photographs on the public pages.
@@ -49,9 +60,8 @@ export function PageCopyEditor() {
       {pages.error && <ErrorNote error={pages.error} />}
 
       <Aside>
-        Pick a page to edit it. Emptying the words empties the page again; the section simply does
-        not render, rather than showing an empty box to a visitor. The same goes for the
-        photographs.
+        Pick a page to edit it. If you empty the words, that part of the page is left out rather
+        than shown to visitors as an empty box. The same goes for the photographs.
       </Aside>
 
       {pages.data?.map((page) => (
@@ -104,59 +114,70 @@ function Nearby() {
       <div className="flex flex-col gap-1">
         <span className="font-medium">Nearby highlights</span>
         <span className="text-sm text-neutral-500">
-          The list on the local area page. The link and the description are both optional; with no
-          link the name shows as plain text rather than as a link going nowhere, and with no
-          description the entry is a name and a distance, as it was before.
+          The list on the local area page. The website and the few words about it can be left
+          empty: the place then shows as just its name and how far it is.
         </span>
       </div>
 
       {loaded.loading && <Loading what="the list" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
-      {saving.error && <ErrorNote error={saving.error} />}
-      {saving.saved && <Saved>Saved. The page shows it now.</Saved>}
-
       {list.map((place, i) => (
         // Two rows now rather than one: the name, the distance and the link
         // still sit on one line, and the sentence about the place gets the full
         // width under them. It is the only field here long enough to need it.
+        // Every box is labelled, and the order and remove buttons sit under
+        // the entry: on a phone they used to land between the link and the
+        // description, as if they belonged to one of them.
         <div key={i} className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Input
-              value={place.name}
-              placeholder="Franconia Notch State Park"
-              onChange={(e) => set(i, { ...place, name: e.target.value })}
-            />
-            <Input
-              value={place.distance}
-              placeholder="15 minutes away"
-              onChange={(e) => set(i, { ...place, distance: e.target.value })}
-              className="sm:w-48"
-            />
-            <Input
-              value={place.url}
-              placeholder="https://… (optional)"
-              onChange={(e) => set(i, { ...place, url: e.target.value })}
-            />
-            <div className="flex gap-2">
-              <Button onClick={() => move(i, -1)}>↑</Button>
-              <Button onClick={() => move(i, 1)}>↓</Button>
-              <Button
-                onClick={() => {
-                  setDraft(list.filter((_, j) => j !== i))
-                  saving.clear()
-                }}
-              >
-                Remove
-              </Button>
-            </div>
+          <div className="grid gap-2 sm:grid-cols-[1fr_12rem_1fr]">
+            <Field label="Name">
+              <Input
+                value={place.name}
+                placeholder="Franconia Notch State Park"
+                onChange={(e) => set(i, { ...place, name: e.target.value })}
+              />
+            </Field>
+            <Field label="How far">
+              <Input
+                value={place.distance}
+                placeholder="15 minutes away"
+                onChange={(e) => set(i, { ...place, distance: e.target.value })}
+              />
+            </Field>
+            <Field label="Website (optional)">
+              <Input
+                value={place.url}
+                placeholder="https://…"
+                onChange={(e) => set(i, { ...place, url: e.target.value })}
+              />
+            </Field>
           </div>
 
-          <Textarea
-            rows={2}
-            value={place.description}
-            placeholder="What this place is, in a sentence or two. Optional."
-            onChange={(e) => set(i, { ...place, description: e.target.value })}
-          />
+          <Field label="About it (optional)">
+            <Textarea
+              rows={2}
+              value={place.description}
+              placeholder="What this place is, in a sentence or two."
+              onChange={(e) => set(i, { ...place, description: e.target.value })}
+            />
+          </Field>
+
+          <div className="flex flex-wrap gap-2">
+            <Button label="Move this place up" onClick={() => move(i, -1)}>
+              ↑
+            </Button>
+            <Button label="Move this place down" onClick={() => move(i, 1)}>
+              ↓
+            </Button>
+            <Button
+              onClick={() => {
+                setDraft(list.filter((_, j) => j !== i))
+                saving.clear()
+              }}
+            >
+              Remove this place
+            </Button>
+          </div>
         </div>
       ))}
 
@@ -177,6 +198,8 @@ function Nearby() {
           {saving.working ? 'Saving…' : 'Save the list'}
         </Button>
       </div>
+
+      <SaveOutcome saving={saving} saved="Saved. The local area page shows it now." />
     </Card>
   )
 }
@@ -236,13 +259,13 @@ function Page({
       <button
         type="button"
         onClick={onToggle}
-        className="flex w-full flex-wrap items-baseline justify-between gap-2 text-left"
+        className="flex w-full items-baseline justify-between gap-2 text-left"
       >
-        <span className="font-medium">{titles[page.slug] ?? page.slug}</span>
-        <span className="flex items-center gap-2">
+        <span className="min-w-0 font-medium">{titles[page.slug] ?? page.slug}</span>
+        <span className="flex shrink-0 items-center gap-2">
           {!photos && !page.written && (
-            <span className="rounded bg-neutral-200 px-2 py-0.5 text-xs text-neutral-700">
-              nothing written
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs whitespace-nowrap text-neutral-600">
+              Nothing written yet
             </span>
           )}
           <span aria-hidden className="text-neutral-400">
@@ -253,9 +276,6 @@ function Page({
 
       {open && (
         <>
-          {saving.error && <ErrorNote error={saving.error} />}
-          {saving.saved && <Saved>Saved. The page shows it now.</Saved>}
-
           {/*
             No heading box. The console edits the words a page already has; a
             second field that every page but one left blank was one more thing
@@ -276,8 +296,8 @@ function Page({
           {shipped && (
             <Aside>
               Each rule is a paragraph: its first line is the rule's name, the lines under it are the
-              rule. Figures in braces are filled in from Settings and the booking engine, so keep
-              them rather than typing the number: {tokenNames.map((t) => `{${t}}`).join(' ')}.
+              rule. Words in braces are filled in from Settings and the rates, so leave them as
+              they are rather than typing the number: {tokenNames.map((t) => `{${t}}`).join(' ')}.
               Emptying the section brings back the original wording.
             </Aside>
           )}
@@ -324,6 +344,8 @@ function Page({
           >
             {saving.working ? 'Saving…' : 'Save'}
           </Button>
+
+          <SaveOutcome saving={saving} saved="Saved. The page shows it now." />
         </>
       )}
     </Card>

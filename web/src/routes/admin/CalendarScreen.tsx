@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import {
@@ -14,7 +14,7 @@ import {
   addDays,
   addMonths,
   dayOfMonth,
-  formatFull,
+  formatDay,
   formatMonth,
   nights,
   startOfMonth,
@@ -23,7 +23,19 @@ import {
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
-import { Aside, Button, Card, Field, Input, Saved, Screen, Select, report, useReload } from './ui'
+import {
+  Aside,
+  Button,
+  Card,
+  Field,
+  Input,
+  Saved,
+  Screen,
+  Section,
+  Select,
+  report,
+  useReload,
+} from './ui'
 
 /**
  * The seven-row grid, and the place rooms are taken off sale.
@@ -46,6 +58,17 @@ export function CalendarScreen() {
 
   const grid = useAsync(() => fetchGrid(from, to), [from, to, nonce])
 
+  // On a phone the grid opens at the 1st and today can be a long swipe away,
+  // so this month opens scrolled to today.
+  const scroller = useRef<HTMLDivElement>(null)
+  const loaded = grid.data !== null
+  useEffect(() => {
+    const box = scroller.current
+    const cell = box?.querySelector<HTMLElement>('[data-today]')
+    const names = box?.querySelector<HTMLElement>('th')
+    if (box && cell && names) box.scrollLeft = cell.offsetLeft - names.offsetWidth
+  }, [loaded, month])
+
   const days = useMemo(() => {
     const out: string[] = []
     for (let d = from; d < to; d = addDays(d, 1)) out.push(d)
@@ -55,12 +78,21 @@ export function CalendarScreen() {
   return (
     <Screen
       title={formatMonth(month)}
-      subtitle="Bookings, holds and blocks, all from one table."
+      subtitle="Which rooms are taken each night. Tap a booking to open it."
       actions={
         <div className="flex gap-2">
-          <Button onClick={() => setMonth(addMonths(month, -1))}>←</Button>
-          <Button onClick={() => setMonth(startOfMonth(today()))}>This month</Button>
-          <Button onClick={() => setMonth(addMonths(month, 1))}>→</Button>
+          <Button label="The month before" onClick={() => setMonth(addMonths(month, -1))}>
+            ←
+          </Button>
+          <Button
+            onClick={() => setMonth(startOfMonth(today()))}
+            disabled={month === startOfMonth(today())}
+          >
+            This month
+          </Button>
+          <Button label="The month after" onClick={() => setMonth(addMonths(month, 1))}>
+            →
+          </Button>
         </div>
       }
     >
@@ -76,8 +108,13 @@ export function CalendarScreen() {
             The room names are the one column that has to stay put, or the owner
             loses track of which row they are reading on a phone.
           */}
-          <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-            <table className="border-separate border-spacing-0 text-xs">
+          <div
+            ref={scroller}
+            className="overflow-x-auto rounded-lg border border-neutral-200 bg-white"
+          >
+            {/* Fixed narrow nights on a phone, where it scrolls; on a laptop
+                the month fits the page, where it used to stop at the 26th. */}
+            <table className="border-separate border-spacing-0 text-xs md:w-full">
               <thead>
                 <tr>
                   <th className="sticky left-0 z-10 border-b border-neutral-200 bg-white px-3 py-2 text-left font-medium">
@@ -86,7 +123,13 @@ export function CalendarScreen() {
                   {days.map((day) => (
                     <th
                       key={day}
-                      className="w-7 border-b border-neutral-200 px-0 py-2 text-center font-normal text-neutral-500"
+                      data-today={day === today() || undefined}
+                      aria-current={day === today() ? 'date' : undefined}
+                      className={`w-7 border-b px-0 py-2 text-center md:w-auto ${
+                        day === today()
+                          ? 'border-neutral-900 font-semibold text-neutral-900'
+                          : 'border-neutral-200 font-normal text-neutral-500'
+                      }`}
                     >
                       {dayOfMonth(day)}
                     </th>
@@ -119,7 +162,7 @@ function Legend() {
     <div className="flex flex-wrap gap-4 text-xs text-neutral-600">
       {[
         ['booking', 'Booked'],
-        ['hold', 'Held, somebody is paying'],
+        ['hold', 'Held while a guest pays'],
         ['block', 'Blocked by you'],
       ].map(([kind, label]) => (
         <span key={kind} className="flex items-center gap-1.5">
@@ -153,7 +196,7 @@ function Row({ room, days }: { room: CalendarRoom; days: string[] }) {
             {span ? (
               <Cell span={span} />
             ) : (
-              <div className="h-8 w-7 border-l border-neutral-100" />
+              <div className="h-8 w-7 border-l border-neutral-100 md:w-full" />
             )}
           </td>
         )
@@ -168,7 +211,10 @@ function Cell({ span }: { span: Occupancy }) {
       ? span.reason || 'Blocked'
       : `${span.guestName || 'Booking'} · ${span.bookingCode ?? ''}`
 
-  const box = <div className={`h-8 w-7 border-l border-white/40 ${tones[span.kind]}`} title={label} />
+  const box = <div
+      className={`h-8 w-7 border-l border-white/40 md:w-full ${tones[span.kind]}`}
+      title={label}
+    />
 
   return span.bookingCode ? (
     <Link to={`/admin/bookings/${span.bookingCode}`}>{box}</Link>
@@ -250,93 +296,95 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
   const span = nights(form.from, form.to)
 
   return (
-    <div className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium tracking-wide text-neutral-500 uppercase">
-        Block a room
-      </h2>
+    <>
+      <Section title="Block a room">
+        <Card>
+          {error && <ErrorNote error={error} />}
+          {outcome && <BlockAllOutcome outcome={outcome} />}
 
-      <Card>
-        {error && <ErrorNote error={error} />}
-        {outcome && <BlockAllOutcome outcome={outcome} />}
-
-        <Field label="Room">
-          <Select
-            value={form.roomId}
-            onChange={(e) => {
-              setForm((f) => ({ ...f, roomId: Number(e.target.value) }))
-              setOutcome(null)
-            }}
-          >
-            <option value={0}>Choose a room…</option>
-            <option value={ALL_ROOMS}>Every room</option>
-            {rooms.map((room) => (
-              <option key={room.id} value={room.id}>
-                {room.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="First night blocked">
-            <Input
-              type="date"
-              value={form.from}
-              onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))}
-            />
+          <Field label="Room">
+            <Select
+              value={form.roomId}
+              onChange={(e) => {
+                setForm((f) => ({ ...f, roomId: Number(e.target.value) }))
+                setOutcome(null)
+              }}
+            >
+              <option value={0}>Choose a room…</option>
+              <option value={ALL_ROOMS}>Every room</option>
+              {rooms.map((room) => (
+                <option key={room.id} value={room.id}>
+                  {room.name}
+                </option>
+              ))}
+            </Select>
           </Field>
-          <Field label="Back on sale" hint="The morning it frees up, not the last night.">
-            <Input
-              type="date"
-              value={form.to}
-              onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))}
-            />
-          </Field>
-        </div>
 
-        <Field label="Why?" hint="Shown only here. Maintenance, family, a private let.">
-          <Input
-            value={form.reason}
-            onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
-          />
-        </Field>
-
-        <p className="text-sm text-neutral-600">
-          {span >= 1
-            ? `${span} ${span === 1 ? 'night' : 'nights'} off sale.`
-            : 'A block has to cover at least one night.'}
-        </p>
-
-        {/* Not `span < 1`: a cleared date field makes span NaN, and NaN < 1 is
-            false, which left the button live for a request that could only
-            be refused. */}
-        <Button kind="primary" onClick={add} disabled={working || !form.roomId || !(span >= 1)}>
-          {working ? 'Blocking…' : 'Take it off sale'}
-        </Button>
-
-        <Aside>
-          A room that is booked, or that a guest is partway through paying for, is not blocked:
-          you are told which, and nobody's stay is overridden. A guest who is paying holds the room
-          for a few minutes only, so if they do not finish it comes back on sale, and you can block
-          it then.
-        </Aside>
-      </Card>
-
-      {blocks.map(({ room, block }) => (
-        <Card key={block.id}>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="font-medium">{room.name}</span>
-            <span className="text-sm text-neutral-600">
-              {formatFull(block.startsOn)} → back on sale {formatFull(block.endsOn)}
-            </span>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="First night blocked">
+              <Input
+                type="date"
+                value={form.from}
+                onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))}
+              />
+            </Field>
+            <Field label="Back on sale" hint="The morning it frees up, not the last night.">
+              <Input
+                type="date"
+                value={form.to}
+                onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))}
+              />
+            </Field>
           </div>
-          {block.reason && <p className="text-sm text-neutral-600">{block.reason}</p>}
-          <Button onClick={() => drop(block.id)} disabled={dropping !== null}>
-            {dropping === block.id ? 'Putting it back…' : 'Put it back on sale'}
+
+          <Field label="Why?" hint="Shown only here. Maintenance, family, a private let.">
+            <Input
+              value={form.reason}
+              onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
+            />
+          </Field>
+
+          <p className="text-sm text-neutral-600">
+            {span >= 1
+              ? `${span} ${span === 1 ? 'night' : 'nights'} off sale.`
+              : 'A block has to cover at least one night.'}
+          </p>
+
+          {/* Not `span < 1`: a cleared date field makes span NaN, and NaN < 1 is
+              false, which left the button live for a request that could only
+              be refused. */}
+          <Button kind="primary" onClick={add} disabled={working || !form.roomId || !(span >= 1)}>
+            {working ? 'Blocking…' : 'Take it off sale'}
           </Button>
+
+          <Aside>
+            A room that is booked, or that a guest is partway through paying for, is not blocked:
+            you are told which, and nobody's stay is overridden. A guest who is paying holds the room
+            for a few minutes only, so if they do not finish it comes back on sale, and you can block
+            it then.
+          </Aside>
         </Card>
-      ))}
-    </div>
+      </Section>
+
+      {blocks.length > 0 && (
+        <Section title="Off sale this month">
+          {blocks.map(({ room, block }) => (
+            <Card key={block.id}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-medium">{room.name}</span>
+                <span className="text-sm text-neutral-600">
+                  {formatDay(block.startsOn)} → back on sale {formatDay(block.endsOn)}
+                </span>
+              </div>
+              {block.reason && <p className="text-sm text-neutral-600">{block.reason}</p>}
+              <Button onClick={() => drop(block.id)} disabled={dropping !== null}>
+                {dropping === block.id ? 'Putting it back…' : 'Put it back on sale'}
+              </Button>
+            </Card>
+          ))}
+        </Section>
+      )}
+    </>
   )
 }
 

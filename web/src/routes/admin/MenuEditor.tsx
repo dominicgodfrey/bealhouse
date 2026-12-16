@@ -9,11 +9,12 @@ import {
   Aside,
   Button,
   Card,
+  ConfirmButton,
   Empty,
   Field,
   Input,
   MoneyInput,
-  Saved,
+  SaveOutcome,
   Screen,
   Textarea,
   useSaving,
@@ -54,8 +55,6 @@ export function MenuEditor() {
     <Screen title="Menu" subtitle="What the kitchen is serving.">
       {loaded.loading && <Loading what="the menu" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
-      {saving.error && <ErrorNote error={saving.error} />}
-      {saving.saved && <Saved>Saved. The restaurant page shows it now.</Saved>}
 
       <Aside>
         Turning a dish <em>off</em> keeps its description and its place for tomorrow; guests simply
@@ -99,6 +98,10 @@ export function MenuEditor() {
           </Button>
         </div>
       )}
+
+      {/* Under the button that was pressed, not above a menu several
+          screens long. */}
+      <SaveOutcome saving={saving} saved="Saved. The restaurant page shows it now." />
     </Screen>
   )
 }
@@ -136,25 +139,29 @@ function Section({
 
       {section.items.map((item, i) => (
         <div key={i} className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3">
-          <Input
-            value={item.name}
-            placeholder="Dish"
-            onChange={(e) => setItem(i, { ...item, name: e.target.value })}
-          />
-          <Textarea
-            rows={2}
-            value={item.description}
-            placeholder="What is in it"
-            onChange={(e) => setItem(i, { ...item, description: e.target.value })}
-          />
-          <div className="flex flex-wrap items-center gap-3">
-            <MoneyInput
-              cents={item.priceCents}
-              placeholder="-"
-              onCents={(priceCents) => setItem(i, { ...item, priceCents })}
-              className="w-28"
+          <Field label="Dish">
+            <Input
+              value={item.name}
+              onChange={(e) => setItem(i, { ...item, name: e.target.value })}
             />
-            <label className="flex items-center gap-2 text-sm">
+          </Field>
+          <Field label="What is in it">
+            <Textarea
+              rows={2}
+              value={item.description}
+              onChange={(e) => setItem(i, { ...item, description: e.target.value })}
+            />
+          </Field>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Price">
+              <MoneyInput
+                cents={item.priceCents}
+                placeholder="-"
+                onCents={(priceCents) => setItem(i, { ...item, priceCents })}
+                className="w-32"
+              />
+            </Field>
+            <label className="flex items-center gap-2 py-3 text-sm">
               <input
                 type="checkbox"
                 checked={item.available}
@@ -167,7 +174,7 @@ function Section({
                 onChange({ ...section, items: section.items.filter((_, j) => j !== i) })
               }
             >
-              Remove
+              Remove the dish
             </Button>
           </div>
 
@@ -187,8 +194,10 @@ function Section({
                   aria-pressed={on}
                   onClick={() => setItem(i, { ...item, [d.key]: !on })}
                   className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${
+                    // Ticked reads as selected, not as a black primary button:
+                    // the same look as the console's other choices.
                     on
-                      ? 'border-neutral-900 bg-neutral-900 text-white'
+                      ? 'border-neutral-900 bg-neutral-900/5 font-medium text-neutral-900'
                       : 'border-neutral-300 text-neutral-600'
                   }`}
                 >
@@ -233,10 +242,20 @@ function Section({
         >
           Add a dish
         </Button>
-        <Button onClick={() => onMove(-1)}>↑</Button>
-        <Button onClick={() => onMove(1)}>↓</Button>
-        <Button onClick={onRemove}>Remove the course</Button>
+        <Button label="Move this course up" onClick={() => onMove(-1)}>
+          ↑
+        </Button>
+        <Button label="Move this course down" onClick={() => onMove(1)}>
+          ↓
+        </Button>
       </div>
+      <ConfirmButton
+        confirm={`Yes, remove ${section.name || 'the course'}`}
+        consequence="Every dish in it goes too, once you publish the menu."
+        onConfirm={onRemove}
+      >
+        Remove the course
+      </ConfirmButton>
     </Card>
   )
 }

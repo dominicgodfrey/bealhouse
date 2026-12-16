@@ -98,18 +98,25 @@ export function Photos({
 
             <textarea
               rows={2}
+              aria-label="Description of the photograph"
               value={photo.alt}
               onChange={(e) => set(i, { ...photo, alt: e.target.value })}
               placeholder="What is in the picture, for somebody who cannot see it"
-              className={`rounded-lg border px-3 py-2 text-sm ${
+              className={`rounded-lg border px-3 py-2 text-base sm:text-sm ${
                 photo.alt.trim() ? 'border-neutral-300' : 'border-amber-400 bg-amber-50'
               }`}
             />
 
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => move(i, -1)}>←</Button>
-              <Button onClick={() => move(i, 1)}>→</Button>
-              <Button onClick={() => onChange(photos.filter((_, j) => j !== i))}>Remove</Button>
+              <Button label="Show this photograph earlier" onClick={() => move(i, -1)}>
+                ←
+              </Button>
+              <Button label="Show this photograph later" onClick={() => move(i, 1)}>
+                →
+              </Button>
+              <Button onClick={() => onChange(photos.filter((_, j) => j !== i))}>
+                Remove this photograph
+              </Button>
               {i === 0 && <span className="self-center text-xs text-neutral-500">shown first</span>}
             </div>
           </div>

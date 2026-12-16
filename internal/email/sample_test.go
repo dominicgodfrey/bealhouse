@@ -17,7 +17,7 @@ func TestEveryMessagePreviews(t *testing.T) {
 
 	for _, name := range Names() {
 		t.Run(name, func(t *testing.T) {
-			subject, body, err := r.shipped(name)
+			subject, body, err := Shipped(name)
 			if err != nil {
 				t.Fatalf("reading the shipped copy: %v", err)
 			}
@@ -52,7 +52,7 @@ func TestTheSampleFillsTheOptionalFields(t *testing.T) {
 		BookingConfirmation: "View or cancel your booking",
 		PaymentRequest:      "Pay ",
 	} {
-		subject, body, err := r.shipped(name)
+		subject, body, err := Shipped(name)
 		if err != nil {
 			t.Fatalf("%s: reading the shipped copy: %v", name, err)
 		}

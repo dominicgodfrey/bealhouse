@@ -10,6 +10,10 @@
     booking leaves BalanceDue and BalanceChargeOn empty, and saying nothing
     about a balance is the whole point: telling a guest who owes nothing that
     money is coming off their card is the worst sentence this system could send.
+
+    Every guest letter has the same shape: the greeting, what happened, the
+    stay in a panel (the site's booking panel, in its colours), what to do
+    next, one button where there is something to press, and the sign-off.
   */}}
   <p style="margin:0 0 16px 0;">Dear {{.Data.GuestName}},</p>
 
@@ -18,38 +22,44 @@
   </p>
 
   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
-         style="margin:0 0 16px 0;border-collapse:collapse;">
+         style="margin:4px 0 20px 0;background-color:#e9dccf;border:1px solid #d3b9a8;border-radius:8px;">
     <tr>
-      <td style="padding:6px 0;color:#78716c;width:40%;">Reference</td>
-      <td style="padding:6px 0;"><strong>{{.Data.Code}}</strong></td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Room</td>
-      <td style="padding:6px 0;">{{range .Data.Rooms}}{{.}}<br>{{end}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Arriving</td>
-      <td style="padding:6px 0;">{{.Data.Checkin}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Leaving</td>
-      <td style="padding:6px 0;">{{.Data.Checkout}}</td>
-    </tr>
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Nights</td>
-      <td style="padding:6px 0;">{{.Data.Nights}}</td>
-    </tr>
-    {{/* A booking made by the inn takes nothing at booking; a row saying so
-         reads as a mistake. */}}
-    {{if ne .Data.PaidNow "$0.00"}}
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Paid today</td>
-      <td style="padding:6px 0;">{{.Data.PaidNow}}</td>
-    </tr>
-    {{end}}
-    <tr>
-      <td style="padding:6px 0;color:#78716c;">Total for the stay</td>
-      <td style="padding:6px 0;">{{.Data.Total}}</td>
+      <td style="padding:12px 14px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+          <tr>
+            <td style="padding:4px 12px 4px 0;width:40%;vertical-align:top;white-space:nowrap;color:#66504b;">Reference</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.Code}}</strong></td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Room</td>
+            <td style="padding:4px 0;vertical-align:top;">{{range $i, $room := .Data.Rooms}}{{if $i}}<br>{{end}}{{$room}}{{end}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Arriving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkin}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Leaving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkout}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Nights</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Nights}}</td>
+          </tr>
+          {{/* A booking made by the inn takes nothing at booking; a row saying
+               so reads as a mistake. */}}
+          {{if ne .Data.PaidNow "$0.00"}}
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Paid today</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.PaidNow}}</td>
+          </tr>
+          {{end}}
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Total for the stay</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Total}}</td>
+          </tr>
+        </table>
+      </td>
     </tr>
   </table>
 
@@ -79,29 +89,32 @@
     execution error rather than an empty string.
 
     A table and inline styles because this is the one element a guest is meant
-    to press, and Outlook does not lay out a styled <a> as a block. The href is
-    also written out underneath, for the clients that strip the link and for a
-    guest reading on a machine that is not the one their mail is on.
+    to press, and Outlook does not lay out a styled <a> as a block. The colour
+    is on the cell and the link both, so a client that drops one still has the
+    other. The href is also written out underneath, for the clients that strip
+    the link and for a guest reading on a machine that is not the one their
+    mail is on.
   */}}
   {{with .Data}}{{if .ManageURL}}
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0"
-           style="margin:20px 0 8px 0;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px 0;">
       <tr>
-        <td align="center" style="border-radius:6px;background-color:#1c1917;">
+        <td align="center" style="border-radius:8px;background-color:#33201c;">
           <a href="{{.ManageURL}}"
-             style="display:inline-block;padding:11px 20px;font-family:-apple-system,
-                    BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;
-                    color:#ffffff;text-decoration:none;">View or cancel your booking</a>
+             style="display:inline-block;padding:12px 22px;border-radius:8px;background-color:#33201c;
+                    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;
+                    font-size:15px;font-weight:600;line-height:1.2;color:#f7f1e8;text-decoration:none;">View or cancel your booking</a>
         </td>
       </tr>
     </table>
-    <p style="margin:0 0 16px 0;font-size:12px;line-height:1.5;color:#78716c;word-break:break-all;">
+    <p style="margin:0 0 16px 0;font-size:12px;line-height:1.5;color:#66504b;word-break:break-all;">
       {{.ManageURL}}
     </p>
   {{end}}{{end}}
 
-  <p style="margin:0;">
+  <p style="margin:0 0 16px 0;">
     If anything about your plans changes, or there is something we can arrange before you
     arrive, simply reply to this message.
   </p>
+
+  <p style="margin:0;">Warm regards,<br>The Beal House</p>
 {{end}}{{end}}

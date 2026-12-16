@@ -19,56 +19,82 @@
     - Neither: a cancellation somebody asked for. It also goes out when the
       refund is zero. A late cancellation still happened and the guest is owed
       the confirmation, so that copy must not assume money is coming back.
+
+    The stay they are about is the same panel in all three, between what
+    happened and what to do about it.
   */}}
   <p style="margin:0 0 16px 0;">Dear {{.Data.GuestName}},</p>
 
   {{if .Data.PaidAfterCancelling}}
   <p style="margin:0 0 16px 0;">
-    A payment of <strong>{{.Data.Refunded}}</strong> for booking {{.Data.Code}}
-    ({{.Data.Checkin}} to {{.Data.Checkout}}) reached us after the booking had been
+    A payment of <strong>{{.Data.Refunded}}</strong> reached us after your booking had been
     cancelled. It was already on its way when the cancellation went through.
   </p>
 
   <p style="margin:0 0 16px 0;">
-    We are returning it in full to the card it came from. Banks usually take a few working
-    days to show it. Nothing else about your cancellation has changed.
-  </p>
-
-  <p style="margin:0;">
-    If you think anything here is wrong, reply and we will look into it.
+    We are returning it in full to the card it came from. Banks usually take 5 to 10
+    business days to show it. Nothing else about your cancellation has changed.
   </p>
   {{else if .Data.RoomLost}}
   <p style="margin:0 0 16px 0;">
-    We are very sorry. Your payment for booking {{.Data.Code}} ({{.Data.Checkin}} to
-    {{.Data.Checkout}}) reached us after the hold on your room had run out, and by then the
-    room was no longer free. We could not confirm the stay.
+    We are very sorry. Your payment reached us after the hold on your room had run out, and
+    by then the room was no longer free. We could not confirm the stay.
   </p>
 
   <p style="margin:0 0 16px 0;">
     We are returning the full <strong>{{.Data.Refunded}}</strong> to the card you paid with.
-    Banks usually take a few working days to show it.
-  </p>
-
-  <p style="margin:0;">
-    If you would still like to stay with us, reply to this message or give us a ring and we
-    will see what we can find for you.
+    Banks usually take 5 to 10 business days to show it.
   </p>
   {{else}}
   <p style="margin:0 0 16px 0;">
-    Your booking {{.Data.Code}} for {{.Data.Checkin}} to {{.Data.Checkout}} has been
-    cancelled.
+    Your booking has been cancelled.
   </p>
 
   {{if ne .Data.Refunded "$0.00"}}
   <p style="margin:0 0 16px 0;">
     We are returning <strong>{{.Data.Refunded}}</strong> to the card you paid with. Banks
-    usually take a few working days to show it.
+    usually take 5 to 10 business days to show it.
+  </p>
+  {{end}}
+  {{end}}
+
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
+         style="margin:4px 0 20px 0;background-color:#e9dccf;border:1px solid #d3b9a8;border-radius:8px;">
+    <tr>
+      <td style="padding:12px 14px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+          <tr>
+            <td style="padding:4px 12px 4px 0;width:40%;vertical-align:top;white-space:nowrap;color:#66504b;">Reference</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.Code}}</strong></td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Arriving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkin}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Leaving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkout}}</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+
+  {{if .Data.RoomLost}}
+  <p style="margin:0 0 16px 0;">
+    If you would still like to stay with us, reply to this message or give us a ring and we
+    will see what we can find for you.
+  </p>
+  {{else if .Data.PaidAfterCancelling}}
+  <p style="margin:0 0 16px 0;">
+    If you think anything here is wrong, reply and we will look into it.
+  </p>
+  {{else}}
+  <p style="margin:0 0 16px 0;">
+    We are sorry not to be seeing you this time, and hope to welcome you another time. If you
+    think anything here is wrong, reply and we will look into it.
   </p>
   {{end}}
 
-  <p style="margin:0;">
-    We are sorry not to be seeing you this time, and hope to another time. If you think
-    anything here is wrong, reply and we will look into it.
-  </p>
-  {{end}}
+  <p style="margin:0;">Warm regards,<br>The Beal House</p>
 {{end}}{{end}}

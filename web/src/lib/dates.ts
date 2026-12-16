@@ -106,6 +106,50 @@ export function formatShort(date: string): string {
   return shortFormat.format(new Date(utc(date)))
 }
 
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+})
+
+/** 'Oct 1, 2026' */
+export function formatDate(date: string): string {
+  return dateFormat.format(new Date(utc(date)))
+}
+
+/**
+ * 'Thu, Oct 1' this year and 'Thu, Oct 1, 2027' in any other — the console's
+ * one way of naming a day. Its lists run well past New Year, and "Aug 23" under
+ * "Dec 18" reads as the summer just gone.
+ */
+export function formatDay(date: string): string {
+  return date.slice(0, 4) === today().slice(0, 4) ? formatLong(date) : formatFull(date)
+}
+
+/**
+ * 'Thu, Oct 1 → Sat, Oct 3', the way the guest's own pages write a stay, with
+ * the year once at the end when it is not this one and on both ends when the
+ * stay crosses New Year.
+ */
+export function formatStay(checkin: string, checkout: string): string {
+  if (checkin.slice(0, 4) !== checkout.slice(0, 4)) {
+    return `${formatFull(checkin)} → ${formatFull(checkout)}`
+  }
+  return `${formatLong(checkin)} → ${formatDay(checkout)}`
+}
+
+/**
+ * 'Aug 14 – Oct 31, 2027': an inclusive run of nights, such as a season, always
+ * with its year, since a season is only ever about one particular year.
+ */
+export function formatSpan(first: string, last: string): string {
+  if (first.slice(0, 4) !== last.slice(0, 4)) {
+    return `${formatDate(first)} – ${formatDate(last)}`
+  }
+  return `${formatShort(first)} – ${formatDate(last)}`
+}
+
 export function dayOfMonth(date: string): number {
   return Number(date.slice(8, 10))
 }

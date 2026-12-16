@@ -1,8 +1,10 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
+import { Field as SharedField } from '../components/Field'
+import { buttonPrimary, fieldInput, inlineLink, quietLink, reference } from '../components/ui'
 import { ApiError, createBooking, fetchRoom, type RoomDetail } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
@@ -106,12 +108,12 @@ function ConfirmForm({
         </h1>
         <p className="text-neutral-600">
           {room.name} for {formatLong(stay.checkin)} to {formatLong(stay.checkout)} is under
-          booking reference <span className="font-mono font-medium">{ours}</span>. Your booking
+          booking reference <span className={reference}>{ours}</span>. Your booking
           shows where it stands and how to pay for it.
         </p>
         <Link
           to={`/bookings/${ours}`}
-          className="self-start rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white hover:bg-neutral-700"
+          className={`self-start ${buttonPrimary}`}
         >
           Go to your booking
         </Link>
@@ -129,7 +131,7 @@ function ConfirmForm({
         </p>
         <Link
           to={`/search?${staySearch(stay)}`}
-          className="text-sm text-neutral-700 underline underline-offset-4"
+          className={`self-start ${quietLink}`}
         >
           See what else is free
         </Link>
@@ -242,7 +244,7 @@ function ConfirmForm({
                 to="/policies"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline underline-offset-4 hover:text-neutral-900"
+                className={inlineLink}
               >
                 The Beal House policies
               </Link>
@@ -261,7 +263,7 @@ function ConfirmForm({
               to="/policies#privacy"
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-4 hover:text-neutral-900"
+              className={inlineLink}
             >
               Your details
             </Link>{' '}
@@ -273,7 +275,7 @@ function ConfirmForm({
           <button
             type="submit"
             disabled={submitting || !agreed}
-            className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white hover:bg-neutral-700 disabled:bg-neutral-300"
+            className={buttonPrimary}
           >
             {submitting ? 'Holding the room…' : 'Hold this room'}
           </button>
@@ -298,29 +300,16 @@ type FieldProps = {
 }
 
 function Field({ label, value, onChange, type = 'text', autoComplete, required, hint }: FieldProps) {
-  // The hint is read with the field, not only seen beside it: "your
-  // confirmation goes here" is why the email matters.
-  const hintId = useId()
   return (
-    <label className="flex flex-col gap-1">
-      <span className="text-sm font-medium">
-        {label}
-        {!required && <span className="font-normal text-neutral-500"> (optional)</span>}
-      </span>
+    <SharedField label={label} hint={hint} optional={!required}>
       <input
-        className="rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 focus:ring-2 focus:ring-neutral-900"
+        className={fieldInput}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         type={type}
         autoComplete={autoComplete}
         required={required}
-        aria-describedby={hint ? hintId : undefined}
       />
-      {hint && (
-        <span id={hintId} className="text-xs text-neutral-500">
-          {hint}
-        </span>
-      )}
-    </label>
+    </SharedField>
   )
 }

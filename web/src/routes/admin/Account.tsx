@@ -1,6 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 
-import { ApiError } from '../../lib/api'
 import {
   fetchDevices,
   fetchPasskeys,
@@ -22,6 +21,7 @@ import {
   pushSupported,
 } from '../../lib/push'
 import { useConsole } from './Console'
+import { Button, Card, ConfirmButton, Field, Input, Screen, Section, report } from './ui'
 
 /**
  * The phones that can open the console, and the phones currently in it.
@@ -41,11 +41,12 @@ export function Account() {
   const devices = useAsync(fetchDevices, [nonce])
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Phones and sessions</h1>
-        <p className="text-sm text-neutral-600">Signed in as {identity.name}.</p>
-      </header>
+    // Named as its tab is, and built from the console's own pieces rather
+    // than a private copy of them.
+    <Screen
+      title="Phones"
+      subtitle={`Which phones can open the console, and which are signed in now. Signed in as ${identity.name}.`}
+    >
 
       <Section title="Phones that can sign in">
         {passkeys.loading && <Loading what="your phones" />}
@@ -75,40 +76,8 @@ export function Account() {
           <SignOutEverywhere onSignedOut={refresh} />
         )}
       </Section>
-    </div>
+    </Screen>
   )
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium tracking-wide text-neutral-500 uppercase">{title}</h2>
-      <div className="flex flex-col gap-3">{children}</div>
-    </section>
-  )
-}
-
-function Card({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-4">
-      {children}
-    </div>
-  )
-}
-
-/**
- * A 401 is the session having gone, not something to put in a red box.
- *
- * Every action on this page routes its failures through here so the gate closes
- * and asks for the passkey again, rather than each button inventing its own way
- * of saying the same thing.
- */
-function report(err: unknown, onSignedOut: () => void, setError: (e: Error | null) => void) {
-  if (err instanceof ApiError && err.status === 401) {
-    onSignedOut()
-    return
-  }
-  setError(err instanceof Error ? err : new Error('Something went wrong.'))
 }
 
 function PasskeyRow({
@@ -120,7 +89,6 @@ function PasskeyRow({
   onChanged: () => void
   onSignedOut: () => void
 }) {
-  const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
@@ -136,7 +104,6 @@ function PasskeyRow({
       // and it is already the right words.
       report(err, onSignedOut, setError)
       setWorking(false)
-      setConfirming(false)
     }
   }
 
@@ -154,40 +121,15 @@ function PasskeyRow({
 
       {error && <ErrorNote error={error} />}
 
-      {confirming ? (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <button
-            type="button"
-            onClick={remove}
-            disabled={working}
-            className="rounded-lg bg-red-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
-          >
-            {working ? 'Removing…' : `Yes, remove ${passkey.label}`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirming(false)}
-            disabled={working}
-            className="rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
-          >
-            Keep it
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className="self-start rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
-        >
-          Remove this phone
-        </button>
-      )}
-
-      {confirming && (
-        <p className="text-sm text-neutral-600">
-          This signs that phone out as well, immediately.
-        </p>
-      )}
+      <ConfirmButton
+        confirm={`Yes, remove ${passkey.label}`}
+        consequence="This signs that phone out as well, immediately."
+        working={working}
+        workingLabel="Removing…"
+        onConfirm={remove}
+      >
+        Remove this phone
+      </ConfirmButton>
     </Card>
   )
 }
@@ -235,51 +177,39 @@ function InvitePanel({ onSignedOut }: { onSignedOut: () => void }) {
               open on the phone that minted it, and the address belongs on the
               other one.
             */}
-            <input
+            <Input
               readOnly
+              aria-label="The invitation link"
               value={invitation.url}
               onFocus={(e) => e.currentTarget.select()}
-              className="w-full rounded-lg border border-neutral-300 bg-neutral-50 px-3 py-3 font-mono text-xs"
+              className="w-full bg-neutral-50 font-mono sm:text-xs"
             />
 
             <div className="flex flex-col gap-2 sm:flex-row">
               <CopyButton text={invitation.url} />
-              <button
-                type="button"
-                onClick={() => setInvitation(null)}
-                className="rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
-              >
-                Done
-              </button>
+              <Button onClick={() => setInvitation(null)}>Done</Button>
             </div>
           </>
         ) : (
           <>
             <p className="text-sm text-neutral-600">
-              Creates a one-time link that enrols one more phone. Anyone who opens it can sign in
-              from then on, so send it the way you would send a key.
+              Makes a link that lets one more phone sign in. It works once, but whoever opens it can
+              sign in from then on, so pass it on as carefully as you would a key.
             </p>
 
             {error && <ErrorNote error={error} />}
 
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium">Whose phone is it?</span>
-              <input
+            <Field label="Whose phone is it?">
+              <Input
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder="New phone"
-                className="rounded-lg border border-neutral-300 px-3 py-3"
               />
-            </label>
+            </Field>
 
-            <button
-              type="button"
-              onClick={submit}
-              disabled={working}
-              className="self-start rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
-            >
+            <Button kind="primary" onClick={submit} disabled={working}>
               {working ? 'Creating…' : 'Create an invitation'}
-            </button>
+            </Button>
           </>
         )}
       </Card>
@@ -298,18 +228,16 @@ function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
 
   return (
-    <button
-      type="button"
+    <Button
       onClick={() => {
         navigator.clipboard?.writeText(text).then(
           () => setCopied(true),
           () => setCopied(false),
         )
       }}
-      className="rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
     >
       {copied ? 'Copied' : 'Copy the link'}
-    </button>
+    </Button>
   )
 }
 
@@ -320,7 +248,7 @@ function DeviceRow({ device }: { device: Device }) {
         <p className="font-medium">
           {device.label}
           {device.current && (
-            <span className="ml-2 rounded bg-neutral-900 px-2 py-0.5 text-xs font-medium text-white">
+            <span className="ml-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700">
               This phone
             </span>
           )}
@@ -348,7 +276,6 @@ function DeviceRow({ device }: { device: Device }) {
  * so before it does.
  */
 function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
-  const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
@@ -364,46 +291,20 @@ function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
     }
   }
 
-  if (!confirming) {
-    return (
-      <>
-        {error && <ErrorNote error={error} />}
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className="self-start rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
-        >
-          Sign out every phone
-        </button>
-      </>
-    )
-  }
-
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm text-neutral-600">
-        This ends every session, including this one. Your phones keep their passkeys and can sign
-        straight back in.
-      </p>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <button
-          type="button"
-          onClick={submit}
-          disabled={working}
-          className="rounded-lg bg-red-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
-        >
-          {working ? 'Signing out…' : 'Yes, sign out everywhere'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setConfirming(false)}
-          disabled={working}
-          className="rounded-lg border border-neutral-300 px-4 py-3 text-sm font-medium"
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
+    <>
+      {error && <ErrorNote error={error} />}
+      <ConfirmButton
+        confirm="Yes, sign out everywhere"
+        consequence="This signs out every phone, this one included. Your phones can still sign straight back in."
+        keep="Cancel"
+        working={working}
+        workingLabel="Signing out…"
+        onConfirm={submit}
+      >
+        Sign out every phone
+      </ConfirmButton>
+    </>
   )
 }
 
@@ -475,28 +376,18 @@ function NotificationsPanel() {
           </p>
         ) : settings.data && !settings.data.configured ? (
           <p className="text-sm text-neutral-600">
-            No notification keys are configured on this server, so there is nothing to subscribe
-            to. Run <code className="font-mono">bealhouse vapid</code> and set the two keys it
-            prints.
+            Notifications are not switched on for this website yet. Whoever looks after the website
+            can turn them on.
           </p>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={toggle}
-              disabled={working || here.loading}
-              className={`rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-60 ${
-                here.data
-                  ? 'border border-neutral-300 bg-white text-neutral-900'
-                  : 'bg-neutral-900 text-white'
-              }`}
-            >
+            <Button onClick={toggle} disabled={working || here.loading}>
               {working
                 ? 'Just a moment…'
                 : here.data
                   ? 'Turn off on this phone'
                   : 'Turn on for this phone'}
-            </button>
+            </Button>
 
             {settings.data && (
               <span className="text-sm text-neutral-600">

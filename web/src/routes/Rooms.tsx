@@ -79,7 +79,7 @@ function Card({ room }: { room: RoomCard }) {
 
       <p className="text-sm text-neutral-600">
         Sleeps {room.maxOccupancy}
-        {room.view && ` · ${room.view}`}
+        {room.view && `\u00a0· ${room.view}`}
       </p>
 
       {room.description && (

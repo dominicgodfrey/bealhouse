@@ -115,3 +115,20 @@ func sampleValues(p any) []string {
 func htmlEscaped(s string) string {
 	return strings.NewReplacer("&", "&amp;", "'", "&#39;", "<", "&lt;", ">", "&gt;", `"`, "&#34;").Replace(s)
 }
+
+// The footer prints the site as its host, and the text part does not repeat
+// it in brackets beside itself, whether or not some other link in the message
+// happens to contain the same origin (UXEMAIL-3).
+func TestTheFooterSiteIsWrittenOnce(t *testing.T) {
+	for name, msg := range renderSamples(t, letterheadRenderer(t)) {
+		if strings.Contains(msg.Text, "example.test <https://example.test>") {
+			t.Errorf("%s: the footer's site is written twice:\n%s", name, msg.Text)
+		}
+		if !strings.Contains(msg.Text, "(603) 444-2661 · example.test\n") {
+			t.Errorf("%s: the footer's second line is not the telephone and the site:\n%s", name, msg.Text)
+		}
+	}
+	if got := plainText(`<p><a href="https://example.test/">example.test</a></p>`); got != "example.test\n" {
+		t.Errorf("plainText = %q", got)
+	}
+}

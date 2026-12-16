@@ -114,7 +114,7 @@ func (w *textWriter) walk(n *html.Node, annotate func(string) bool) {
 			w.children(n, annotate)
 			words := strings.TrimSpace(w.b.String()[start:])
 			href := attr(n, "href")
-			if annotate != nil && href != "" && href != words && annotate(href) {
+			if annotate != nil && href != "" && !sameAddress(href, words) && annotate(href) {
 				w.b.WriteString(" <" + href + ">")
 			}
 			return
@@ -191,6 +191,15 @@ func attr(n *html.Node, key string) string {
 		}
 	}
 	return ""
+}
+
+// sameAddress reports whether a link's words already are its address: the
+// href itself, or the href without its scheme and trailing slash, which is how
+// the footer prints the site ("thebealhouse.com"). Either way the reader of the
+// text part has the address, and a second copy in brackets is noise.
+func sameAddress(href, words string) bool {
+	bare := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(href, "https://"), "http://"), "/")
+	return words == href || words == bare
 }
 
 func isSpace(c byte) bool {

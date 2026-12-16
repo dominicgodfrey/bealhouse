@@ -15,15 +15,35 @@
   <p style="margin:0 0 16px 0;">Dear {{.Data.GuestName}},</p>
 
   <p style="margin:0 0 16px 0;">
-    We have sent <strong>{{.Data.Refunded}}</strong> back to the card you paid with, for
-    booking {{.Data.Code}} ({{.Data.Checkin}} to {{.Data.Checkout}}).
+    We have sent <strong>{{.Data.Refunded}}</strong> back to the card you paid with. Banks
+    usually take 5 to 10 business days to show it.
   </p>
+
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
+         style="margin:4px 0 20px 0;background-color:#e9dccf;border:1px solid #d3b9a8;border-radius:8px;">
+    <tr>
+      <td style="padding:12px 14px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+          <tr>
+            <td style="padding:4px 12px 4px 0;width:40%;vertical-align:top;white-space:nowrap;color:#66504b;">Reference</td>
+            <td style="padding:4px 0;vertical-align:top;"><strong>{{.Data.Code}}</strong></td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Arriving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkin}}</td>
+          </tr>
+          <tr>
+            <td style="padding:4px 12px 4px 0;vertical-align:top;white-space:nowrap;color:#66504b;">Leaving</td>
+            <td style="padding:4px 0;vertical-align:top;">{{.Data.Checkout}}</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 
   <p style="margin:0 0 16px 0;">
-    Banks usually take 5 to 10 business days to show it.
-  </p>
-
-  <p style="margin:0;">
     If you think anything here is wrong, reply and we will look into it.
   </p>
+
+  <p style="margin:0;">Warm regards,<br>The Beal House</p>
 {{end}}{{end}}

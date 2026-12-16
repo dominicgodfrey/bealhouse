@@ -161,6 +161,7 @@ func run(cfg config.Config) error {
 			LogoURL: cfg.EmailLogoURL,
 			SiteURL: cfg.SiteURL,
 			Phone:   phone,
+			Address: httpx.Address(),
 		}, db.New(pool))
 		if err != nil {
 			return err

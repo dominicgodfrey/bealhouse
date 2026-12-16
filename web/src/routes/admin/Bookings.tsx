@@ -1,22 +1,23 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import { fetchGuests, fetchStays, type GuestCard, type Stay } from '../../lib/console'
-import { formatShort, today } from '../../lib/dates'
+import { fetchGuests, fetchStays, type GuestCard } from '../../lib/console'
+import { formatDay, today } from '../../lib/dates'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import {
   Button,
+  ButtonLink,
   Card,
   Empty,
   Field,
   Input,
   Money,
-  MoneyLine,
   Screen,
   Section,
   Select,
-  StatusPill,
+  StayCard,
+  statusWords,
 } from './ui'
 
 /**
@@ -81,12 +82,13 @@ export function Bookings() {
 
   return (
     <Screen
-      title="Reservations"
-      subtitle="Paid against total on every row. A refused card is red."
+      // Named as the tab is, so the owner knows which screen they landed on.
+      title="Bookings"
+      subtitle="Each booking shows what has been paid so far. A card that was refused shows in red."
       actions={
-        <Link to="/admin/bookings/new">
-          <Button kind="primary">Take a booking</Button>
-        </Link>
+        <ButtonLink to="/admin/bookings/new" kind="primary">
+          Take a booking
+        </ButtonLink>
       }
     >
       <Search filter={filter} set={set} />
@@ -112,15 +114,15 @@ export function Bookings() {
       )}
       {guests.error && <ErrorNote error={guests.error} />}
 
-      {stays.loading && <Loading what="reservations" />}
+      {stays.loading && <Loading what="bookings" />}
       {stays.error && <ErrorNote error={stays.error} />}
 
       {searching && (stays.data?.length ?? 0) > 0 ? (
-        <Section title="Reservations">
-          {stays.data?.map((stay) => <StayRow key={stay.code} stay={stay} />)}
+        <Section title="Bookings">
+          {stays.data?.map((stay) => <StayCard key={stay.code} stay={stay} status />)}
         </Section>
       ) : (
-        !searching && stays.data?.map((stay) => <StayRow key={stay.code} stay={stay} />)
+        !searching && stays.data?.map((stay) => <StayCard key={stay.code} stay={stay} status />)
       )}
 
       {nothingAnywhere && <Empty>Nothing matches that: no bookings and nobody.</Empty>}
@@ -158,7 +160,7 @@ function GuestRow({ guest }: { guest: GuestCard }) {
 
       <p className="text-sm text-neutral-600">
         <Money cents={guest.lifetimeCents} /> collected
-        {guest.lastCheckout && ` · last here ${formatShort(guest.lastCheckout)}`}
+        {guest.lastCheckout && ` · last here ${formatDay(guest.lastCheckout)}`}
         {guest.notes > 0 && ` · ${guest.notes} ${guest.notes === 1 ? 'note' : 'notes'}`}
       </p>
     </Card>
@@ -178,7 +180,7 @@ function Search({
     <div className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-4">
       <Field
         label="Find a booking or a guest"
-        hint="A code, a name, an email address, a phone number. Returns both."
+        hint="A booking code, a name, an email address or a phone number."
       >
         <Input
           value={filter.q}
@@ -197,7 +199,7 @@ function Search({
 
       {open && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="From" hint="Stays touching this range.">
+          <Field label="From" hint="Shows stays that fall on any of these days.">
             <Input type="date" value={filter.from} onChange={(e) => set('from', e.target.value)} />
           </Field>
           <Field label="To">
@@ -206,10 +208,12 @@ function Search({
           <Field label="Status">
             <Select value={filter.status} onChange={(e) => set('status', e.target.value)}>
               <option value="">Any</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="pending">Pending</option>
-              <option value="cancelled">Cancelled</option>
-              <option value="expired">Expired</option>
+              {/* The same words as the badge on each booking. */}
+              {Object.entries(statusWords).map(([value, words]) => (
+                <option key={value} value={value}>
+                  {words}
+                </option>
+              ))}
             </Select>
           </Field>
 
@@ -219,37 +223,5 @@ function Search({
         </div>
       )}
     </div>
-  )
-}
-
-function StayRow({ stay }: { stay: Stay }) {
-  return (
-    <Card tone={stay.chargeFailed ? 'alarm' : 'plain'}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <Link
-          to={`/admin/bookings/${stay.code}`}
-          className="font-medium underline-offset-2 hover:underline"
-        >
-          {stay.guestName}
-        </Link>
-        <div className="flex items-center gap-2">
-          <StatusPill status={stay.status} />
-          <span className="font-mono text-xs text-neutral-500">{stay.code}</span>
-        </div>
-      </div>
-
-      <div className="text-sm text-neutral-600">
-        {formatShort(stay.checkin)} → {formatShort(stay.checkout)} · {stay.rooms || '-'} ·{' '}
-        {stay.guests} {stay.guests === 1 ? 'guest' : 'guests'}
-      </div>
-
-      <MoneyLine stay={stay} />
-
-      {stay.balanceChargeOn && stay.status === 'confirmed' && !stay.chargeFailed && (
-        <p className="text-sm text-neutral-500">
-          Balance comes off the card on {formatShort(stay.balanceChargeOn)} at 12pm
-        </p>
-      )}
-    </Card>
   )
 }
