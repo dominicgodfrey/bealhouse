@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import {
+  ApiError,
   cancelBooking,
   confirmationPdfUrl,
   fetchManagedBooking,
@@ -28,10 +29,15 @@ export function Manage() {
   const [params] = useSearchParams()
   const token = params.get('t') ?? ''
 
-  const managed = useAsync(() => fetchManagedBooking(code, token), [code, token])
+  // Bumped to read the booking again when a cancel was refused because the
+  // figures on the page had gone out of date.
+  const [version, setVersion] = useState(0)
+  const managed = useAsync(() => fetchManagedBooking(code, token), [code, token, version])
   const [cancelled, setCancelled] = useState<RefundPreview | null>(null)
 
-  if (managed.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
+  // Not while reading it again: the page stays, and the cancel panel keeps the
+  // note saying why the figures moved.
+  if (managed.loading && !managed.data) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
   if (managed.error) return <Layout title="Your booking"><ErrorNote error={managed.error} /></Layout>
   if (!managed.data) return null
 
@@ -102,6 +108,7 @@ export function Manage() {
             token={token}
             refund={refund}
             onCancelled={setCancelled}
+            onStale={() => setVersion((v) => v + 1)}
           />
         )}
 
@@ -125,11 +132,14 @@ function CancelPanel({
   token,
   refund,
   onCancelled,
+  onStale,
 }: {
   code: string
   token: string
   refund: RefundPreview
   onCancelled: (r: RefundPreview) => void
+  /** The server refused because this page is out of date: read it again. */
+  onStale: () => void
 }) {
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
@@ -141,7 +151,25 @@ function CancelPanel({
     try {
       onCancelled(await cancelBooking(code, token, refund.refundCents))
     } catch (err) {
-      setError(err instanceof Error ? err : new Error('The booking could not be cancelled'))
+      if (err instanceof ApiError && err.status === 409) {
+        // The refund moved since the page loaded (the clock crossed into the
+        // last seven days, or the inn sent a refund), or the stay stopped being
+        // cancellable. The server's own sentence says to reload; doing that for
+        // the guest puts the current figures here, and taking the confirmation
+        // away means the new amount is read before it can be agreed to. Before,
+        // the old figure stayed and every further press was refused the same
+        // way (SWEEPWEB-4).
+        setConfirming(false)
+        setError(
+          new Error(
+            'Nothing has been cancelled. What cancelling refunds has changed since this page ' +
+              'was opened, and the figures here are the current ones.',
+          ),
+        )
+        onStale()
+      } else {
+        setError(err instanceof Error ? err : new Error('The booking could not be cancelled'))
+      }
     } finally {
       setWorking(false)
     }
@@ -222,8 +250,19 @@ function CancelPanel({
  * nothing.
  */
 function Cancelled({ refund }: { refund: RefundPreview }) {
+  // The button that was pressed has gone with its panel. Focus comes here, and
+  // the note is a status, so a screen reader says the stay is cancelled rather
+  // than nothing at all (SWEEPWEB-4).
+  const note = useRef<HTMLParagraphElement>(null)
+  useEffect(() => note.current?.focus(), [])
+
   return (
-    <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+    <p
+      ref={note}
+      role="status"
+      tabIndex={-1}
+      className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900 outline-none"
+    >
       Your booking is cancelled.{' '}
       {refund.refundCents > 0
         ? `${formatCents(refund.refundCents)} is on its way back to the card you paid with; it usually takes a few days to appear.`
