@@ -59,7 +59,10 @@ export function DietBadges({ item }: { item: MenuItem }) {
       {marks.map((d) => (
         <span
           key={d.key}
-          className={`inline-flex h-5 min-w-5 items-center justify-center rounded px-1 text-[10px] font-semibold ring-1 ring-inset ${d.className}`}
+          // font-sans: these sit inside the dish's heading, which is set in
+          // the display serif, so the letters on a dish and the same letters
+          // in the key below were two different typefaces.
+          className={`inline-flex h-5 min-w-5 items-center justify-center rounded px-1 font-sans text-[10px] font-semibold ring-1 ring-inset ${d.className}`}
         >
           {/*
             The letters are decorative once the full label is read out, so a

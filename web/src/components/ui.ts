@@ -65,3 +65,22 @@ export const quietLink =
 export const fieldInput =
   'w-full rounded-lg border border-neutral-400 bg-white px-3 py-3 text-base outline-none ' +
   'focus:border-neutral-900 focus:ring-2 focus:ring-neutral-900'
+
+/**
+ * A booking reference in a sentence: "BH-8GFGFN".
+ *
+ * Set in the site's own face, not the browser's monospace, which on most
+ * machines is a different typeface at a different height and spaced the
+ * hyphen out into "BH - 8GFGFN". The alphabet has no I, O, 0 or 1, so nothing
+ * in it needs a slashed zero to be read out over the phone.
+ */
+export const reference = 'font-medium tracking-wide text-neutral-900 tabular-nums'
+
+/**
+ * A list run into a line — "Wifi · Shower · Bathtub" — that never starts a
+ * line with its separator: the space before each dot does not break, so a
+ * wrap comes after it instead.
+ */
+export function joinList(items: readonly string[]): string {
+  return items.join(' · ')
+}

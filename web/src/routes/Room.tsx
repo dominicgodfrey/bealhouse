@@ -58,7 +58,7 @@ export function Room() {
             how the room gets booked, and both read worse centred.
           */}
           <header className="flex flex-col items-center gap-2 text-center">
-            <h1 className="text-3xl font-semibold tracking-tight">{room.data.name}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{room.data.name}</h1>
             {room.data.view && <p className="text-neutral-600">{room.data.view}</p>}
           </header>
 

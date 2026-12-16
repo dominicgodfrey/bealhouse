@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { Field as SharedField } from '../components/Field'
-import { buttonPrimary, fieldInput, inlineLink, quietLink } from '../components/ui'
+import { buttonPrimary, fieldInput, inlineLink, quietLink, reference } from '../components/ui'
 import { ApiError, createBooking, fetchRoom, type RoomDetail } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
@@ -108,7 +108,7 @@ function ConfirmForm({
         </h1>
         <p className="text-neutral-600">
           {room.name} for {formatLong(stay.checkin)} to {formatLong(stay.checkout)} is under
-          booking reference <span className="font-mono font-medium">{ours}</span>. Your booking
+          booking reference <span className={reference}>{ours}</span>. Your booking
           shows where it stands and how to pay for it.
         </p>
         <Link

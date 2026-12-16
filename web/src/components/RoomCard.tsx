@@ -1,10 +1,10 @@
 import { Link } from 'react-router'
 
 import type { Room, Stay } from '../lib/api'
-import { formatCents, formatCentsShort } from '../lib/money'
+import { formatCents } from '../lib/money'
 import { staySearch } from '../lib/stay'
 import { Photo } from './Photo'
-import { buttonPrimary, quietLink } from './ui'
+import { buttonPrimary, joinList, quietLink } from './ui'
 
 /**
  * One result.
@@ -30,7 +30,13 @@ export function RoomCard({ room, stay }: { room: Room; stay: Stay }) {
       />
 
       <div className="flex flex-1 flex-col gap-2">
-        <div className="flex items-start justify-between gap-4">
+        {/*
+          Name and price side by side from lg, where the card has the width.
+          Below that they stack: on a phone, side by side, the view was
+          squeezed into a column two words wide and the tax note broke over
+          three lines with "(8.5%)" alone on the last.
+        */}
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
           <div>
             <h2 className="text-lg font-medium">
               <Link to={`/rooms/${room.slug}?${query}`} className="hover:underline">
@@ -40,8 +46,10 @@ export function RoomCard({ room, stay }: { room: Room; stay: Stay }) {
             {room.view && <p className="text-sm text-neutral-500">{room.view}</p>}
           </div>
 
-          <div className="text-right">
-            <p className="text-lg font-medium">{formatCentsShort(room.quote.totalCents)}</p>
+          {/* The exact total, cents and all, on every card: "$651" under
+              "$813.75" read as two kinds of figure in one list. */}
+          <div className="tabular-nums lg:text-right">
+            <p className="text-lg font-medium">{formatCents(room.quote.totalCents)}</p>
             <p className="text-xs text-neutral-500">
               total incl. {formatCents(room.quote.taxCents)} NH Meals &amp; Rooms tax (
               {room.quote.taxRatePercent}%)
@@ -50,11 +58,11 @@ export function RoomCard({ room, stay }: { room: Room; stay: Stay }) {
         </div>
 
         <p className="text-sm text-neutral-600">
-          Sleeps {room.maxOccupancy} · {describeBeds(room)}
+          Sleeps {room.maxOccupancy}&nbsp;· {describeBeds(room)}
         </p>
 
         {room.amenities.length > 0 && (
-          <p className="text-sm text-neutral-600">{room.amenities.join(' · ')}</p>
+          <p className="text-sm text-neutral-600">{joinList(room.amenities)}</p>
         )}
 
         <div className="mt-auto flex items-center gap-3 pt-2">

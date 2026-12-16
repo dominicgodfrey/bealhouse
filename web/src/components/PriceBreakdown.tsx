@@ -20,8 +20,10 @@ type Props = {
 export function PriceBreakdown({ quote, nightlyCents, checkin, payment }: Props) {
   const flat = nightlyCents.every((cents) => cents === nightlyCents[0])
 
+  // tabular-nums: these are columns of money, and Karla's default figures are
+  // proportional, so the totals did not line up under the lines above them.
   return (
-    <div className="flex flex-col gap-2 text-sm">
+    <div className="flex flex-col gap-2 text-sm tabular-nums">
       <Row
         label={
           flat && nightlyCents.length > 0

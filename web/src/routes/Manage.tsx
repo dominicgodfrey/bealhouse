@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
-import { buttonDanger, buttonSecondary, quietLink } from '../components/ui'
+import { buttonDanger, buttonSecondary, quietLink, reference } from '../components/ui'
 import {
   ApiError,
   cancelBooking,
@@ -57,7 +57,7 @@ export function Manage() {
         <header className="flex flex-col gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">Your booking</h1>
           <p className="text-sm text-neutral-600">
-            Booking reference <span className="font-mono font-medium">{booking.code}</span>
+            Booking reference <span className={reference}>{booking.code}</span>
           </p>
         </header>
 
@@ -75,7 +75,7 @@ export function Manage() {
           <div>
             <h2 className="font-medium">{room?.name}</h2>
             <p className="text-sm text-neutral-600">
-              {formatLong(booking.checkin)} → {formatLong(booking.checkout)} · {booking.nights}{' '}
+              {formatLong(booking.checkin)} → {formatLong(booking.checkout)}&nbsp;· {booking.nights}{' '}
               {booking.nights === 1 ? 'night' : 'nights'}
             </p>
             <p className="text-sm text-neutral-600">
@@ -180,7 +180,7 @@ function CancelPanel({
     <section className="flex flex-col gap-3 rounded-lg border border-sienna-line bg-sienna p-4">
       <h2 className="font-medium">Cancel this booking</h2>
 
-      <dl className="flex flex-col gap-1 text-sm">
+      <dl className="flex flex-col gap-1 text-sm tabular-nums">
         <Row label="Paid so far" value={formatCents(refund.paidCents)} />
         {/* Only when something has gone back already, such as a goodwill
             refund: without it the rows do not add up and the guest is left

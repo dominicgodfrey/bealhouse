@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
-import { buttonPrimary, quietLink } from '../components/ui'
+import { buttonPrimary, quietLink, reference } from '../components/ui'
 import {
   ApiError,
   devPay,
@@ -123,7 +123,7 @@ export function Pay() {
         <header className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Payment</h1>
           <p className="text-sm text-neutral-600">
-            Booking reference <span className="font-mono font-medium">{code}</span> ·{' '}
+            Booking reference <span className={reference}>{code}</span> ·{' '}
             <span className="font-medium text-neutral-900">
               {formatCents(payment.amountCents)}
             </span>{' '}

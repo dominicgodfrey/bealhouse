@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
-import { buttonPrimary, quietLink } from '../components/ui'
+import { buttonPrimary, quietLink, reference } from '../components/ui'
 import { ApiError, fetchBooking, serverNow, type Booking } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { staySearch } from '../lib/stay'
@@ -70,7 +70,7 @@ export function Held() {
         <header className="flex flex-col gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">{heading(held, awaitingWebhook)}</h1>
           <p className="text-sm text-neutral-600">
-            Booking reference <span className="font-mono font-medium">{held.code}</span>
+            Booking reference <span className={reference}>{held.code}</span>
           </p>
         </header>
 
@@ -143,7 +143,7 @@ export function Held() {
           <div>
             <h2 className="font-medium">{room?.name}</h2>
             <p className="text-sm text-neutral-600">
-              {formatLong(held.checkin)} → {formatLong(held.checkout)} · {held.nights}{' '}
+              {formatLong(held.checkin)} → {formatLong(held.checkout)}&nbsp;· {held.nights}{' '}
               {held.nights === 1 ? 'night' : 'nights'}
             </p>
             <p className="text-sm text-neutral-600">
@@ -282,7 +282,7 @@ function Countdown({ expiresAt }: { expiresAt?: string }) {
   return (
     <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm">
       Held for{' '}
-      <span className="font-mono font-medium">
+      <span className="font-medium tabular-nums">
         {minutes}:{String(seconds).padStart(2, '0')}
       </span>{' '}
       <span className="text-neutral-600">and nobody else can book it in the meantime.</span>
