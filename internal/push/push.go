@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
@@ -107,11 +108,24 @@ type VAPID struct {
 	Subject string
 }
 
+// sendTimeout is the most one delivery may take, answer included. A variable so
+// the test of a push service that never answers need not wait the whole of it.
+var sendTimeout = 15 * time.Second
+
 func (v VAPID) Send(ctx context.Context, sub Subscription, n Notification) error {
 	body, err := json.Marshal(n)
 	if err != nil {
 		return fmt.Errorf("push: encoding the notification: %w", err)
 	}
+
+	// Bounded here rather than left to the caller's context, for the reason
+	// email.Resend bounds its own client: this runs inside a job, the runner
+	// runs one at a time, and the library's default client has no timeout. A
+	// push service that accepts the connection and then says nothing must cost
+	// this notification a retry, not stall the hold sweeper and every charge
+	// and email queued behind it (SWEEP-1).
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
 
 	resp, err := webpush.SendNotificationWithContext(ctx, body, &webpush.Subscription{
 		Endpoint: sub.Endpoint,

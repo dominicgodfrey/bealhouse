@@ -106,6 +106,13 @@ func NewRouter(d Deps) http.Handler {
 	// Anything served under a host that is not SITE_URL's — the staging
 	// address once the site has moved — is marked noindex (offsite.go).
 	r.Use(noindexOffSite(d.SiteURL))
+	// A HEAD is answered by the GET route at the same address (SWEEP-7).
+	// Without this only the SPA fallback answered HEAD; every route registered
+	// with Get — /api/health, robots.txt, sitemap.xml, llms.txt, /media — gave
+	// 405, which an uptime monitor probing with HEAD reports as the site being
+	// down. The GET handler runs as usual and net/http drops the body. The
+	// same-site guards already count HEAD as a read, so no write is reachable.
+	r.Use(middleware.GetHead)
 
 	// A slow or stuck handler must not hold a connection forever. Shorter than
 	// the server's WriteTimeout so the handler is the thing that gives up, and

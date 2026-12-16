@@ -48,6 +48,19 @@ const (
 	backoffCap = time.Hour
 )
 
+// jobDeadline is how long one handler may run before its context is cancelled
+// (SWEEP-2). The lease, because that is already this package's statement of
+// how long a job should take, and past it the row is claimable again anyway.
+//
+// It exists because the runner runs one job at a time: a handler stuck on a
+// call with no deadline of its own would otherwise hold the hold sweeper, the
+// balance charges, refunds and every email behind it until the next restart.
+// Cutting it off is the same thing a shutdown does mid-job, which every
+// handler here already survives — a charge or a refund retried under its
+// idempotency key, a transaction rolled back. A variable so the test need not
+// wait five minutes.
+var jobDeadline = Lease
+
 // Handler does one job's work.
 //
 // It must be safe to run twice: leases lapse, processes die between finishing
@@ -201,6 +214,8 @@ func run(ctx context.Context, fn Handler, payload []byte) (err error) {
 			err = fmt.Errorf("panic: %v\n%s", p, debug.Stack())
 		}
 	}()
+	ctx, cancel := context.WithTimeout(ctx, jobDeadline)
+	defer cancel()
 	return fn(ctx, payload)
 }
 

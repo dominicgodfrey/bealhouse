@@ -232,7 +232,10 @@ func (s *Store) Save(r io.Reader) (string, error) {
 		return "", ErrNotAnImage
 	}
 
-	canonical := fit(source)
+	// Turned the right way up after scaling rather than before, so the copy
+	// that turning takes is of the smaller picture. Scaling only looks at the
+	// longest side, which turning does not change (orient.go).
+	canonical := upright(fit(source), orientation(raw))
 	encoded, err := encodeJPEG(canonical)
 	if err != nil {
 		return "", err

@@ -446,3 +446,57 @@ func TestAPeriodicJobRecoversFromOneFailureAtItsOwnPace(t *testing.T) {
 		t.Errorf("after many failures the next run is %.0fs away, want no more than the 900s interval", delay)
 	}
 }
+
+// A handler that never returns must cost its own job a retry, not the queue
+// (SWEEP-2).
+//
+// One runner works through the queue one job at a time, so a handler stuck on
+// a network call with no deadline of its own — a push service that never
+// answers, a lock that is never released — used to stop the hold sweeper, the
+// balance charges, refunds and every email behind it until the next restart.
+// The lease already says how long a job may take; past it the job is cut off
+// and retried like any other failure.
+func TestAJobThatNeverFinishesIsCutOffAndRetried(t *testing.T) {
+	ctx, q, tx := setup(t)
+
+	old := jobDeadline
+	jobDeadline = 200 * time.Millisecond
+	defer func() { jobDeadline = old }()
+
+	r := New(q)
+	r.Handle("test.stuck", func(jobCtx context.Context, _ []byte) error {
+		select {
+		case <-jobCtx.Done():
+			return jobCtx.Err()
+		case <-time.After(10 * time.Second):
+			return nil
+		}
+	})
+
+	if _, err := Enqueue(ctx, q, Job{Kind: "test.stuck"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	start := time.Now()
+	if ran, err := r.Once(ctx); err != nil || !ran {
+		t.Fatalf("ran=%v err=%v", ran, err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the runner waited %v on a job that never finishes", took)
+	}
+
+	var attempts int32
+	var lastError string
+	var runAt time.Time
+	if err := tx.QueryRow(ctx,
+		"SELECT attempts, last_error, run_at FROM jobs WHERE kind = 'test.stuck'",
+	).Scan(&attempts, &lastError, &runAt); err != nil {
+		t.Fatalf("reading the job back: %v", err)
+	}
+	if attempts != 1 || !strings.Contains(lastError, "deadline") {
+		t.Errorf("attempts = %d, last_error = %q; want one attempt cut off at its deadline", attempts, lastError)
+	}
+	if !runAt.After(time.Now()) {
+		t.Error("a job cut off at its deadline is runnable again immediately; it should back off")
+	}
+}
