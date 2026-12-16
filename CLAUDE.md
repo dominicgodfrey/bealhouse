@@ -315,7 +315,7 @@ owner, and a stale line in it is a job nobody does or one they do twice.
 
 **Email copy** (`internal/email/templates/`) shipped blank on the same reasoning
 and no longer does: the owner asked for a starting point rather than empty
-files, so all eight (the T-8 warning withdrawn, the owner's refused-balance notice added) carry real sentences. **They are written to be edited,
+files, so all ten (the T-8 warning withdrawn; the owner's refused-balance notice, the refund-sent letter and the owner's refund-failed notice added) carry real sentences. **They are written to be edited,
 not to be shipped unread** — the owner's own words replace them from the console,
 and the shipped file is what stands in until they do. Each keeps the branch that
 carries its meaning (the confirmation says nothing about a balance on a stay paid
@@ -323,6 +323,22 @@ in full), every body is wrapped in `{{if .Data}}`, and every subject keeps liter
 text *outside* that guard, because `Names()` renders every one against nil as a
 smoke test and a subject that came out empty would send that way. The shared
 layout is still not copy and still not editable.
+
+**Every message has one shape** *(2026-12-16, UXEMAIL-3)*: a guest letter is
+the greeting, what happened, the stay in a panel (the site's booking panel,
+`#e9dccf` with a `#d3b9a8` edge, its rows Reference, Room, Arriving, Leaving,
+Nights and money where the payload has them), what to do next, at most one
+button (ink `#33201c` with paper text, the site's primary button) with its
+address written under it, and "Warm regards, The Beal House". A notice to the
+inn is a bold headline and the same panel, no greeting. Labels and small print
+are the site's `#66504b`, never a Tailwind stone grey (those were under AA).
+Dates are rows, not an arrow: "a → b (2 nights)" wrapped mid-date at phone
+width. `shape_test.go` and `layout_test.go` hold all of this for every message
+and branch, including that the shipped copy saved unchanged from the editor
+sends the identical message. **The styles are repeated inline in each
+template on purpose** — the owner edits one template as plain HTML, so nothing
+shared can reach into it — and copy an owner saved before this keeps its older
+look until it is reset or re-saved.
 
 **And the copy is editable data, not just a file.** A row in `email_templates`
 overrides the shipped template for one message; no row means the shipped one, so
@@ -830,7 +846,7 @@ only the last two steps need one.
   "charged tomorrow" email was withdrawn in 2026-12 at the owner's request; the
   confirmation email, the held page and the policies state the date and time
   instead. `bookings.balance_warned_at` is left in place, unused.
-- `internal/email` renders the eight messages and queues them as `email.send` jobs.
+- `internal/email` renders the ten messages and queues them as `email.send` jobs.
   **Never send inline** — the queue is the outbox, and its retry is why a Resend
   outage delays a confirmation instead of failing the booking that earned it.
   `Resend` implements `Sender` over plain `net/http` — one endpoint, one JSON

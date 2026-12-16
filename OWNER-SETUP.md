@@ -182,9 +182,9 @@ the inn's current site:
   lists only names and distances — so they are the rows most worth the owner's
   eye. An entry with no sentence shows as a name and a distance.
 
-### 7. The eight emails — `/admin/email`
+### 7. The ten emails — `/admin/email`
 
-**All eight are written and will send as they are.** They are a starting point
+**All ten are written and will send as they are.** They are a starting point
 written to be edited, not finished copy — read them in the inn's voice and change
 what does not sound like the inn.
 
@@ -198,6 +198,15 @@ what does not sound like the inn.
 | Cancellation refund | when a stay is cancelled, refund or not |
 | Checkout reminder | 7am on the morning a guest leaves |
 | Payment request | when a phone booking, or a stay whose card was refused, is emailed a link to pay |
+| Refund sent | when a refund made from the console (a goodwill or partial one, or a second payment sent back) reaches the card processor |
+| Owner refund failed | the inn's own notice that a refund came back undelivered; the guest is not told |
+
+Every letter to a guest has the same shape, and an edit reads best if it keeps
+it: "Dear …", what happened, the stay in a shaded panel (reference, dates and
+any money), what to do next, at most one button, and "Warm regards, The Beal
+House". The inn's own notices are a bold headline and the same panel. The
+letterhead and the footer (address, telephone, website) are added to every
+message and are not part of what is edited.
 
 - **Press Preview before saving.** It renders the draft — the words currently in
   the box, not the saved ones — against a made-up booking called Sample Guest, so
@@ -244,7 +253,7 @@ without the owner deciding to.
 - [ ] Descriptions for the six rooms without one (§2)
 - [ ] Photographs for Back Lavender and Flume Suite (§3)
 - [ ] A sentence for the home page's search-engine description (§6)
-- [ ] A read of the eight emails (§7)
+- [ ] A read of the ten emails (§7)
 - [ ] Settings confirmed, especially the tax rate and the check-in/out times (§8)
 - [ ] **A second phone enrolled** at `/admin/account`. One enrolled phone is a
       lockout waiting to happen — if it is lost, getting back in needs somebody
