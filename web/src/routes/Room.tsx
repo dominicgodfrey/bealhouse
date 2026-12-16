@@ -43,7 +43,7 @@ export function Room() {
           says the same thing in words and offers the rooms that do exist. */}
       {room.error instanceof ApiError && room.error.status === 404 ? (
         <NotFoundNote
-          heading="We couldn't find that room"
+          heading="We could not find that room"
           text="It may have been renamed, or the address may have a typo in it."
         />
       ) : (

@@ -52,7 +52,7 @@ export function Restaurant() {
 
         {menu.data?.length === 0 && (
           <p className="rounded-lg border border-dashed border-neutral-300 px-6 py-10 text-center text-neutral-500">
-            The menu isn’t up yet. To ask about the restaurant, call the inn at{' '}
+            The menu is not up yet. To ask about the restaurant, call the inn at{' '}
             <a href={inn.phoneHref} className={`whitespace-nowrap ${inlineLink}`}>
               {inn.phone}
             </a>

@@ -266,7 +266,7 @@ function CardForm({ code, onLoadError }: { code: string; onLoadError: () => void
       // Thrown rather than returned when the request to Stripe never got
       // there. Left uncaught, the button stayed on "Working…" for good.
       setError(
-        "We couldn't reach the card processor. Check your connection and try again; " +
+        "We could not reach the card processor. Check your connection and try again; " +
           'if your card was charged, your confirmation email will say so.',
       )
     }
@@ -286,7 +286,7 @@ function CardForm({ code, onLoadError }: { code: string; onLoadError: () => void
         disabled={!stripe || submitting}
         className={buttonPrimary}
       >
-        {submitting ? 'Working…' : 'Pay and confirm'}
+        {submitting ? 'Processing payment…' : 'Pay and confirm'}
       </button>
 
       <p className="text-xs text-neutral-500">

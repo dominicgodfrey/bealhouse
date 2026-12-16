@@ -101,8 +101,8 @@ export function DietKey() {
       </ul>
 
       <p className="max-w-prose text-sm text-neutral-500">
-        Please tell us about any allergies or dietary restrictions you may have, we will do our
-        best to accommodate you.
+        Please tell us about any allergies or dietary restrictions you may have, and we will do
+        our best to accommodate you.
       </p>
     </div>
   )

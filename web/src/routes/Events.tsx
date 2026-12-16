@@ -40,7 +40,7 @@ export function Events() {
         */}
         {copy.data && <Gallery photos={fromPagePhotos(copy.data.photos)} eager />}
 
-        {events.loading && <Loading what="what's on" />}
+        {events.loading && <Loading what="the events" />}
         {events.error && <ErrorNote error={events.error} />}
 
         {events.data && events.data.length > 0 && (
@@ -179,7 +179,7 @@ function InquiryForm() {
         <h2 className="text-2xl font-semibold tracking-tight">Tell us about it</h2>
         <p className="max-w-prose text-sm text-neutral-600">
           A rough date and a rough number is enough to start. Nothing here books anything or takes a
-          payment, we'll read it and write back as soon as we can.
+          payment. We will read it and write back as soon as we can.
         </p>
       </div>
 

@@ -51,7 +51,7 @@ export function Held() {
     return (
       <Layout title="Booking not found">
         <NotFoundNote
-          heading="We couldn't find that booking"
+          heading="We could not find that booking"
           text="The booking reference in the address may have a typo in it."
         />
       </Layout>
