@@ -290,7 +290,9 @@ func run(cfg config.Config) error {
 		// ReadTimeout bounds the body as well as the headers, so a client that
 		// trickles a request one byte at a time cannot hold a goroutine open
 		// indefinitely. Longer than WriteTimeout, which is what actually ends
-		// a slow upload; this is the backstop for a body that never finishes.
+		// a slow request; this is the backstop for a body that never finishes.
+		// The one exception is the owner's photograph upload, which moves both
+		// deadlines for itself once the session has been checked (SWEEP-4).
 		ReadTimeout:  60 * time.Second,
 		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  60 * time.Second,

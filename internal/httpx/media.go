@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"bealhouse/internal/media"
 )
@@ -25,8 +26,24 @@ import (
 // It returns a path and nothing else. Attaching it to a room is a separate save,
 // so an upload that the owner then changes their mind about leaves a file nobody
 // references rather than a half-edited room.
+// uploadWindow is how long one upload may take to arrive and be answered: the
+// 25 MB limit over a connection of about a megabit, with room to spare.
+const uploadWindow = 5 * time.Minute
+
 func uploadPhoto(store *media.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// A longer window than the server gives anything else (SWEEP-4). Its
+		// read and write timeouts are short so an anonymous caller cannot hold
+		// a connection by trickling bytes, but the write deadline starts when
+		// the headers arrive: a phone photograph over slow Wi-Fi arrived whole
+		// and then could not be answered, and the console said it failed. This
+		// runs behind the session, so only a signed-in owner gets the longer
+		// window. Errors ignored: a writer that cannot move its deadlines
+		// simply keeps the server's.
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(time.Now().Add(uploadWindow))
+		_ = rc.SetWriteDeadline(time.Now().Add(uploadWindow))
+
 		// The whole request is bounded before the multipart parser reads any
 		// of it. The size check on the part below runs only after the parser
 		// has spooled the entire body to disk, so on its own it bounds nothing
