@@ -13,6 +13,9 @@ on:
   push:
     branches: [ux-shots]
 
+permissions:
+  contents: write
+
 env:
   DATABASE_URL: postgres://bealhouse:bealhouse@localhost:5432/bealhouse?sslmode=disable
 
@@ -79,6 +82,16 @@ jobs:
         env:
           SHOTS: "1"
         run: cd web && npx playwright test e2e/shots.spec.ts
+
+      - name: Commit the pictures to a results branch
+        if: always()
+        run: |
+          git config user.name "Sol"
+          git config user.email "dominicgodfrey@brandeis.edu"
+          git checkout -B ux-shots-results
+          git add -f web/shots
+          git commit -q -m "Screenshots from run ${{ github.run_id }}" || true
+          git push -f origin ux-shots-results
 
       - name: Upload
         if: always()
