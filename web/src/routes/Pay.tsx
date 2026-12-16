@@ -4,11 +4,19 @@ import { loadStripe } from '@stripe/stripe-js/pure'
 // side-effecting import the line above exists to avoid. /pure exports the
 // function and not the types.
 import type { Stripe } from '@stripe/stripe-js'
-import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
-import { devPay, fetchBooking, openPayment, type Booking, type PaymentIntent } from '../lib/api'
+import {
+  ApiError,
+  devPay,
+  fetchBooking,
+  openPayment,
+  serverNow,
+  type Booking,
+  type PaymentIntent,
+} from '../lib/api'
 import { formatInnTime } from '../lib/dates'
 import { formatCents } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
@@ -40,11 +48,22 @@ import { useAsync } from '../lib/useAsync'
  */
 const stripeByKey = new Map<string, Promise<Stripe | null>>()
 
+/**
+ * Null when Stripe.js could not be fetched — offline, or a content blocker that
+ * stops js.stripe.com — rather than a rejection. `<Elements>` waits on this
+ * promise with no handler for a failure, so a rejection left the card form
+ * unrendered and the pay button greyed out for good, with nothing on the page
+ * to say why (SWEEPWEB-2). A failure is also forgotten, so trying again
+ * fetches again rather than replaying it.
+ */
 function stripeFor(publishableKey: string): Promise<Stripe | null> {
   const existing = stripeByKey.get(publishableKey)
   if (existing) return existing
 
-  const loading = loadStripe(publishableKey)
+  const loading = loadStripe(publishableKey).catch(() => {
+    stripeByKey.delete(publishableKey)
+    return null
+  })
   stripeByKey.set(publishableKey, loading)
   return loading
 }
@@ -71,7 +90,28 @@ export function Pay() {
   )
 
   if (page.loading) return <Layout title="Payment"><Loading what="the payment form" /></Layout>
-  if (page.error) return <Layout title="Payment"><ErrorNote error={page.error} /></Layout>
+  if (page.error) {
+    // A 409 is a booking that exists and cannot be paid now — already paid,
+    // or a hold that has run out — which is mostly met by pressing back from
+    // the bank, or reloading after paying. The booking's own page says which,
+    // so the guest is not left on a sentence with nowhere to go.
+    const known = page.error instanceof ApiError && page.error.status === 409
+    return (
+      <Layout title="Payment">
+        <div className="flex max-w-xl flex-col gap-4">
+          <ErrorNote error={page.error} />
+          {known && (
+            <Link
+              to={`/bookings/${code}`}
+              className="self-start text-sm text-neutral-600 underline underline-offset-4"
+            >
+              See your booking
+            </Link>
+          )}
+        </div>
+      </Layout>
+    )
+  }
   if (!page.data) return null
 
   const [payment, booking] = page.data
@@ -118,7 +158,10 @@ function HeldUntil({ booking }: { booking: Booking }) {
   if (booking.status !== 'pending') return null
 
   const expires = booking.holdExpiresAt
-  if (!expires || new Date(expires).getTime() <= Date.now()) {
+  // The server's clock, which set the expiry, as the hold page counts it: on a
+  // device running fast, Date.now() said the hold had run out beside a card
+  // form that would still have paid for it (P3-DATES-2, SWEEPWEB-5).
+  if (!expires || new Date(expires).getTime() <= serverNow()) {
     return (
       <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         This hold has run out. Reload to see whether the room is still free.
@@ -144,17 +187,56 @@ function CardPayment({ code, payment }: { code: string; payment: PaymentIntent }
     )
   }
 
+  return <CardElements code={code} payment={payment} />
+}
+
+function CardElements({ code, payment }: { code: string; payment: PaymentIntent }) {
+  // One promise for the life of the page: `<Elements>` takes its stripe prop
+  // once and warns if it changes.
+  const [stripe] = useState(() => stripeFor(payment.publishableKey))
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    stripe.then((loaded) => live && !loaded && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [stripe])
+
+  if (failed) return <CardFormDidNotLoad />
+
   return (
-    <Elements
-      stripe={stripeFor(payment.publishableKey)}
-      options={{ clientSecret: payment.clientSecret }}
-    >
-      <CardForm code={code} />
+    <Elements stripe={stripe} options={{ clientSecret: payment.clientSecret }}>
+      <CardForm code={code} onLoadError={() => setFailed(true)} />
     </Elements>
   )
 }
 
-function CardForm({ code }: { code: string }) {
+/**
+ * The card form could not be put on the page. Nothing has been charged — the
+ * form is what charges — and the hold is still running, so the useful things
+ * to say are those two and how to try again.
+ */
+function CardFormDidNotLoad() {
+  return (
+    <div role="alert" className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+      <p>
+        The card form did not load, so nothing has been charged. Check your connection, and if
+        your browser blocks content from other sites, allow js.stripe.com for this page.
+      </p>
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="self-start rounded-lg bg-neutral-900 px-4 py-2 font-medium text-white hover:bg-neutral-700"
+      >
+        Try again
+      </button>
+    </div>
+  )
+}
+
+function CardForm({ code, onLoadError }: { code: string; onLoadError: () => void }) {
   const stripe = useStripe()
   const elements = useElements()
   const [error, setError] = useState<string | null>(null)
@@ -170,26 +252,33 @@ function CardForm({ code }: { code: string }) {
     // On success the browser leaves for the card's bank and comes back to
     // return_url. Nothing after this line runs in that case, which is exactly
     // why the webhook — not this page — is what confirms the booking.
-    const result = await stripe.confirmPayment({
-      elements,
-      confirmParams: { return_url: `${window.location.origin}/bookings/${code}` },
-    })
+    try {
+      const result = await stripe.confirmPayment({
+        elements,
+        confirmParams: { return_url: `${window.location.origin}/bookings/${code}` },
+      })
 
-    // Only reached when the payment failed before leaving: a declined card, a
-    // form that did not validate. Stripe's own message is the useful one.
-    setError(result.error.message ?? 'That payment could not be completed.')
+      // Only reached when the payment failed before leaving: a declined card, a
+      // form that did not validate. Stripe's own message is the useful one.
+      setError(result.error.message ?? 'That payment could not be completed.')
+    } catch {
+      // Thrown rather than returned when the request to Stripe never got
+      // there. Left uncaught, the button stayed on "Working…" for good.
+      setError(
+        "We couldn't reach the card processor. Check your connection and try again; " +
+          'if your card was charged, your confirmation email will say so.',
+      )
+    }
     setSubmitting(false)
   }
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <PaymentElement />
+      <PaymentElement onLoadError={onLoadError} />
 
-      {error && (
-        <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
-        </p>
-      )}
+      {/* An alert, like every other error on the site: a declined card is the
+          one a guest most needs to hear about. */}
+      {error && <ErrorNote error={new Error(error)} />}
 
       <button
         type="submit"
@@ -239,11 +328,7 @@ function StandInPayment({ code }: { code: string }) {
         exists only in development.
       </p>
 
-      {error && (
-        <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
-        </p>
-      )}
+      {error && <ErrorNote error={new Error(error)} />}
 
       <button
         type="button"
