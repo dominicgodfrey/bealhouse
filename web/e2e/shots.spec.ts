@@ -34,12 +34,18 @@ import { stayFor, staySearch } from './support/window'
  * changes.
  *
  * **Rate limits.** The server limits by client address, and a run this size
- * would trip the booking and read allowances. On a loopback base URL every page
- * and API call gets its own 127.0.0.x address instead — all of 127/8 is
- * loopback on Linux and the server listens on every interface — so each starts
- * with a full allowance. Nothing is configured differently on the server.
+ * would trip the booking allowance (five holds, then one every six minutes)
+ * and the payment one. Every page and API call says it comes from its own
+ * address in X-Forwarded-For, which the server believes only with
+ * BEHIND_PROXY=true — the shots workflow sets it for its own throwaway server.
+ * Run by hand without it, the header is ignored and everything shares one
+ * bucket, so expect 429s past the first few holds.
  *
- * Bookings are made in the e2e window (support/window.ts), offsets 2 to 12, so
+ * (The first version gave each caller its own 127.0.0.x origin instead. That
+ * does nothing: Linux sends to any 127/8 address from 127.0.0.1, so the server
+ * saw one client throughout.)
+ *
+ * Bookings are made in the e2e window (support/window.ts), offsets 2 to 13, so
  * the global cleanup clears them. When CI is set it also books a few stays
  * around today so the console's Today and Calendar screens have something on
  * them; that is for the throwaway CI database only.
@@ -104,9 +110,15 @@ function record(result: Result) {
 }
 
 function message(err: unknown): string {
-  const text = err instanceof Error ? err.message : String(err)
-  // Playwright's messages carry a call log; the first line says what happened.
-  return text.split('\n').filter(Boolean).slice(0, 2).join(' / ').slice(0, 300)
+  const text = (err instanceof Error ? err.message : String(err))
+    // Colour codes, which the INDEX shows as noise.
+    .replace(/\u001b\[[0-9;]*m/g, '')
+  // Playwright's messages end in a call log; what comes before it says what
+  // happened, including the line that matters most often — a strict-mode
+  // violation, which reads as "not visible" if only the first two are kept.
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  const end = lines.findIndex((l) => /^Call log:?$/.test(l))
+  return (end === -1 ? lines : lines.slice(0, end)).slice(0, 5).join(' / ').slice(0, 500)
 }
 
 /**
@@ -140,13 +152,17 @@ async function attempt(file: string, fn: () => Promise<void>) {
 // Addresses
 // ---------------------------------------------------------------------------
 
-let hostNumber = 10
+let clientNumber = 0
 
-/** A fresh loopback origin for each caller, so each has its own rate limit. */
-function nextOrigin(): string {
-  if (BASE.hostname !== '127.0.0.1' && BASE.hostname !== 'localhost') return BASE.origin
-  hostNumber = hostNumber >= 250 ? 11 : hostNumber + 1
-  return `${BASE.protocol}//127.0.0.${hostNumber}:${BASE.port || '80'}`
+/**
+ * A fresh client address for each caller, so each has its own rate-limit
+ * bucket on a server started with BEHIND_PROXY=true. A private range, so it is
+ * never mistaken for a real visitor in a log.
+ */
+function nextClient(): Record<string, string> {
+  clientNumber += 1
+  const third = Math.floor(clientNumber / 250) % 250
+  return { 'X-Forwarded-For': `10.77.${third}.${(clientNumber % 250) + 1}` }
 }
 
 /** Today at the inn, which is what the console means by today. */
@@ -184,10 +200,11 @@ async function withPage(
   fn: (page: Page) => Promise<void>,
   opts: { admin?: boolean } = {},
 ) {
-  const origin = nextOrigin()
+  const origin = BASE.origin
   const context = await browser.newContext({
     ...vp.options,
     baseURL: origin,
+    extraHTTPHeaders: nextClient(),
     locale: 'en-US',
     timezoneId: 'America/New_York',
   })
@@ -289,12 +306,21 @@ type Seeded = {
   phoneLink?: string
   /** The only room that sleeps four, taken, so a search for four finds nothing. */
   fullHouse?: ReturnType<typeof stayFor>
+  /** A hold under a name and address as long as real ones get. */
+  longName?: string
 }
+
+/** A real-length name and address, for the layouts that print them. */
+const LONG_NAME = 'María Fernanda de los Ángeles Castellanos-Villalobos y Montenegro-Hargreaves'
+const LONG_EMAIL = 'maria.fernanda.castellanos-villalobos.montenegro@longfamilyname-example.test'
 
 const seeded: Seeded = { rooms: [] }
 
 async function api(extraHeaders: Record<string, string> = {}): Promise<APIRequestContext> {
-  return playwrightRequest.newContext({ baseURL: nextOrigin(), extraHTTPHeaders: extraHeaders })
+  return playwrightRequest.newContext({
+    baseURL: BASE.origin,
+    extraHTTPHeaders: { ...nextClient(), ...extraHeaders },
+  })
 }
 
 async function call<T>(
@@ -506,6 +532,18 @@ test('seed', async () => {
       refundCents: managed.refund.refundCents,
     })
     seeded.cancelled = code
+  })
+
+  await attempt('seed: a hold under a long name', async () => {
+    const made = await call<{ code: string }>('POST', '/api/bookings', {
+      roomSlug: slug(6),
+      checkin: stayFor(12).checkin,
+      checkout: stayFor(12).checkout,
+      guests: 2,
+      guest: { name: LONG_NAME, email: LONG_EMAIL, phone: '+1 (603) 555-0199 ext. 4417' },
+      acceptedPolicies: true,
+    })
+    seeded.longName = made.code
   })
 
   await attempt('seed: a hold not yet paid', async () => {
@@ -724,12 +762,29 @@ for (const vp of VIEWPORTS) {
       ).toBeVisible()
     })
 
+    // The picker opens on the month of the check-in and browses only twelve
+    // months ahead. The e2e window is ~600 days out, so a search there opens
+    // the picker past its own last month: the Next arrow hidden (disabled:
+    // invisible) and every day greyed, which is why "Next month" was "not
+    // visible" here. The ordinary shot uses dates six weeks out, which only
+    // reads availability and books nothing; 09b keeps the far-out case.
+    const soon = { checkin: innToday(45), checkout: innToday(48) }
     await one(at('09-search-datepicker-open'), async (page) => {
-      await page.goto(`/search?${staySearch(stayFor(11))}`)
+      await page.goto(`/search?${staySearch(soon)}`)
       await settle(page)
-      await page.getByRole('button', { name: /Dates/ }).first().click()
+      await page.getByRole('button', { name: /^Dates/ }).click()
+      await expect(page.getByText(/^Choose your check-(in|out)$/)).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Previous month' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible()
       await snap(page, at('09-search-datepicker-open'), { scroll: false })
+    })
+
+    await one(at('09b-search-datepicker-past-its-horizon'), async (page) => {
+      await page.goto(`/search?${staySearch(stayFor(11))}`)
+      await settle(page)
+      await page.getByRole('button', { name: /^Dates/ }).click()
+      await expect(page.getByText(/^Choose your check-(in|out)$/)).toBeVisible()
+      await snap(page, at('09b-search-datepicker-past-its-horizon'), { scroll: false })
     })
 
     // The booking flow, end to end, in its own nights.
@@ -745,12 +800,22 @@ for (const vp of VIEWPORTS) {
         await snap(page, at('10-flow-search'))
       })
       await flow.step(at('11-flow-room-with-dates'), async () => {
-        await page.locator('a[href^="/rooms/"]').first().click()
+        // As journey.spec.ts does: the first room's name, then wait for its own
+        // page before looking for the button. Every result card has a "Book
+        // this room" too, and the router navigates in a transition, so asking
+        // for it straight after the click found all seven (a strict-mode
+        // violation, which the old two-line note showed as "not visible").
+        const firstRoom = page.locator('a[href^="/rooms/"]').first()
+        const roomName = (await firstRoom.textContent())?.trim() ?? ''
+        await firstRoom.click()
+        await expect(page).toHaveURL(/\/rooms\/[^/?]+\?/)
+        await expect(page.getByRole('heading', { level: 1, name: roomName })).toBeVisible()
         await expect(page.getByRole('link', { name: 'Book this room' })).toBeVisible()
         await snap(page, at('11-flow-room-with-dates'))
       })
       await flow.step(at('12-flow-confirm'), async () => {
         await page.getByRole('link', { name: 'Book this room' }).click()
+        await expect(page).toHaveURL(/\/book\//)
         await expect(page.getByRole('heading', { name: 'Confirm your stay' })).toBeVisible()
         await snap(page, at('12-flow-confirm'))
       })
@@ -773,6 +838,7 @@ for (const vp of VIEWPORTS) {
       })
       await flow.step(at('15-flow-pay'), async () => {
         await page.getByRole('link', { name: 'Pay and confirm' }).click()
+        await expect(page).toHaveURL(/\/pay$/)
         await expect(
           page.getByRole('button', { name: 'Pretend the card was accepted' }),
         ).toBeVisible()
@@ -855,6 +921,41 @@ for (const vp of VIEWPORTS) {
       )
     })
 
+    // The confirm form filled in with a real-length name, not submitted: how
+    // the fields and the summary beside them take it.
+    await one(at('12b-confirm-long-name'), async (page) => {
+      const room = seeded.rooms[0]
+      if (!room) throw new Error('no rooms')
+      await page.goto(`/book/${room.slug}?${staySearch(stayFor(13))}`)
+      await expect(page.getByRole('heading', { name: 'Confirm your stay' })).toBeVisible()
+      await page.getByLabel('Name').fill(LONG_NAME)
+      await page.getByLabel('Email').fill(LONG_EMAIL)
+      await page.getByLabel('Phone').fill('+1 (603) 555-0199 ext. 4417')
+      await page.getByRole('checkbox').check()
+      await snap(page, at('12b-confirm-long-name'))
+    })
+
+    await one(at('25b-held-long-name'), async (page) => {
+      if (!seeded.longName) throw new Error('not seeded')
+      await visit(page, `/bookings/${seeded.longName}`, at('25b-held-long-name'))
+    })
+
+    // The pay page refusing: a booking with nothing left to pay, and one that
+    // was cancelled. Both are a 409 the page turns into a note and a link back.
+    await one(at('27-pay-already-paid'), async (page) => {
+      if (!seeded.paidInFull) throw new Error('not seeded')
+      await page.goto(`/bookings/${seeded.paidInFull}/pay`)
+      await expect(page.getByRole('alert')).toBeVisible()
+      await snap(page, at('27-pay-already-paid'))
+    })
+
+    await one(at('27b-pay-cancelled'), async (page) => {
+      if (!seeded.cancelled) throw new Error('not seeded')
+      await page.goto(`/bookings/${seeded.cancelled}/pay`)
+      await expect(page.getByRole('alert')).toBeVisible()
+      await snap(page, at('27b-pay-cancelled'))
+    })
+
     await one(at('25-held-pending'), async (page) => {
       if (!seeded.pending) throw new Error('not seeded')
       await visit(page, `/bookings/${seeded.pending.code}`, at('25-held-pending'))
@@ -922,6 +1023,8 @@ for (const vp of VIEWPORTS) {
     if (seeded.phoneLink)
       await screen('56-booking-phone-link-sent', `/admin/bookings/${seeded.phoneLink}`)
     if (seeded.pending) await screen('57-booking-held', `/admin/bookings/${seeded.pending.code}`)
+    if (seeded.longName)
+      await screen('57b-booking-held-long-name', `/admin/bookings/${seeded.longName}`)
     await screen('58-new-phone-booking', '/admin/bookings/new')
     if (seeded.phoneOffline)
       await screen('59-collect-card', `/admin/bookings/${seeded.phoneOffline}/collect`)
@@ -945,6 +1048,7 @@ for (const vp of VIEWPORTS) {
       ['55-booking-phone-unpaid', !seeded.phoneOffline],
       ['56-booking-phone-link-sent', !seeded.phoneLink],
       ['57-booking-held', !seeded.pending],
+      ['57b-booking-held-long-name', !seeded.longName],
       ['59-collect-card', !seeded.phoneOffline],
       ['61-guest-file', !seeded.refundedGuestId],
     ] as const) {
@@ -1000,7 +1104,7 @@ test('emails', async ({ browser }) => {
 test('index', async () => {
   const lines = [
     `Beal House screenshots, ${new Date().toISOString()}`,
-    `Server: ${BASE.origin} (each page from its own 127.0.0.x)`,
+    `Server: ${BASE.origin} (each page from its own X-Forwarded-For)`,
     '',
     ...results.map((r) => `${r.status.padEnd(4)}  ${r.file}${r.note ? `  -- ${r.note}` : ''}`),
     '',

@@ -81,6 +81,12 @@ jobs:
         # run, STRIPE_FAKE, ENV=dev) exactly as the e2e job does.
         env:
           SHOTS: "1"
+          # Only so the spec can give every page its own X-Forwarded-For and
+          # with it its own rate-limit bucket (five holds, then one per six
+          # minutes, per client). Playwright passes this through to the server
+          # it starts; the warning about binding every interface is expected
+          # on this throwaway runner.
+          BEHIND_PROXY: "true"
         run: cd web && npx playwright test e2e/shots.spec.ts
 
       - name: Commit the pictures to a results branch
