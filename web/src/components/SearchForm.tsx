@@ -27,9 +27,15 @@ const MAX_GUESTS = 4
  * blurred ancestor becomes the containing block for fixed and absolute
  * descendants alike, and this would pin itself to the card it is escaping. See
  * Home.tsx.
+ *
+ * **Opaque here, though the picker itself is a tint.** Floating, it lies over
+ * the page — the restaurant and events buttons, the footer — and through a 90%
+ * fill their words showed between the lines of the note under the calendar,
+ * on a phone where the panel reaches the footer. Inline on the search page
+ * there is nothing under it but paper, and the tint is left alone.
  */
 const floating =
-  'absolute inset-x-0 top-full z-30 mt-2 overflow-y-auto overscroll-contain rounded-lg shadow-xl'
+  'absolute inset-x-0 top-full z-30 mt-2 overflow-y-auto overscroll-contain rounded-lg bg-sienna shadow-xl'
 
 /** Breathing room between the bottom of the open calendar and the viewport. */
 const gutter = 12

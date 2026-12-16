@@ -137,10 +137,18 @@ export function Layout({
       {/* The address and telephone are on every page: somebody looking up how
           to reach the inn is on whichever page they happen to be on. */}
       <footer className="shrink-0 border-t border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 text-xs text-neutral-500 sm:px-6 sm:py-4 sm:text-sm">
+        {/* text-sm on a phone too: at 12px the address and the number were the
+            smallest words on the site, on the screen where the number is the
+            button. */}
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3 text-sm text-neutral-500 sm:px-6 sm:py-4">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="font-medium text-neutral-700">{inn.name}</span>
-            <span aria-hidden="true">·</span>
+            {/* Only where the address follows on the same line. On a phone the
+                address wraps under the name and the dot was left hanging at
+                the end of the first line. */}
+            <span aria-hidden="true" className="hidden sm:inline">
+              ·
+            </span>
             {/* Wraps as one thing, so a narrow screen breaks before the
                 street rather than inside it. */}
             <span className="whitespace-nowrap">{innAddressLine}</span>
@@ -197,13 +205,15 @@ export function Prose({
 }) {
   if (!heading && !paragraphs?.length) return null
 
-  // The column stays max-w-prose either way — centring the block is what
-  // balances the page, and letting the line length grow with the viewport is
-  // what would make it hard to read.
+  // Each paragraph stays max-w-prose either way, which is what keeps the line
+  // length readable. Left-aligned, the block starts where its container does
+  // rather than centring itself inside it: on the policies page a centred
+  // 65ch block began a few pixels right of the sections under it, and read as
+  // a second column that did not quite line up.
   return (
     <div
       className={`flex flex-col gap-3 ${
-        align === 'center' ? 'items-center text-center' : 'mx-auto w-full max-w-prose text-left'
+        align === 'center' ? 'items-center text-center' : 'w-full text-left'
       }`}
     >
       {heading && <h2 className="text-2xl font-semibold tracking-tight">{heading}</h2>}

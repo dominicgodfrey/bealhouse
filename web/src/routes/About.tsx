@@ -34,14 +34,20 @@ export function About() {
           column simply holds whichever there is.
         */}
         {copy.data && (copy.data.written || copy.data.photos.length > 0) && (
-          <section className="grid items-center gap-8 sm:grid-cols-2">
+          // Two columns only when there is a photograph for one of them. With
+          // none the words sat in the left half of a wide screen beside an
+          // empty right half, and are centred under the heading instead, as
+          // every other page's are.
+          <section
+            className={`grid items-center gap-8 ${copy.data.photos.length > 0 ? 'sm:grid-cols-2' : ''}`}
+          >
             {copy.data.photos.length > 0 && (
               <Gallery photos={fromPagePhotos(copy.data.photos)} eager aspect="aspect-[4/5]" />
             )}
             <Prose
               heading={copy.data.heading}
               paragraphs={paragraphs(copy.data.body)}
-              align="left"
+              align={copy.data.photos.length > 0 ? 'left' : 'center'}
             />
           </section>
         )}

@@ -117,12 +117,14 @@ export function Room() {
                 </div>
               )}
 
-              <p className="rounded-lg bg-sienna px-4 py-3 text-sm text-neutral-600">
+              <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm text-neutral-600">
                 {room.data.accessibilityNotice}
               </p>
             </div>
 
-            <aside className="flex flex-col gap-3 rounded-lg border border-sienna-line bg-sienna p-4">
+            {/* self-start: stretched to the height of the description beside it,
+                the panel was a tall empty box under one button. */}
+            <aside className="flex flex-col gap-3 self-start rounded-lg border border-sienna-line bg-sienna p-4">
               {!room.data.hasDates && (
                 <>
                   <p className="text-sm text-neutral-600">

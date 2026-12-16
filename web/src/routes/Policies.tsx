@@ -47,11 +47,13 @@ export function Policies() {
               are left-aligned — a centred preamble on top of them read as a
               different page entirely.
             */}
-            <Prose
-              heading={copy.data.heading}
-              paragraphs={paragraphs(copy.data.body)}
-              align="left"
-            />
+            <div className="mx-auto w-full max-w-2xl">
+              <Prose
+                heading={copy.data.heading}
+                paragraphs={paragraphs(copy.data.body)}
+                align="left"
+              />
+            </div>
           </>
         )}
 
