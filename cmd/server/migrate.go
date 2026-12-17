@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver, for goose only
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib" // database/sql, for goose only
 	"github.com/pressly/goose/v3"
 
 	"bealhouse/internal/config"
@@ -39,7 +41,7 @@ func migrate(args []string) error {
 	// database/sql purely because that is goose's interface. Everything else in
 	// this binary talks to Postgres through pgx directly; the stdlib adapter is
 	// the same driver underneath.
-	conn, err := sql.Open("pgx", cfg.DatabaseURL)
+	conn, err := openForMigrations(cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("migrate: opening the database: %w", err)
 	}
@@ -69,4 +71,30 @@ func migrate(args []string) error {
 		return fmt.Errorf("migrate %s: %w", action, err)
 	}
 	return nil
+}
+
+// migrationLockTimeout is the longest a migration waits for a lock another
+// session holds before it gives up (P7-OPS-4).
+//
+// The wait is what costs: an ALTER TABLE queued for its exclusive lock makes
+// every later query on that table queue behind it, so a migration deployed
+// while the nightly pg_dump held its share lock used to stall the search and
+// every booking for as long as the dump ran. Giving up fails the deploy with
+// the old binary still serving, and goose runs each migration in its own
+// transaction, so nothing is left half applied; run it again in a quiet
+// minute. Five seconds is far longer than any lock this application's own
+// queries hold.
+const migrationLockTimeout = 5 * time.Second
+
+// openForMigrations opens DATABASE_URL for goose with lock_timeout set on
+// every connection, unless the URL already sets one.
+func openForMigrations(url string) (*sql.DB, error) {
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if _, set := cfg.RuntimeParams["lock_timeout"]; !set {
+		cfg.RuntimeParams["lock_timeout"] = fmt.Sprintf("%dms", migrationLockTimeout.Milliseconds())
+	}
+	return stdlib.OpenDB(*cfg), nil
 }

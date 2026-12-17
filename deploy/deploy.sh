@@ -97,6 +97,10 @@ else
 fi
 
 say "Migrating with the new binary, before installing it"
+# A migration that cannot get its lock within five seconds (the nightly dump
+# holds one on every table from 04:00) fails here rather than stalling the
+# site behind it; that migration is rolled back whole and the old binary is
+# still serving. Run the deploy again once the lock is gone.
 remote "$as_service migrate up"
 
 say "Installing and restarting"
