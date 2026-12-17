@@ -6,6 +6,7 @@ import { fetchIdentity, beginSignIn, finishSignIn, signOut, type Identity } from
 import { useAsync, type Async } from '../../lib/useAsync'
 import { authenticate, explain, passkeysSupported } from '../../lib/webauthn'
 import { ErrorNote, Loading } from '../../components/Layout'
+import { Button } from './ui'
 
 /**
  * The console's frame, and the gate in front of it (decision #15).
@@ -282,14 +283,9 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       {error && <ErrorNote error={error} />}
 
       {passkeysSupported() ? (
-        <button
-          type="button"
-          onClick={submit}
-          disabled={working}
-          className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
-        >
+        <Button kind="primary" onClick={submit} disabled={working}>
           {working ? 'Waiting for your phone…' : 'Sign in'}
-        </button>
+        </Button>
       ) : (
         <ErrorNote
           error={
