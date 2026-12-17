@@ -98,9 +98,11 @@ test.beforeAll(async ({ playwright, baseURL }) => {
         },
       })
       expect(made.ok(), await made.text()).toBeTruthy()
-      const { code } = (await made.json()) as { code: string }
+      const { code, payToken } = (await made.json()) as { code: string; payToken: string }
 
-      expect((await api.post(`/api/bookings/${code}/payment-intent`, { data: {} })).ok()).toBeTruthy()
+      expect(
+        (await api.post(`/api/bookings/${code}/payment-intent?t=${payToken}`, { data: {} })).ok(),
+      ).toBeTruthy()
       expect((await api.post(`/api/dev/pay/${code}`, { data: {} })).ok()).toBeTruthy()
       await expect
         .poll(async () => {
@@ -398,8 +400,10 @@ async function freshHold(
     },
   })
   expect(made.ok(), await made.text()).toBeTruthy()
-  const { code } = (await made.json()) as { code: string }
-  return { code, api, db }
+  // The payment token is what the hold's answer hands the guest's browser,
+  // and opening a payment needs it (SEC-3).
+  const { code, payToken } = (await made.json()) as { code: string; payToken: string }
+  return { code, payToken, api, db }
 }
 
 /**
@@ -411,7 +415,7 @@ async function freshHold(
  * happens.
  */
 test('the confirmation after paying is announced', async ({ browser, baseURL, playwright }) => {
-  const { code, api, db } = await freshHold(playwright, baseURL!, 11)
+  const { code, payToken, api, db } = await freshHold(playwright, baseURL!, 11)
   try {
     const page = await visit(browser, baseURL!, WIDTHS[0])
     await page.goto(`/bookings/${code}?redirect_status=succeeded`)
@@ -420,7 +424,9 @@ test('the confirmation after paying is announced', async ({ browser, baseURL, pl
     await expect(status).toBeVisible()
     const region = await status.elementHandle()
 
-    expect((await api.post(`/api/bookings/${code}/payment-intent`, { data: {} })).ok()).toBeTruthy()
+    expect(
+      (await api.post(`/api/bookings/${code}/payment-intent?t=${payToken}`, { data: {} })).ok(),
+    ).toBeTruthy()
     expect((await api.post(`/api/dev/pay/${code}`, { data: {} })).ok()).toBeTruthy()
 
     // The same element, now saying the stay is confirmed.
@@ -443,14 +449,14 @@ test('a hold running out is announced', async ({ browser, baseURL, playwright })
   try {
     // Seconds left rather than the minutes a hold is given.
     await db.query(
-      `UPDATE room_occupancy SET expires_at = now() + interval '3 seconds'
+      `UPDATE room_occupancy SET expires_at = now() + interval '6 seconds'
         WHERE booking_id = (SELECT id FROM bookings WHERE code = $1)`,
       [code],
     )
     const page = await visit(browser, baseURL!, WIDTHS[0])
     await page.goto(`/bookings/${code}`)
-    await expect(page.getByText(/Held for/)).toBeVisible()
-    await expect(page.getByRole('alert')).toHaveText(/This hold has run out/, { timeout: 10_000 })
+    await expect(page.getByText(/holding this room for you for/)).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveText(/Your hold has run out/, { timeout: 10_000 })
     await page.context().close()
   } finally {
     await api.dispose()
