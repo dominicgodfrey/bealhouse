@@ -207,6 +207,7 @@ const minLinkSecret = 32
 //   - A short or missing BOOKING_LINK_SECRET, the key behind every manage link.
 //   - A SITE_URL that is missing or not https. Every link in every email is
 //     built on it, and the console verifies passkeys against it.
+//   - Some but not all of the three Stripe values, and no DATABASE_URL.
 //
 // Test-mode keys are not refused — the staging site runs on them — but they are
 // warned about every time, because forgetting to swap them at the cutover means
@@ -237,6 +238,39 @@ func (c Config) Check() (warnings []string, err error) {
 	if u, perr := url.Parse(c.SiteURL); c.SiteURL == "" || perr != nil || u.Scheme != "https" || u.Host == "" {
 		problems = append(problems, fmt.Sprintf(
 			"SITE_URL is %q; production needs the public https origin, such as https://thebealhouse.com", c.SiteURL))
+	}
+
+	// All three Stripe values or none (P7-OPS-7). None is the staging site
+	// before its account exists, and gateway.Disabled says so on every payment
+	// route. Anything in between boots and fails at checkout: a secret key with
+	// no webhook secret quietly leaves payments off, and one with no
+	// publishable key creates intents the card form can never load.
+	stripe := [...]struct{ name, value string }{
+		{"STRIPE_SECRET_KEY", c.StripeSecretKey},
+		{"STRIPE_PUBLISHABLE_KEY", c.StripePublishableKey},
+		{"STRIPE_WEBHOOK_SECRET", c.StripeWebhookSecret},
+	}
+	var stripeMissing []string
+	for _, v := range stripe {
+		if v.value == "" {
+			stripeMissing = append(stripeMissing, v.name)
+		}
+	}
+	if n := len(stripeMissing); n > 0 && n < len(stripe) {
+		problems = append(problems, fmt.Sprintf(
+			"Stripe is half configured: %s unset; set all three Stripe values or none",
+			strings.Join(stripeMissing, " and ")))
+	}
+
+	// Without a database every booking route answers 503, which is what a
+	// laptop doing frontend work wants and never what a deploy means.
+	if c.DatabaseURL == "" {
+		problems = append(problems, "DATABASE_URL is unset; production needs its database")
+	}
+
+	if c.OwnerEmail == "" {
+		warnings = append(warnings,
+			"OWNER_EMAIL is unset; the inn gets no copy of a booking and no notice of a refused balance or a failed refund")
 	}
 
 	if secretMode == "test" || publishableMode == "test" {
