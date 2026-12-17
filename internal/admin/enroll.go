@@ -154,8 +154,22 @@ func (c *Console) BeginEnrollment(ctx context.Context, token string) (*protocol.
 // credentials, so the exclusion list is real. One carrying none is the first
 // enrollment: a brand new handle, held only in the challenge until the ceremony
 // succeeds.
+//
+// An invitation minted with no account may be opened after another phone has
+// made one — two minted by `bealhouse enroll` before either was used. It joins
+// that account rather than starting a second (P7-SERVER-3): there is one
+// account here, and a phone on a second one has passkeys and sessions the
+// other phone's console cannot see or revoke. Joined here, at the start,
+// because the handle is written into the passkey the phone creates, and
+// signing in later finds the account by that handle.
 func (c *Console) enrollingAccount(ctx context.Context, e db.UserEnrollment) (*account, error) {
 	if e.UserID == nil {
+		if u, err := c.q.GetFirstUser(ctx); err == nil {
+			return loadAccount(ctx, c.q, u)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("admin: looking for the owner account: %w", err)
+		}
+
 		handle := make([]byte, 64)
 		if _, err := randRead(handle); err != nil {
 			return nil, err
