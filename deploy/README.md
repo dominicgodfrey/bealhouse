@@ -464,6 +464,51 @@ scripts are still copied by hand and are not covered by it.
 
 ---
 
+## Testing payments against Stripe's test mode
+
+Before the live keys go in, and after any change to `internal/payments`,
+`internal/gateway` or the webhook, run every money path against Stripe's own
+test mode from a laptop. `scripts/stripe-test-mode.sh` books, pays with
+Stripe's test cards (success, 3-D Secure, declined, insufficient funds,
+authentication needed at T-7, a refund that fails), cancels and refunds, lets
+the Stripe CLI deliver the real webhooks, then delivers every one again out of
+order. It checks that each booking ends where it should, that the ledger
+matches what Stripe holds, that nobody got a second confirmation or receipt,
+and that no two stays share a room, and prints a PASS/FAIL table.
+
+It uses **test keys only** (a live key is refused before anything is sent) and a
+scratch database, `bealhouse_stripetest`, that it drops and rebuilds on the
+laptop's own Postgres. It never touches the inn's database or the server.
+
+1. Install the Stripe CLI: `brew install stripe/stripe-cli/stripe` on a Mac,
+   or see <https://docs.stripe.com/stripe-cli>.
+2. `stripe login`, and pick the Beal House account. Best is a separate sandbox
+   just for this, so the staging site's webhook does not also receive these
+   test events (it ignores them, but its log will mention them).
+3. Local Postgres up, as for development: `docker compose up -d postgres`.
+4. In the dashboard, with that sandbox selected: Developers → API keys → copy
+   the **secret** key (`sk_test_…`). Then:
+
+   ```bash
+   export STRIPE_SECRET_KEY=sk_test_...
+   scripts/stripe-test-mode.sh
+   ```
+
+   On Windows, from Git Bash or WSL.
+
+It takes a few minutes and ends with the table and `RESULT: PASS` or
+`RESULT: FAIL`; the full log's path is printed under it. Two rows say more than
+pass or fail: the **MOTO** row (the console's "take a card over the phone"),
+which shows whatever Stripe answered if it refused, and the last `INFO` line,
+which shows the API version the events came in on.
+
+The same paths, with every delivery order and duplicate, run on every push
+without Stripe (`internal/httpx/stripe_chaos_test.go`), and every request the
+gateway sends is checked against Stripe's published API by the `stripemock` job
+in CI.
+
+---
+
 ## Backups, and actually restoring one
 
 `pg_dump` does not contain `MEDIA_DIR`. The database holds the photographs'
