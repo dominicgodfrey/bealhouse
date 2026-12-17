@@ -84,8 +84,11 @@ export function Home() {
             NO backdrop-blur, and that is load-bearing: `backdrop-filter` makes
             an element the containing block for `fixed` descendants, so the
             calendar would pin itself to this card instead of to the viewport.
+
+            95, like the calendar and the two cards below: at 90 their small
+            grey type fell just under 4.5:1 over a dark photograph (A11Y-10).
           */}
-          <div className="rounded-xl bg-sienna/90 p-4 shadow-lg sm:p-5">
+          <div className="rounded-xl bg-sienna/95 p-4 shadow-lg sm:p-5">
             <SearchForm overlay />
           </div>
         </div>
@@ -161,7 +164,7 @@ function Elsewhere({ to, name, says }: { to: string; name: string; says: string 
   return (
     <Link
       to={to}
-      className="rounded-xl bg-sienna/90 px-4 py-3 text-center shadow-lg transition hover:bg-sienna"
+      className="rounded-xl bg-sienna/95 px-4 py-3 text-center shadow-lg transition hover:bg-sienna"
     >
       <span className="block font-semibold tracking-tight">{name}</span>
       <span className="mt-0.5 hidden text-sm text-neutral-600 sm:block">{says}</span>
