@@ -234,3 +234,55 @@ for (const size of WIDTHS) {
     expect(found).toEqual([])
   })
 }
+
+// ---------------------------------------------------------------------------
+// The keyboard
+// ---------------------------------------------------------------------------
+
+/**
+ * Presses a button from the keyboard and says where the focus went.
+ *
+ * Enter, not click(): a click moves the focus itself, which is the thing under
+ * test.
+ */
+async function pressEnterOn(page: Page, name: string) {
+  const button = page.getByRole('button', { name, exact: true })
+  await button.focus()
+  await page.keyboard.press('Enter')
+}
+
+async function focused(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const el = document.activeElement
+    return el && el !== document.body ? (el.textContent ?? '').trim() : 'the page itself'
+  })
+}
+
+/**
+ * Every two-step confirmation replaces the button that was pressed. Focus was
+ * on it, so it fell to the page: a screen reader announced nothing, and the
+ * next Tab started from the top (A11Y-1). Now it lands on the way back, and
+ * the way back returns it to the button that asked.
+ */
+test('a confirmation keeps the focus on its own buttons', async ({ browser, baseURL }) => {
+  const steps: [string, boolean, string, string, string?][] = [
+    // [path, console, ask, keep, prepare]
+    [`/booking/${booked.code}?t=${encodeURIComponent(booked.token)}`, false, 'Cancel this booking', 'Keep my booking'],
+    [`/admin/bookings/${booked.code}`, true, 'Cancel this stay', 'Keep the booking'],
+    [`/admin/bookings/${booked.code}`, true, 'Send this back', 'Not now', '10'],
+    ['/admin/account', true, 'Sign out every phone', 'Cancel'],
+  ]
+  for (const [path, signedIn, ask, keep, amount] of steps) {
+    const page = await visit(browser, baseURL!, WIDTHS[1], { console: signedIn })
+    await page.goto(path)
+    await settle(page)
+    if (amount) await page.getByLabel('How much?').fill(amount)
+
+    await pressEnterOn(page, ask)
+    await expect.poll(() => focused(page), `${path}: after "${ask}"`).toBe(keep)
+
+    await page.keyboard.press('Enter')
+    await expect.poll(() => focused(page), `${path}: after "${keep}"`).toBe(ask)
+    await page.context().close()
+  }
+})

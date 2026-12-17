@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { ApiError } from '../../lib/api'
@@ -6,6 +6,7 @@ import { formatCents } from '../../lib/money'
 import { formatDay, formatStay } from '../../lib/dates'
 import type { BookingStatus, Stay } from '../../lib/console'
 import { ErrorNote } from '../../components/Layout'
+import { useConfirmFocus } from '../../lib/focus'
 
 /**
  * The console's shared furniture.
@@ -101,6 +102,7 @@ export function Button({
   kind = 'plain',
   type = 'button',
   label,
+  describedBy,
 }: {
   children: ReactNode
   onClick?: () => void
@@ -108,6 +110,8 @@ export function Button({
   kind?: 'plain' | 'primary' | 'danger'
   type?: 'button' | 'submit'
   label?: string
+  /** The id of a sentence a screen reader should read after the button's name. */
+  describedBy?: string
 }) {
   return (
     <button
@@ -115,6 +119,7 @@ export function Button({
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
+      aria-describedby={describedBy}
       title={label}
       className={`${buttonShape} ${buttonStyles[kind]}`}
     >
@@ -173,25 +178,39 @@ export function ConfirmButton({
   disabled?: boolean
 }) {
   const [asking, setAsking] = useState(false)
+  const { root, press } = useConfirmFocus(asking)
+  const consequenceId = useId()
+
+  function ask(next: boolean) {
+    press()
+    setAsking(next)
+  }
 
   if (!asking) {
     return (
-      <div>
-        <Button onClick={() => setAsking(true)} disabled={disabled}>
+      <div ref={root}>
+        <Button onClick={() => ask(true)} disabled={disabled}>
           {children}
         </Button>
       </div>
     )
   }
 
+  // The consequence is read with both buttons, since focus lands on one of
+  // them and not on the sentence above.
+  const described = consequence ? consequenceId : undefined
   return (
-    <div className="flex flex-col gap-2">
-      {consequence && <p className="text-sm text-neutral-600">{consequence}</p>}
+    <div ref={root} className="flex flex-col gap-2">
+      {consequence && (
+        <p id={consequenceId} className="text-sm text-neutral-600">
+          {consequence}
+        </p>
+      )}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Button kind="danger" onClick={onConfirm} disabled={working}>
+        <Button kind="danger" onClick={onConfirm} disabled={working} describedBy={described}>
           {working ? (workingLabel ?? confirm) : confirm}
         </Button>
-        <Button onClick={() => setAsking(false)} disabled={working}>
+        <Button onClick={() => ask(false)} disabled={working} describedBy={described}>
           {keep}
         </Button>
       </div>
