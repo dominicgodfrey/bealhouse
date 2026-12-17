@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorPage, Layout, Loading } from '../components/Layout'
+import { BookedStay } from '../components/BookedStay'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { buttonPrimary, quietLink, reference } from '../components/ui'
 import { ApiError, fetchBooking, serverNow, type Booking } from '../lib/api'
-import { formatLong } from '../lib/dates'
 import { formatCents } from '../lib/money'
 import { staySearch } from '../lib/stay'
 import { useAsync } from '../lib/useAsync'
@@ -166,16 +166,7 @@ export function Held() {
         )}
 
         <section className="flex flex-col gap-4 rounded-lg border border-sienna-line bg-sienna p-4">
-          <div>
-            <h2 className="font-medium">{room?.name}</h2>
-            <p className="text-sm text-neutral-600">
-              {formatLong(held.checkin)} → {formatLong(held.checkout)}&nbsp;· {held.nights}{' '}
-              {held.nights === 1 ? 'night' : 'nights'}
-            </p>
-            <p className="text-sm text-neutral-600">
-              {held.guests} {held.guests === 1 ? 'guest' : 'guests'}
-            </p>
-          </div>
+          <BookedStay booking={held} />
 
           <PriceBreakdown
             quote={held.quote}
