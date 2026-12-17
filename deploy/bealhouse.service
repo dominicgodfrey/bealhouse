@@ -48,7 +48,9 @@ Environment=ENV=production
 ExecStart=/usr/local/bin/bealhouse
 
 # The binary handles SIGTERM and shuts the HTTP server down gracefully, so give
-# in-flight requests time to finish rather than cutting a checkout in half.
+# in-flight requests time to finish rather than cutting a checkout in half. It
+# drains requests for up to 15s and, alongside, gives a running job 10s
+# (ARCHITECTURE.md decision #35); 30s covers both with room to spare.
 KillSignal=SIGTERM
 TimeoutStopSec=30
 
