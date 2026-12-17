@@ -123,6 +123,30 @@ func TestCopyThatDoesNotCompileIsRefused(t *testing.T) {
 	}
 }
 
+// Copy that compiles can still fail when it is first run, because
+// html/template works out what each value needs escaping for only then: a
+// {{template}} naming nothing, or an {{if}} whose branches leave the page in
+// different places (inside a <script> on one, in text on the other). Saved
+// unchecked, that copy failed at send time, after the card had been charged —
+// the very failure the save-time check exists for (P7-SERVER-2).
+func TestCopyThatCannotBeEscapedIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		subject string
+		body    string
+	}{
+		{"a template that does not exist", "Fine", `{{if .Data}}<p>{{template "nope" .}}</p>{{end}}`},
+		{"branches ending in different contexts", "Fine", `{{if .Data}}<script>var x = {{.Data.Code}}{{end}}`},
+		{"the same in the subject", `{{template "nope"}}`, "<p>Fine</p>"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := Parse(BookingConfirmation, c.subject, c.body); err == nil {
+				t.Error("copy that fails when it is run was accepted")
+			}
+		})
+	}
+}
+
 // Values a guest supplied are escaped in the owner's copy exactly as they are
 // in the shipped copy. The owner writes HTML; a guest does not get to.
 func TestGuestValuesAreEscapedInEditedCopy(t *testing.T) {
