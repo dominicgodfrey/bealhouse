@@ -1,7 +1,9 @@
 import { expect, test, type Browser, type Page, type Route } from '@playwright/test'
 
+import { Client } from 'pg'
+
 import { paidStay } from './support/booked'
-import { openConsole } from './support/owner'
+import { databaseURL, openConsole } from './support/owner'
 
 /**
  * How screens behave while they wait, after a save, and when the session goes:
@@ -191,4 +193,57 @@ test('a refused cancel in the console brings the figures up to date', async ({ b
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel this stay' })).toBeFocused()
   await page.context().close()
+})
+
+/**
+ * The three endpoints that answer success with an empty body that is not a
+ * 204 — a refund and a payment link queued (202) and a message received (201)
+ * — were each read as JSON, which threw, so every one that worked was shown as
+ * a failure: "Failed to execute 'json' on 'Response'". An owner was told a
+ * refund had not gone when it had, and a guest that their message had not
+ * arrived when it had (P7-WEB-7).
+ *
+ * This one goes to the real server: the answer it sends is the thing under
+ * test. The refund is against the development processor.
+ */
+test('a refund the server accepts is shown as accepted', async ({ browser, baseURL, playwright }) => {
+  const { code } = await paidStay(playwright, baseURL!, 8, '10.92.1.2')
+  const page = await consolePage(browser, baseURL!)
+
+  await page.goto(`/admin/bookings/${code}`)
+  await page.getByLabel('How much?').fill('10')
+  await page.getByRole('button', { name: 'Send this back' }).click()
+  await page.getByRole('button', { name: 'Yes, send it back' }).click()
+
+  await expect(page.getByText(/queued to go back to the guest/)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.context().close()
+})
+
+test('a message the server accepts is thanked for', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({
+    baseURL,
+    extraHTTPHeaders: { 'X-Forwarded-For': '10.92.2.1' },
+  })
+  const origin = new URL(baseURL!).origin
+  await context.route(
+    (url) => url.origin !== origin,
+    (route) => route.abort(),
+  )
+  const page = await context.newPage()
+
+  await page.goto('/about')
+  await page.getByLabel('Your name').fill('E2E Writer')
+  await page.getByLabel('Email').fill('writer@example.test')
+  await page.getByLabel('Your message').fill('Testing the contact form from the e2e suite.')
+  await page.getByRole('button', { name: 'Send it' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible()
+  await context.close()
+
+  // The row it wrote, which nothing else here clears.
+  const db = new Client({ connectionString: databaseURL() })
+  await db.connect()
+  await db.query("DELETE FROM event_inquiries WHERE email = 'writer@example.test'")
+  await db.end()
 })
