@@ -294,3 +294,34 @@ test('a confirmation keeps the focus on its own buttons', async ({ browser, base
     await page.context().close()
   }
 })
+
+/**
+ * The home page's calendar floats over the page below it. Tabbing out of it
+ * left it open, and the focus went on to links it was covering, so a sighted
+ * keyboard user could not see where they were (A11Y-3). Leaving the form now
+ * closes it, as a click outside it always has.
+ */
+test('tabbing out of the floating calendar closes it', async ({ browser, baseURL }) => {
+  for (const size of WIDTHS) {
+    const page = await visit(browser, baseURL!, size)
+    await page.goto('/')
+    await settle(page)
+
+    const dates = page.getByRole('button', { name: /Dates/ }).first()
+    await dates.focus()
+    await page.keyboard.press('Enter')
+    await expect(dates).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible()
+
+    // Out the far side: from a day, through the calendar's own buttons, to
+    // the first link after the form. The form holds only buttons and fields.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      if (await page.evaluate(() => document.activeElement?.tagName === 'A')) break
+    }
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('A')
+    await expect(dates, `${size.name}`).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('button', { name: 'Next month' })).toHaveCount(0)
+    await page.context().close()
+  }
+})
