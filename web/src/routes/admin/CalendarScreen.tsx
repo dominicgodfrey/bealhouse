@@ -20,9 +20,8 @@ import {
   startOfMonth,
   today,
 } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Aside,
   Button,
@@ -34,7 +33,6 @@ import {
   Section,
   Select,
   report,
-  useReload,
 } from './ui'
 
 /**
@@ -51,12 +49,11 @@ import {
  */
 export function CalendarScreen() {
   const [month, setMonth] = useState(startOfMonth(today()))
-  const [nonce, reload] = useReload()
 
   const from = month
   const to = addMonths(month, 1)
 
-  const grid = useAsync(() => fetchGrid(from, to), [from, to, nonce])
+  const grid = useConsoleAsync(() => fetchGrid(from, to), [from, to])
 
   // On a phone the grid opens at the 1st and today can be a long swipe away,
   // so this month opens scrolled to today.
@@ -96,7 +93,7 @@ export function CalendarScreen() {
         </div>
       }
     >
-      {grid.loading && <Loading what="the calendar" />}
+      {grid.loading && !grid.data && <Loading what="the calendar" />}
       {grid.error && <ErrorNote error={grid.error} />}
 
       {grid.data && (
@@ -151,7 +148,7 @@ export function CalendarScreen() {
             </table>
           </div>
 
-          <Blocks rooms={grid.data.rooms} onChanged={reload} />
+          <Blocks rooms={grid.data.rooms} onChanged={grid.reload} />
         </>
       )}
     </Screen>

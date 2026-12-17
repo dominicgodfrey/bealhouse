@@ -3,8 +3,8 @@ import { Link, useSearchParams } from 'react-router'
 
 import { fetchGuests, fetchStays, type GuestCard } from '../../lib/console'
 import { formatDay, today } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
+import { useConsoleAsync } from './Console'
 import {
   Button,
   ButtonLink,
@@ -55,7 +55,7 @@ export function Bookings() {
     setParams(next, { replace: true })
   }
 
-  const stays = useAsync(
+  const stays = useConsoleAsync(
     () =>
       fetchStays({
         from: filter.from || undefined,
@@ -65,15 +65,19 @@ export function Bookings() {
         flagged: filter.flagged,
       }),
     [filter.from, filter.to, filter.status, filter.q, filter.flagged],
+    // The search runs at every keystroke, and the list it is narrowing is the
+    // thing to read until the narrower one arrives.
+    { keep: true },
   )
 
   // Only when there is something to match. Two requests rather than one
   // combined endpoint, because both read models already exist and answer this
   // exact question — a third query joining them would be a second definition of
   // "matches", and the two would drift.
-  const guests = useAsync(
+  const guests = useConsoleAsync(
     () => (filter.q ? fetchGuests({ q: filter.q }) : Promise.resolve([])),
     [filter.q],
+    { keep: true },
   )
 
   const searching = filter.q !== ''
@@ -114,7 +118,7 @@ export function Bookings() {
       )}
       {guests.error && <ErrorNote error={guests.error} />}
 
-      {stays.loading && <Loading what="bookings" />}
+      {stays.loading && !stays.data && <Loading what="bookings" />}
       {stays.error && <ErrorNote error={stays.error} />}
 
       {searching && (stays.data?.length ?? 0) > 0 ? (

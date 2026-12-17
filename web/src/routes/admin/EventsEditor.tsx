@@ -11,9 +11,8 @@ import {
 } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
 import { formatDay } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import { Photos } from './Photos'
 import {
   Aside,
@@ -29,7 +28,6 @@ import {
   Screen,
   Textarea,
   report,
-  useReload,
   useSaving,
 } from './ui'
 
@@ -42,7 +40,7 @@ import {
  */
 export function EventsEditor() {
   const { refresh } = useConsole()
-  const loaded = useAsync(fetchEvents, [])
+  const loaded = useConsoleAsync(fetchEvents, [])
   const saving = useSaving(refresh)
 
   const [events, setEvents] = useState<EventItem[] | null>(null)
@@ -58,7 +56,7 @@ export function EventsEditor() {
 
   return (
     <Screen title="Events" subtitle="What is happening at the inn.">
-      {loaded.loading && <Loading what="events" />}
+      {loaded.loading && !loaded.data && <Loading what="events" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
 
       <Aside>
@@ -169,10 +167,9 @@ function EventCard({
 export function Inquiries() {
   const [status, setStatus] = useState<string>('')
   const [kind, setKind] = useState<string>('')
-  const [nonce, reload] = useReload()
-  const inquiries = useAsync(
+  const inquiries = useConsoleAsync(
     () => fetchInquiries(status || undefined, kind || undefined),
-    [status, kind, nonce],
+    [status, kind],
   )
 
   return (
@@ -213,13 +210,13 @@ export function Inquiries() {
         </div>
       }
     >
-      {inquiries.loading && <Loading what="messages" />}
+      {inquiries.loading && !inquiries.data && <Loading what="messages" />}
       {inquiries.error && <ErrorNote error={inquiries.error} />}
       {inquiries.data?.length === 0 && (
         <Empty>{status || kind ? 'No messages match that.' : 'No messages yet.'}</Empty>
       )}
       {inquiries.data?.map((inquiry) => (
-        <InquiryCard key={inquiry.id} inquiry={inquiry} onChanged={reload} />
+        <InquiryCard key={inquiry.id} inquiry={inquiry} onChanged={inquiries.reload} />
       ))}
     </Screen>
   )

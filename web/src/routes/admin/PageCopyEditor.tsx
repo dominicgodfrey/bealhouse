@@ -10,9 +10,8 @@ import {
   type PageCopy,
 } from '../../lib/console'
 import { useFollowMove } from '../../lib/focus'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import { Photos } from './Photos'
 import { policySections, tokenNames } from '../../lib/policies'
 import {
@@ -24,7 +23,6 @@ import {
   SaveOutcome,
   Screen,
   Textarea,
-  useReload,
   useSaving,
 } from './ui'
 
@@ -47,8 +45,7 @@ import {
  * and emptying one must not take the other with it.
  */
 export function PageCopyEditor() {
-  const [nonce, reload] = useReload()
-  const pages = useAsync(fetchCopy, [nonce])
+  const pages = useConsoleAsync(fetchCopy, [])
 
   // Which page is open, by slug. One at a time: this screen carries every page
   // on the site, and rendering all of their boxes at once made it a wall to
@@ -57,7 +54,7 @@ export function PageCopyEditor() {
 
   return (
     <Screen title="Pages" subtitle="What the site says and shows about the inn.">
-      {pages.loading && <Loading what="the pages" />}
+      {pages.loading && !pages.data && <Loading what="the pages" />}
       {pages.error && <ErrorNote error={pages.error} />}
 
       <Aside>
@@ -71,7 +68,7 @@ export function PageCopyEditor() {
           page={page}
           open={open === page.slug}
           onToggle={() => setOpen(open === page.slug ? null : page.slug)}
-          onSaved={reload}
+          onSaved={pages.reload}
         />
       ))}
 
@@ -93,7 +90,7 @@ const placeDown = 'Move this place down'
  */
 function Nearby() {
   const { refresh } = useConsole()
-  const loaded = useAsync(fetchAttractions, [])
+  const loaded = useConsoleAsync(fetchAttractions, [])
   const [draft, setDraft] = useState<Attraction[] | null>(null)
   const saving = useSaving(refresh)
 
@@ -125,7 +122,7 @@ function Nearby() {
         </span>
       </div>
 
-      {loaded.loading && <Loading what="the list" />}
+      {loaded.loading && !loaded.data && <Loading what="the list" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
       {/* contents: the box is only there to find the buttons in. */}
       <div ref={root} className="contents">

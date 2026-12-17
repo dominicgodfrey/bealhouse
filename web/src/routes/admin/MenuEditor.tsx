@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react'
 
 import { fetchMenu, saveMenu, type MenuItem, type MenuSection } from '../../lib/console'
 import { useFollowMove } from '../../lib/focus'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { DIETS } from '../../components/Diet'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Aside,
   Button,
@@ -36,7 +35,7 @@ import {
  */
 export function MenuEditor() {
   const { refresh } = useConsole()
-  const loaded = useAsync(fetchMenu, [])
+  const loaded = useConsoleAsync(fetchMenu, [])
   const saving = useSaving(refresh)
 
   const [sections, setSections] = useState<MenuSection[] | null>(null)
@@ -55,7 +54,7 @@ export function MenuEditor() {
 
   return (
     <Screen title="Menu" subtitle="What the kitchen is serving.">
-      {loaded.loading && <Loading what="the menu" />}
+      {loaded.loading && !loaded.data && <Loading what="the menu" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
 
       <Aside>

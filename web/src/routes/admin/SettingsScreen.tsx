@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 
 import { fetchSettings, saveSettings, type Settings } from '../../lib/console'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Aside,
   Button,
@@ -35,7 +34,7 @@ const MAX_ADVANCE_MONTHS = 12
  */
 export function SettingsScreen() {
   const { refresh } = useConsole()
-  const loaded = useAsync(fetchSettings, [])
+  const loaded = useConsoleAsync(fetchSettings, [])
   const saving = useSaving(refresh)
 
   const [draft, setDraft] = useState<Settings | null>(null)
@@ -51,7 +50,7 @@ export function SettingsScreen() {
 
   return (
     <Screen title="Settings" subtitle="The house rules the website applies to every booking.">
-      {loaded.loading && <Loading what="settings" />}
+      {loaded.loading && !loaded.data && <Loading what="settings" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
 
       {draft && (

@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { inn, mapEmbedUrl, mapLinkUrl } from '../lib/contact'
-import { fetchPageCopy, paragraphs, submitInquiry } from '../lib/site'
+import { fetchPageCopy, paragraphs } from '../lib/site'
 import { useAsync } from '../lib/useAsync'
 import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
 import { Honeypot } from '../components/Honeypot'
+import { ThankYou, useInquiry } from '../components/Inquiry'
 import { Field } from '../components/Field'
 import { buttonPrimary, fieldInput, inlineLink, quietLink } from '../components/ui'
 
@@ -132,47 +133,13 @@ function FindUs() {
  */
 function ContactForm() {
   const [form, setForm] = useState({ name: '', email: '', phone: '', message: '', website: '' })
-  const [working, setWorking] = useState(false)
-  const [error, setError] = useState<Error | null>(null)
-  const [sent, setSent] = useState(false)
+  const { working, error, sent, send } = useInquiry()
 
   function set<K extends keyof typeof form>(key: K, value: string) {
     setForm((f) => ({ ...f, [key]: value }))
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    setWorking(true)
-    setError(null)
-    try {
-      await submitInquiry({ ...form, eventDate: '', partySize: 0, kind: 'contact' })
-      setSent(true)
-    } catch (err) {
-      setError(err instanceof Error ? err : new Error('Something went wrong.'))
-    } finally {
-      setWorking(false)
-    }
-  }
-
-  if (sent) {
-    return (
-      <section className="flex flex-col gap-2 rounded-lg border border-sienna-line bg-sienna p-6">
-        {/* Focused when it appears: the button that was pressed has gone, and
-            focus left on nothing tells a screen reader user nothing. */}
-        <h2
-          ref={(el) => el?.focus()}
-          tabIndex={-1}
-          className="text-2xl font-semibold tracking-tight outline-none"
-        >
-          Thank you
-        </h2>
-        <p className="text-neutral-700">
-          We have your message and one of us will write back. If it is urgent, the inn's phone is
-          the faster route.
-        </p>
-      </section>
-    )
-  }
+  if (sent) return <ThankYou />
 
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-sienna-line bg-sienna p-6">
@@ -185,7 +152,7 @@ function ContactForm() {
       </div>
 
       {/* Left-aligned: it is a form, like the search on the home page. */}
-      <form onSubmit={submit} className="flex flex-col gap-4 text-left">
+      <form onSubmit={(e) => send(e, { ...form, eventDate: '', partySize: 0, kind: 'contact' })} className="flex flex-col gap-4 text-left">
         <Honeypot value={form.website} onChange={(v) => set('website', v)} />
         <Field label="Your name">
           <input

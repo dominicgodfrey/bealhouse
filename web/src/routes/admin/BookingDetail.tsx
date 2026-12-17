@@ -8,12 +8,12 @@ import {
   requestPayment,
   type BookingDetail as Detail,
 } from '../../lib/console'
+import { ApiError } from '../../lib/api'
 import { formatInstant } from '../../lib/admin'
 import { formatDay, formatStay } from '../../lib/dates'
 import { useConfirmFocus } from '../../lib/focus'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import type { CardTaken } from './Collect'
 import {
   Aside,
@@ -30,7 +30,6 @@ import {
   StatusPill,
   inputToCents,
   report,
-  useReload,
 } from './ui'
 
 /**
@@ -45,12 +44,11 @@ import {
 export function BookingDetail() {
   const { code = '' } = useParams()
   const { refresh } = useConsole()
-  const [nonce, reload] = useReload()
 
   // Set when the card form has just taken a payment for this booking.
   const cardTaken = (useLocation().state as CardTaken | null) ?? null
 
-  const booking = useAsync(() => fetchStay(code), [code, nonce])
+  const booking = useConsoleAsync(() => fetchStay(code), [code])
 
   return (
     <Screen
@@ -68,7 +66,7 @@ export function BookingDetail() {
       }
       actions={<ButtonLink to="/admin/bookings">All bookings</ButtonLink>}
     >
-      {booking.loading && <Loading what="the booking" />}
+      {booking.loading && !booking.data && <Loading what="the booking" />}
       {booking.error && <ErrorNote error={booking.error} />}
 
       {booking.data && (
@@ -78,12 +76,12 @@ export function BookingDetail() {
           <Collecting
             detail={booking.data}
             cardTaken={cardTaken}
-            onCheckAgain={reload}
+            onCheckAgain={booking.reload}
             onSignedOut={refresh}
           />
           <Ledger detail={booking.data} />
-          <Cancel detail={booking.data} onDone={reload} onSignedOut={refresh} />
-          <Refund detail={booking.data} onDone={reload} onSignedOut={refresh} />
+          <Cancel detail={booking.data} onDone={booking.reload} onSignedOut={refresh} />
+          <Refund detail={booking.data} onDone={booking.reload} onSignedOut={refresh} />
         </>
       )}
     </Screen>
@@ -417,6 +415,12 @@ function Cancel({
       onDone()
     } catch (err) {
       report(err, onSignedOut, setError)
+      // Refused because the figure above went out of date (the clock crossed
+      // into the last seven days, or a refund went meanwhile), or because the
+      // stay was cancelled from elsewhere: the server's sentence says to
+      // reload, so the screen does, and the figure beside the button is the
+      // one a second press would get. The note stays where it is (P7-WEB-4).
+      if (!(err instanceof ApiError && err.status === 401)) onDone()
     } finally {
       setWorking(false)
       // Back to the button that asked, which a failure leaves under its note.

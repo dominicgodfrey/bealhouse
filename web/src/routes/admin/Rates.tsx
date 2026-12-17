@@ -11,9 +11,8 @@ import {
   type Season,
 } from '../../lib/console'
 import { addMonths, formatDate, formatSpan, today } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Aside,
   Button,
@@ -28,7 +27,6 @@ import {
   Screen,
   Section,
   report,
-  useReload,
 } from './ui'
 
 /**
@@ -42,17 +40,16 @@ import {
  * not an estimate — and shown before the publish button.
  */
 export function Rates() {
-  const [nonce, reload] = useReload()
-  const board = useAsync(fetchRates, [nonce])
+  const board = useConsoleAsync(fetchRates, [])
 
   return (
     <Screen
       title="Rates"
       subtitle="The price of each room, season by season. Saving a season updates the price of every night it covers."
     >
-      {board.loading && <Loading what="the rate grid" />}
+      {board.loading && !board.data && <Loading what="the rate grid" />}
       {board.error && <ErrorNote error={board.error} />}
-      {board.data && <Board board={board.data} onChanged={reload} />}
+      {board.data && <Board board={board.data} onChanged={board.reload} />}
     </Screen>
   )
 }

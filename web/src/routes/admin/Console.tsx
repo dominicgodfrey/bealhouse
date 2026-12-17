@@ -3,9 +3,10 @@ import { Link, NavLink, Outlet, useLocation, useOutletContext } from 'react-rout
 
 import { ApiError } from '../../lib/api'
 import { fetchIdentity, beginSignIn, finishSignIn, signOut, type Identity } from '../../lib/admin'
-import { useAsync } from '../../lib/useAsync'
+import { useAsync, type Async } from '../../lib/useAsync'
 import { authenticate, explain, passkeysSupported } from '../../lib/webauthn'
 import { ErrorNote, Loading } from '../../components/Layout'
+import { Button } from './ui'
 
 /**
  * The console's frame, and the gate in front of it (decision #15).
@@ -81,6 +82,33 @@ export type ConsoleContext = {
 
 export function useConsole(): ConsoleContext {
   return useOutletContext<ConsoleContext>()
+}
+
+/**
+ * `useAsync` for a console screen's own data, with the console's one answer
+ * to a 401.
+ *
+ * The buttons routed a lapsed session through `report` and closed the gate,
+ * but a screen *loading* behind a lapsed session put "Not signed in." in a red
+ * box: a phone left open past its session, or signed out from another phone
+ * with "Sign out everywhere", met that on the next tab it opened rather than
+ * the passkey prompt (P7-WEB-1). The error is never shown; the gate takes over.
+ */
+export function useConsoleAsync<T>(
+  load: () => Promise<T>,
+  deps: unknown[],
+  options?: { keep?: boolean },
+): Async<T> {
+  const { refresh } = useConsole()
+  const answer = useAsync(load, deps, options)
+  const lapsed = answer.error instanceof ApiError && answer.error.status === 401
+
+  useEffect(() => {
+    if (lapsed) refresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lapsed])
+
+  return lapsed ? { ...answer, error: null } : answer
 }
 
 /**
@@ -255,14 +283,9 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       {error && <ErrorNote error={error} />}
 
       {passkeysSupported() ? (
-        <button
-          type="button"
-          onClick={submit}
-          disabled={working}
-          className="rounded-lg bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-60"
-        >
+        <Button kind="primary" onClick={submit} disabled={working}>
           {working ? 'Waiting for your phone…' : 'Sign in'}
-        </button>
+        </Button>
       ) : (
         <ErrorNote
           error={

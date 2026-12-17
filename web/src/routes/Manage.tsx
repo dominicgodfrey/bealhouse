@@ -31,10 +31,7 @@ export function Manage() {
   const [params] = useSearchParams()
   const token = params.get('t') ?? ''
 
-  // Bumped to read the booking again when a cancel was refused because the
-  // figures on the page had gone out of date.
-  const [version, setVersion] = useState(0)
-  const managed = useAsync(() => fetchManagedBooking(code, token), [code, token, version])
+  const managed = useAsync(() => fetchManagedBooking(code, token), [code, token])
   const [cancelled, setCancelled] = useState<RefundPreview | null>(null)
 
   // Not while reading it again: the page stays, and the cancel panel keeps the
@@ -132,7 +129,9 @@ export function Manage() {
             token={token}
             refund={refund}
             onCancelled={setCancelled}
-            onStale={() => setVersion((v) => v + 1)}
+            // Read again when a cancel was refused because the figures on the
+            // page had gone out of date.
+            onStale={managed.reload}
           />
         )}
 

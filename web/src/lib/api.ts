@@ -186,12 +186,14 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(response.status, body?.error ?? `Request failed (${response.status})`)
   }
 
-  // Signing out and revoking a passkey answer 204, and parsing an empty body as
-  // JSON throws — which would turn a request that did exactly what was asked
-  // into an error on screen.
-  if (response.status === 204) return undefined as T
-
-  return response.json() as Promise<T>
+  // Some answers to a request that did exactly what was asked have no body:
+  // signing out and revoking a passkey (204), a refund or a payment link queued
+  // (202), and a message received from the contact or events form (201).
+  // Parsing an empty body as JSON throws, and only the 204 was let through, so
+  // every refund the console sent and every message a guest sent was shown as
+  // a failure after it had worked (P7-WEB-7).
+  const body = await response.text()
+  return (body === '' ? undefined : JSON.parse(body)) as T
 }
 
 export type Stay = {

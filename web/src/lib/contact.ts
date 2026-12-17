@@ -34,8 +34,11 @@ export const inn = {
  */
 export const tabBrand = 'Beal House'
 
-/** "2 West Main Street, Littleton, New Hampshire 03561", on one line. */
-export const innAddressLine = `${inn.street}, ${inn.locality}, ${inn.region} ${inn.postalCode}`
+/**
+ * "Littleton, New Hampshire 03561": the address after the street, which the
+ * footer writes after `inn.street` and a comma.
+ */
+export const innAddressTown = `${inn.locality}, ${inn.region} ${inn.postalCode}`
 
 /**
  * The map on the About page: OpenStreetMap's embed, an iframe and no
