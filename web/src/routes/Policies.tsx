@@ -5,7 +5,7 @@ import { inn } from '../lib/contact'
 import { fetchPageCopy, fetchPolicyTerms, paragraphs, type PolicyTerms } from '../lib/site'
 import { policySections, rules, tokenize, tokenValues } from '../lib/policies'
 import { useAsync } from '../lib/useAsync'
-import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
+import { ErrorNote, Layout, Loading, Prose, settled } from '../components/Layout'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
 import { inlineLink } from '../components/ui'
 
@@ -27,13 +27,22 @@ import { inlineLink } from '../components/ui'
 export function Policies() {
   const copy = useAsync(() => fetchPageCopy('policies'), [])
   const terms = useAsync(fetchPolicyTerms, [])
+  // Each section is a console page slot; unwritten, it shows the shipped
+  // wording. Fetched here rather than by Rules, so the page waits for all three
+  // answers and draws once (A11Y-5): in turn, the intro arrived over a
+  // "Loading" line that the rules then replaced at a different height.
+  const written = useAsync(
+    () => Promise.all(policySections.map((s) => fetchPageCopy(s.slug).catch(() => null))),
+    [],
+  )
+  const ready = settled(copy, terms, written)
 
   return (
     <Layout title="Policies">
       <div className="flex flex-col gap-10">
         <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">The Beal House policies</h1>
 
-        {copy.data && (
+        {ready && copy.data && (
           <>
             {/*
               The page editor offers a gallery on every page, so this renders
@@ -57,37 +66,35 @@ export function Policies() {
           </>
         )}
 
-        {terms.loading && <Loading what="the booking rules" />}
-        {terms.error && <ErrorNote error={terms.error} />}
-        {terms.data && <Rules terms={terms.data} />}
+        {!ready && <Loading what="the booking rules" page />}
+        {ready && terms.error && <ErrorNote error={terms.error} />}
+        {ready && terms.data && <Rules terms={terms.data} written={written.data ?? []} />}
       </div>
     </Layout>
   )
 }
 
-function Rules({ terms }: { terms: PolicyTerms }) {
-  // Each section is a console page slot; unwritten, it shows the shipped wording.
-  const written = useAsync(
-    () => Promise.all(policySections.map((s) => fetchPageCopy(s.slug).catch(() => null))),
-    [],
-  )
-
+function Rules({
+  terms,
+  written,
+}: {
+  terms: PolicyTerms
+  written: (Awaited<ReturnType<typeof fetchPageCopy>> | null)[]
+}) {
   // The forms and the confirm page link to `#privacy`. The browser tries the
   // anchor when the document loads, which is before the sections exist, so the
   // jump is made again once they render.
   const { hash } = useLocation()
   useEffect(() => {
-    if (!written.data || !hash) return
+    if (!hash) return
     document.getElementById(hash.slice(1))?.scrollIntoView()
-  }, [written.data, hash])
-
-  if (written.loading) return <Loading what="the booking rules" />
+  }, [hash])
 
   const values = tokenValues(terms)
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-8">
       {policySections.map((section, i) => {
-        const copy = written.data?.[i]
+        const copy = written[i]
         const own = copy?.written ? copy : null
         return (
           <Section key={section.slug} id={section.id} title={own?.heading || section.title}>

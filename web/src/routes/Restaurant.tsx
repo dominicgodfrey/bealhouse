@@ -7,7 +7,7 @@ import {
 } from '../lib/site'
 import { formatCents } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
-import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
+import { ErrorNote, Layout, Loading, Prose, settled } from '../components/Layout'
 import { DietBadges, DietKey } from '../components/Diet'
 import { Photo } from '../components/Photo'
 import { inlineLink } from '../components/ui'
@@ -30,6 +30,7 @@ import { inn } from '../lib/contact'
 export function Restaurant() {
   const menu = useAsync(fetchMenu, [])
   const copy = useAsync(() => fetchPageCopy('restaurant'), [])
+  const ready = settled(menu, copy)
 
   const sides = split(copy.data?.photos ?? [])
   // The key explains marks against dishes, and the three columns frame them, so
@@ -42,15 +43,15 @@ export function Restaurant() {
       <div className="flex flex-col gap-8">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">The restaurant</h1>
-          {copy.data && (
+          {ready && copy.data && (
             <Prose heading={copy.data.heading} paragraphs={paragraphs(copy.data.body)} />
           )}
         </div>
 
-        {menu.loading && <Loading what="the menu" />}
-        {menu.error && <ErrorNote error={menu.error} />}
+        {!ready && <Loading what="the menu" page />}
+        {ready && menu.error && <ErrorNote error={menu.error} />}
 
-        {menu.data?.length === 0 && (
+        {ready && menu.data?.length === 0 && (
           <p className="rounded-lg border border-dashed border-neutral-300 px-6 py-10 text-center text-neutral-500">
             The menu is not up yet. To ask about the restaurant, call the inn at{' '}
             <a href={inn.phoneHref} className={`whitespace-nowrap ${inlineLink}`}>
@@ -76,7 +77,7 @@ export function Restaurant() {
           an empty one read as a hole in the page (LIVE-6). Then the pictures go
           in one row instead, in the order the owner arranged them.
         */}
-        {hasMenu ? (
+        {!ready ? null : hasMenu ? (
           <div className="grid gap-8 lg:grid-cols-[1fr_minmax(0,26rem)_1fr] lg:items-start lg:gap-10">
             <SideColumn photos={sides.left} />
 
@@ -94,7 +95,7 @@ export function Restaurant() {
             <SideColumn photos={sides.right} />
           </div>
         ) : (
-          !menu.loading && <PhotoRow photos={copy.data?.photos ?? []} />
+          <PhotoRow photos={copy.data?.photos ?? []} />
         )}
       </div>
     </Layout>

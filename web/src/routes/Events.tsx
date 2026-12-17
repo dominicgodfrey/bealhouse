@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { fetchEvents, fetchPageCopy, paragraphs, submitInquiry, type EventItem } from '../lib/site'
 import { formatLong } from '../lib/dates'
 import { useAsync } from '../lib/useAsync'
-import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
+import { ErrorNote, Layout, Loading, Prose, settled } from '../components/Layout'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
 import { Honeypot } from '../components/Honeypot'
 import { Photo } from '../components/Photo'
@@ -22,13 +22,14 @@ import { buttonPrimary, fieldInput, inlineLink } from '../components/ui'
 export function Events() {
   const events = useAsync(fetchEvents, [])
   const copy = useAsync(() => fetchPageCopy('events'), [])
+  const ready = settled(events, copy)
 
   return (
     <Layout title="Events">
       <div className="flex flex-col gap-10">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Events</h1>
-          {copy.data && (
+          {ready && copy.data && (
             <Prose heading={copy.data.heading} paragraphs={paragraphs(copy.data.body)} />
           )}
         </div>
@@ -38,12 +39,12 @@ export function Events() {
           in. Separate from an event's photographs below — those belong to one
           dated thing and disappear with it, these describe the business.
         */}
-        {copy.data && <Gallery photos={fromPagePhotos(copy.data.photos)} eager />}
+        {ready && copy.data && <Gallery photos={fromPagePhotos(copy.data.photos)} eager />}
 
-        {events.loading && <Loading what="the events" />}
-        {events.error && <ErrorNote error={events.error} />}
+        {!ready && <Loading what="the events" page />}
+        {ready && events.error && <ErrorNote error={events.error} />}
 
-        {events.data && events.data.length > 0 && (
+        {ready && events.data && events.data.length > 0 && (
           <section className="flex flex-col gap-6">
             <h2 className="text-center text-2xl font-semibold tracking-tight">Coming up</h2>
             <div className="grid gap-6 sm:grid-cols-2">
@@ -52,7 +53,9 @@ export function Events() {
           </section>
         )}
 
-        <InquiryForm />
+        {/* After the list, not before it: drawn first, the form was pushed down
+            the screen by the events arriving over it. */}
+        {ready && <InquiryForm />}
       </div>
     </Layout>
   )

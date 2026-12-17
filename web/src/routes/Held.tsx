@@ -83,30 +83,38 @@ export function Held() {
           </p>
         </header>
 
-        {awaitingWebhook &&
-          (settled.timedOut ? (
-            // Deliberately not an error. The payment succeeded — Stripe said so
-            // on the way back — and the booking will catch up when the webhook
-            // is delivered or retried. Telling a guest who has just been charged
-            // that something went wrong would be both alarming and untrue.
-            <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              Your payment went through and we are still finishing your booking. Nothing more
-              is needed from you. Your confirmation email will arrive shortly. Keep the
-              reference above if you would like to check with us.
-            </p>
-          ) : (
-            <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm">
-              {held.status === 'pending'
-                ? 'Payment received. Confirming your booking…'
-                : 'Payment received. Updating your booking…'}
-            </p>
-          ))}
+        {/*
+          One status region for what happens after paying, there from the
+          moment the page opens, so that "Your stay is confirmed" replacing
+          "Payment received" is read out (A11Y-9). Empty, and so hidden, when
+          neither applies.
+        */}
+        <div role="status" className="flex flex-col empty:hidden">
+          {awaitingWebhook &&
+            (settled.timedOut ? (
+              // Deliberately not an error. The payment succeeded — Stripe said so
+              // on the way back — and the booking will catch up when the webhook
+              // is delivered or retried. Telling a guest who has just been charged
+              // that something went wrong would be both alarming and untrue.
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Your payment went through and we are still finishing your booking. Nothing more
+                is needed from you. Your confirmation email will arrive shortly. Keep the
+                reference above if you would like to check with us.
+              </p>
+            ) : (
+              <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm">
+                {held.status === 'pending'
+                  ? 'Payment received. Confirming your booking…'
+                  : 'Payment received. Updating your booking…'}
+              </p>
+            ))}
 
-        {held.status === 'confirmed' && !awaitingWebhook && (
-          <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
-            Your stay is confirmed. A confirmation email is on its way.
-          </p>
-        )}
+          {held.status === 'confirmed' && !awaitingWebhook && (
+            <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
+              Your stay is confirmed. A confirmation email is on its way.
+            </p>
+          )}
+        </div>
 
         {held.status === 'pending' && !awaitingWebhook && (
           <>
@@ -277,9 +285,14 @@ function Countdown({ expiresAt }: { expiresAt?: string }) {
 
   if (!expiresAt) return null
 
+  // An alert, so the moment it runs out is read out; the ticking above it is
+  // deliberately not (A11Y-9).
   if (remaining <= 0) {
     return (
-      <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      <p
+        role="alert"
+        className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+      >
         This hold has run out. Reload to see whether the room is still free.
       </p>
     )

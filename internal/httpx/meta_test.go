@@ -693,7 +693,58 @@ func TestTheHomePagePreloadsItsBackdrop(t *testing.T) {
 			t.Errorf("the preload is missing %s:\n%s", want, link)
 		}
 	}
-	if strings.Contains(page(t, m, "/rooms"), `rel="preload" as="image"`) {
+	if strings.Contains(page(t, m, "/rooms"), `href="`+path+`"`) {
 		t.Error("a page other than home preloads the backdrop")
+	}
+}
+
+// The rooms page and a room's page preload the photograph they paint largest,
+// at the sizes the components draw it at (A11Y-7): the first card's on /rooms,
+// and the gallery's first on the room's own page, whose sizes depend on
+// whether there are thumbnails beside it. A room with no photograph preloads
+// nothing.
+func TestTheRoomPagesPreloadTheirFirstPhotograph(t *testing.T) {
+	m, _ := meta(t, "https://bealhouse.test")
+	ctx := context.Background()
+
+	rooms, err := m.ops.Rooms(ctx)
+	if err != nil || len(rooms) < 2 {
+		t.Fatalf("reading the rooms: %v (%d)", err, len(rooms))
+	}
+	const one = "/media/00000000000000000000000000000001-w2400.jpg"
+	const two = "/media/00000000000000000000000000000002-w2400.jpg"
+	for i, room := range rooms {
+		switch i {
+		case 0:
+			room.Photos = []console.Photo{{Path: one, Alt: "The bed"}}
+		case 1:
+			room.Photos = []console.Photo{{Path: two, Alt: "The bed"}, {Path: one, Alt: "The bath"}}
+		default:
+			room.Photos = nil
+		}
+		if err := m.ops.SaveRoom(ctx, room); err != nil {
+			t.Fatalf("saving %s: %v", room.Slug, err)
+		}
+	}
+
+	preload := func(path string) string {
+		return regexp.MustCompile(`<link rel="preload" as="image"[^>]*>`).FindString(page(t, m, path))
+	}
+	for path, want := range map[string][]string{
+		"/rooms": {`href="` + one + `"`, `type="image/webp"`, `fetchpriority="high"`,
+			`imagesizes="` + roomCardSizes + `"`,
+			`imagesrcset="/media/00000000000000000000000000000001-w480.webp 480w`},
+		"/rooms/" + rooms[0].Slug: {`href="` + one + `"`, `imagesizes="` + galleryOneSizes + `"`},
+		"/rooms/" + rooms[1].Slug: {`href="` + two + `"`, `imagesizes="` + galleryManySizes + `"`},
+	} {
+		link := preload(path)
+		for _, w := range want {
+			if !strings.Contains(link, w) {
+				t.Errorf("GET %s: the preload is missing %s:\n%s", path, w, link)
+			}
+		}
+	}
+	if link := preload("/rooms/" + rooms[2].Slug); link != "" {
+		t.Errorf("a room with no photograph preloads one: %s", link)
 	}
 }

@@ -64,8 +64,9 @@ export function Enroll() {
     }
   }
 
+  // The page's one landmark, as every other screen has (A11Y-4).
   return (
-    <div className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-4 bg-neutral-50 px-4 py-6 text-neutral-900">
+    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-4 bg-neutral-50 px-4 py-6 text-neutral-900">
       <div className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5">
         <div className="flex flex-col gap-1">
           <img src="/logo.svg" alt="" className="mb-2 h-5 w-auto self-start" />
@@ -106,6 +107,6 @@ export function Enroll() {
           </button>
         )}
       </div>
-    </div>
+    </main>
   )
 }

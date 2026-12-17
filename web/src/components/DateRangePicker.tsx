@@ -234,8 +234,10 @@ export function DateRangePicker({
 
   return (
     // Same tint as the card it opens out of; a white panel hanging off a
-    // coloured one read as a different control.
-    <div className="rounded-lg border border-neutral-300 bg-sienna/90 p-4" onKeyDown={onKey}>
+    // coloured one read as a different control. 95 and not 90: the sentence
+    // under the month is small grey type, and over the darkest part of a
+    // photograph 90 left it just short of 4.5:1 (A11Y-10).
+    <div className="rounded-lg border border-neutral-300 bg-sienna/95 p-4" onKeyDown={onKey}>
       {/* size-11 is 44px: the smallest thing a thumb reliably hits. These were
           28px, and a miss lands on a date. */}
       <div className="mb-3 flex items-center justify-between gap-2">

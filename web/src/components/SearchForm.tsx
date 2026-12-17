@@ -171,6 +171,14 @@ export function SearchForm({ initial, overlay = false }: Props) {
           close()
         }
       }}
+      // Tabbing out of a floating calendar closes it, as a click outside it
+      // does: left open, it covered the links the focus went on to (A11Y-3).
+      // Only when the focus has gone somewhere, so switching to another window
+      // and back leaves it as it was. Focus stays where Tab took it.
+      onBlur={(event) => {
+        const to = event.relatedTarget
+        if (overlay && open && to && !form.current?.contains(to)) setOpen(false)
+      }}
     >
       {/* Two columns on a phone with the dates spanning both, rather than three
           stacked rows: one field height saved on the screen with the least. */}

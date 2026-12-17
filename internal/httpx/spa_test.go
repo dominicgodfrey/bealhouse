@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -95,6 +96,48 @@ func TestOnlyAFinalSegmentWithAnExtensionLooksLikeAFile(t *testing.T) {
 	} {
 		if got := looksLikeFile(path); got != want {
 			t.Errorf("looksLikeFile(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+// The public pages preload the two latin webfonts from the head, by the names
+// the build gave them; the console, which never uses them, does not (A11Y-6).
+// The latin-ext files and anything else under /assets are left alone.
+func TestPublicPagesPreloadTheirWebfontsAndTheConsoleDoesNot(t *testing.T) {
+	dist := fstest.MapFS{
+		"index.html":                            &fstest.MapFile{Data: []byte(testIndexHTML)},
+		"assets/karla-latin-C3-ma4ov.woff2":     &fstest.MapFile{Data: []byte("k")},
+		"assets/fraunces-latin-DihXLNYH.woff2":  &fstest.MapFile{Data: []byte("f")},
+		"assets/karla-latin-ext-Dq0rrjgs.woff2": &fstest.MapFile{Data: []byte("x")},
+		"assets/index-y3SNJnol.css":             &fstest.MapFile{Data: []byte("c")},
+	}
+	h := serveSPA(dist, nil)
+
+	body := func(path string) string {
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec.Body.String()
+	}
+
+	for _, path := range []string{"/", "/rooms", "/bookings/BH-ABCDEF"} {
+		page := body(path)
+		head, _, _ := strings.Cut(page, "</head>")
+		for _, want := range []string{
+			`<link rel="preload" href="/assets/karla-latin-C3-ma4ov.woff2" as="font" type="font/woff2" crossorigin>`,
+			`<link rel="preload" href="/assets/fraunces-latin-DihXLNYH.woff2" as="font" type="font/woff2" crossorigin>`,
+		} {
+			if !strings.Contains(head, want) {
+				t.Errorf("GET %s: the head has no %s", path, want)
+			}
+		}
+		if strings.Contains(page, "latin-ext") || strings.Contains(page, "index-y3SNJnol.css\" as=") {
+			t.Errorf("GET %s preloads something other than the two latin fonts", path)
+		}
+	}
+
+	for _, path := range []string{"/admin", "/admin/today", "/Admin/bookings"} {
+		if strings.Contains(body(path), `as="font"`) {
+			t.Errorf("GET %s preloads a webfont the console never uses", path)
 		}
 	}
 }

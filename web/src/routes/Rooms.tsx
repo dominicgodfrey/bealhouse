@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { fetchPageCopy, fetchRoomCards, paragraphs, type RoomCard } from '../lib/site'
 import { formatCentsShort } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
-import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
+import { ErrorNote, Layout, Loading, Prose, settled } from '../components/Layout'
 import { Photo } from '../components/Photo'
 
 /**
@@ -18,29 +18,39 @@ import { Photo } from '../components/Photo'
 export function Rooms() {
   const rooms = useAsync(fetchRoomCards, [])
   const copy = useAsync(() => fetchPageCopy('rooms'), [])
+  const ready = settled(rooms, copy)
 
   return (
     <Layout title="Rooms">
       <div className="flex flex-col gap-8">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">The rooms</h1>
-          {copy.data && (
+          {ready && copy.data && (
             <Prose heading={copy.data.heading} paragraphs={paragraphs(copy.data.body)} />
           )}
         </div>
 
-        {rooms.loading && <Loading what="the rooms" />}
-        {rooms.error && <ErrorNote error={rooms.error} />}
+        {!ready && <Loading what="the rooms" page />}
+        {ready && rooms.error && <ErrorNote error={rooms.error} />}
 
-        <div className="grid gap-6 sm:grid-cols-2">
-          {rooms.data?.map((room) => <Card key={room.slug} room={room} />)}
-        </div>
+        {ready && (
+          <div className="grid gap-6 sm:grid-cols-2">
+            {rooms.data?.map((room, i) => <Card key={room.slug} room={room} top={i < 2} first={i === 0} />)}
+          </div>
+        )}
       </div>
     </Layout>
   )
 }
 
-function Card({ room }: { room: RoomCard }) {
+/**
+ * `top` is a card in the first row (both on a laptop, the first and the top of
+ * the second on a phone), whose photograph is loaded straight away rather than
+ * lazily: lazy loading waits for layout, and the first card's photograph is the
+ * largest thing this page paints on a phone (A11Y-7). `first` also asks for it
+ * ahead of everything else.
+ */
+function Card({ room, top, first }: { room: RoomCard; top: boolean; first: boolean }) {
   // The owner's own photograph when there is one, and the placeholder drawing
   // when there is not — never a broken image, and never a stock photo of
   // somebody else's inn.
@@ -59,8 +69,12 @@ function Card({ room }: { room: RoomCard }) {
         // the card's own padding: 444px once the page stops widening. It said
         // 320px for a three-column grid this page never had, so a wide screen
         // got the rung below what it showed and a soft photograph (SWEEPWEB-12).
+        // The first card's photograph is preloaded from the head at these same
+        // sizes (roomCardSizes in internal/httpx/meta.go): change both together.
         sizes="(min-width: 1024px) 444px, (min-width: 640px) calc(50vw - 68px), calc(100vw - 64px)"
         className="aspect-[4/3] w-full rounded object-cover"
+        loading={top ? 'eager' : 'lazy'}
+        fetchPriority={first ? 'high' : undefined}
       />
 
       <div className="flex flex-wrap items-baseline justify-between gap-2">

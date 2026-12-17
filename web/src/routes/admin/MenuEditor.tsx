@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { fetchMenu, saveMenu, type MenuItem, type MenuSection } from '../../lib/console'
+import { useFollowMove } from '../../lib/focus'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { DIETS } from '../../components/Diet'
@@ -39,6 +40,7 @@ export function MenuEditor() {
   const saving = useSaving(refresh)
 
   const [sections, setSections] = useState<MenuSection[] | null>(null)
+  const { root, moved } = useFollowMove()
 
   // The loader owns the first value and the editor owns every value after it.
   // Without this the draft is thrown away each time the async hook settles.
@@ -66,21 +68,26 @@ export function MenuEditor() {
         <Empty>Nothing on the menu yet. Add a course to start.</Empty>
       )}
 
-      {sections?.map((section, si) => (
-        <Section
-          key={si}
-          section={section}
-          onChange={(next) => update(sections.map((s, i) => (i === si ? next : s)))}
-          onRemove={() => update(sections.filter((_, i) => i !== si))}
-          onMove={(by) => {
-            const next = [...sections]
-            const target = si + by
-            if (target < 0 || target >= next.length) return
-            ;[next[si], next[target]] = [next[target], next[si]]
-            update(next)
-          }}
-        />
-      ))}
+      {/* contents, so the courses are still laid out by the screen itself;
+          the box is only there to find their buttons in. */}
+      <div ref={root} className="contents">
+        {sections?.map((section, si) => (
+          <Section
+            key={si}
+            section={section}
+            onChange={(next) => update(sections.map((s, i) => (i === si ? next : s)))}
+            onRemove={() => update(sections.filter((_, i) => i !== si))}
+            onMove={(by) => {
+              const next = [...sections]
+              const target = si + by
+              if (target < 0 || target >= next.length) return
+              ;[next[si], next[target]] = [next[target], next[si]]
+              moved(by < 0 ? courseUp : courseDown, target)
+              update(next)
+            }}
+          />
+        ))}
+      </div>
 
       {sections && (
         <div className="flex flex-wrap gap-2">
@@ -105,6 +112,9 @@ export function MenuEditor() {
     </Screen>
   )
 }
+
+const courseUp = 'Move this course up'
+const courseDown = 'Move this course down'
 
 function Section({
   section,
@@ -242,10 +252,10 @@ function Section({
         >
           Add a dish
         </Button>
-        <Button label="Move this course up" onClick={() => onMove(-1)}>
+        <Button label={courseUp} onClick={() => onMove(-1)}>
           ↑
         </Button>
-        <Button label="Move this course down" onClick={() => onMove(1)}>
+        <Button label={courseDown} onClick={() => onMove(1)}>
           ↓
         </Button>
       </div>

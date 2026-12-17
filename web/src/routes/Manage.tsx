@@ -12,6 +12,7 @@ import {
   type RefundPreview,
 } from '../lib/api'
 import { formatLong } from '../lib/dates'
+import { useConfirmFocus } from '../lib/focus'
 import { formatCents } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
 
@@ -154,6 +155,7 @@ function CancelPanel({
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
+  const { root, press } = useConfirmFocus(confirming)
 
   async function submit() {
     setWorking(true)
@@ -169,6 +171,7 @@ function CancelPanel({
         // away means the new amount is read before it can be agreed to. Before,
         // the old figure stayed and every further press was refused the same
         // way (SWEEPWEB-4).
+        press()
         setConfirming(false)
         setError(
           new Error(
@@ -216,34 +219,42 @@ function CancelPanel({
 
       {error && <ErrorNote error={error} />}
 
-      {confirming ? (
-        <div className="flex flex-col gap-2 sm:flex-row">
+      <div ref={root} className="flex flex-col">
+        {confirming ? (
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={submit}
+              disabled={working}
+              className={buttonDanger}
+            >
+              {working ? 'Cancelling…' : `Yes, cancel and refund ${formatCents(refund.refundCents)}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                press()
+                setConfirming(false)
+              }}
+              disabled={working}
+              className={buttonSecondary}
+            >
+              Keep my booking
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
-            onClick={submit}
-            disabled={working}
-            className={buttonDanger}
+            onClick={() => {
+              press()
+              setConfirming(true)
+            }}
+            className={`self-start ${buttonSecondary}`}
           >
-            {working ? 'Cancelling…' : `Yes, cancel and refund ${formatCents(refund.refundCents)}`}
+            Cancel this booking
           </button>
-          <button
-            type="button"
-            onClick={() => setConfirming(false)}
-            disabled={working}
-            className={buttonSecondary}
-          >
-            Keep my booking
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className={`self-start ${buttonSecondary}`}
-        >
-          Cancel this booking
-        </button>
-      )}
+        )}
+      </div>
     </section>
   )
 }

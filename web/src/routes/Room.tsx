@@ -38,7 +38,7 @@ export function Room() {
           : room.data?.name
       }
     >
-      {room.loading && <Loading what="the room" />}
+      {room.loading && <Loading what="the room" page />}
       {/* The server has already answered this address with a 404; the page
           says the same thing in words and offers the rooms that do exist. */}
       {room.error instanceof ApiError && room.error.status === 404 ? (

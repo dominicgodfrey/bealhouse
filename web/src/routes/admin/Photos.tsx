@@ -1,9 +1,13 @@
 import { useRef, useState } from 'react'
 
 import { uploadPhoto, type Photo } from '../../lib/console'
+import { useFollowMove } from '../../lib/focus'
 import { ErrorNote } from '../../components/Layout'
 import { useConsole } from './Console'
 import { Button, report } from './ui'
+
+const earlier = 'Show this photograph earlier'
+const later = 'Show this photograph later'
 
 /**
  * Photographs for a room or an event: upload, describe, reorder, remove.
@@ -29,6 +33,7 @@ export function Photos({
 }) {
   const { refresh } = useConsole()
   const picker = useRef<HTMLInputElement>(null)
+  const { root, moved } = useFollowMove()
 
   const [uploading, setUploading] = useState(0)
   const [error, setError] = useState<Error | null>(null)
@@ -66,6 +71,7 @@ export function Photos({
     if (to < 0 || to >= photos.length) return
     const next = [...photos]
     ;[next[from], next[to]] = [next[to], next[from]]
+    moved(by < 0 ? earlier : later, to)
     onChange(next)
   }
 
@@ -87,7 +93,7 @@ export function Photos({
         </p>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div ref={root} className="grid gap-3 sm:grid-cols-2">
         {photos.map((photo, i) => (
           <div key={photo.path + i} className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3">
             <img
@@ -108,10 +114,10 @@ export function Photos({
             />
 
             <div className="flex flex-wrap gap-2">
-              <Button label="Show this photograph earlier" onClick={() => move(i, -1)}>
+              <Button label={earlier} onClick={() => move(i, -1)}>
                 ←
               </Button>
-              <Button label="Show this photograph later" onClick={() => move(i, 1)}>
+              <Button label={later} onClick={() => move(i, 1)}>
                 →
               </Button>
               <Button onClick={() => onChange(photos.filter((_, j) => j !== i))}>

@@ -10,6 +10,7 @@ import {
 } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
 import { formatDay, formatStay } from '../../lib/dates'
+import { useConfirmFocus } from '../../lib/focus'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
@@ -399,6 +400,7 @@ function Cancel({
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
+  const { root, press } = useConfirmFocus(confirming)
 
   async function submit() {
     setWorking(true)
@@ -410,6 +412,8 @@ function Cancel({
       report(err, onSignedOut, setError)
     } finally {
       setWorking(false)
+      // Back to the button that asked, which a failure leaves under its note.
+      press()
       setConfirming(false)
     }
   }
@@ -455,20 +459,34 @@ function Cancel({
 
         {error && <ErrorNote error={error} />}
 
-        {confirming ? (
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button kind="danger" onClick={submit} disabled={working}>
-              {working ? 'Cancelling…' : 'Yes, cancel this stay'}
+        <div ref={root} className="flex flex-col">
+          {confirming ? (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button kind="danger" onClick={submit} disabled={working}>
+                {working ? 'Cancelling…' : 'Yes, cancel this stay'}
+              </Button>
+              <Button
+                onClick={() => {
+                  press()
+                  setConfirming(false)
+                }}
+                disabled={working}
+              >
+                Keep the booking
+              </Button>
+            </div>
+          ) : (
+            <Button
+              kind="danger"
+              onClick={() => {
+                press()
+                setConfirming(true)
+              }}
+            >
+              Cancel this stay
             </Button>
-            <Button onClick={() => setConfirming(false)} disabled={working}>
-              Keep the booking
-            </Button>
-          </div>
-        ) : (
-          <Button kind="danger" onClick={() => setConfirming(true)}>
-            Cancel this stay
-          </Button>
-        )}
+          )}
+        </div>
 
         {confirming && (
           <p className="text-sm text-neutral-600">
@@ -509,6 +527,7 @@ function Refund({
   // never arrived sends the same name, and the server takes the second arrival
   // as the refund it already has rather than sending the money twice.
   const [requestId, setRequestId] = useState<string | null>(null)
+  const { root, press } = useConfirmFocus(requestId !== null)
 
   if (detail.refundableCents <= 0 && sent === null) return null
 
@@ -580,33 +599,42 @@ function Refund({
             phone is a screen away from where the owner just tapped. */}
         {error && <ErrorNote error={error} />}
 
-        {requestId ? (
-          <>
-            <p className="text-sm font-medium">
-              Send <Money cents={cents} /> back to {detail.stay.guestName || 'the guest'}? Money
-              that has gone back cannot be taken again.
-            </p>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Button kind="danger" onClick={submit} disabled={working}>
-                {working ? 'Sending…' : error ? 'Try again' : 'Yes, send it back'}
-              </Button>
-              <Button onClick={() => edit(amount)} disabled={working}>
-                Not now
-              </Button>
-            </div>
-          </>
-        ) : (
-          <Button
-            kind="danger"
-            onClick={() => {
-              setSent(null)
-              setRequestId(newRequestId())
-            }}
-            disabled={cents <= 0 || tooMuch}
-          >
-            Send this back
-          </Button>
-        )}
+        <div ref={root} className="flex flex-col gap-3">
+          {requestId ? (
+            <>
+              <p className="text-sm font-medium">
+                Send <Money cents={cents} /> back to {detail.stay.guestName || 'the guest'}? Money
+                that has gone back cannot be taken again.
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button kind="danger" onClick={submit} disabled={working}>
+                  {working ? 'Sending…' : error ? 'Try again' : 'Yes, send it back'}
+                </Button>
+                <Button
+                  onClick={() => {
+                    press()
+                    edit(amount)
+                  }}
+                  disabled={working}
+                >
+                  Not now
+                </Button>
+              </div>
+            </>
+          ) : (
+            <Button
+              kind="danger"
+              onClick={() => {
+                press()
+                setSent(null)
+                setRequestId(newRequestId())
+              }}
+              disabled={cents <= 0 || tooMuch}
+            >
+              Send this back
+            </Button>
+          )}
+        </div>
       </Card>
     </Section>
   )
