@@ -7,6 +7,7 @@ import { Field as SharedField } from '../components/Field'
 import { buttonPrimary, fieldInput, inlineLink, reference } from '../components/ui'
 import { ApiError, createBooking, fetchRoom, type RoomDetail } from '../lib/api'
 import { rememberPayToken } from '../lib/payToken'
+import { session } from '../lib/storage'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
 import type { Stay } from '../lib/api'
@@ -64,19 +65,11 @@ function holdKey(slug: string, stay: Stay): string {
 }
 
 function rememberHold(slug: string, stay: Stay, code: string) {
-  try {
-    sessionStorage.setItem(holdKey(slug, stay), code)
-  } catch {
-    // Nothing to do: the note is a convenience.
-  }
+  session.set(holdKey(slug, stay), code)
 }
 
 function heldHere(slug: string, stay: Stay): string | null {
-  try {
-    return sessionStorage.getItem(holdKey(slug, stay))
-  } catch {
-    return null
-  }
+  return session.get(holdKey(slug, stay))
 }
 
 function ConfirmForm({

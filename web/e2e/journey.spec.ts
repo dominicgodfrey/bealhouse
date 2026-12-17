@@ -181,3 +181,52 @@ async function totalOnPage(page: import('@playwright/test').Page): Promise<strin
   await expect(total).toBeVisible()
   return (await total.textContent())!.trim()
 }
+
+/**
+ * A browser that refuses the site any storage at all — Chrome with "block
+ * sites from saving data", some locked-down work machines — throws the moment
+ * a page so much as touches `localStorage` or `sessionStorage`. The pay page's
+ * code is loaded separately, and the loader kept a note in session storage
+ * without guarding it, so for such a guest an emailed payment link opened on
+ * "This page did not load" rather than the card form. The link carries
+ * everything the page needs; storage is only ever a convenience.
+ */
+test('an emailed payment link opens the card form in a browser that refuses storage', async ({
+  browser,
+  request,
+}) => {
+  const stay = stayFor(5)
+  const rooms = (await (await request.get('/api/rooms')).json()) as { slug: string }[]
+  const made = await request.post('/api/bookings', {
+    data: {
+      roomSlug: rooms[0].slug,
+      checkin: stay.checkin,
+      checkout: stay.checkout,
+      guests: 2,
+      guest: { name: 'E2E Private', email: 'private@example.test', phone: '603 555 0104' },
+      acceptedPolicies: true,
+    },
+  })
+  expect(made.ok(), await made.text()).toBeTruthy()
+  const { code, payToken } = (await made.json()) as { code: string; payToken: string }
+
+  const context = await browser.newContext()
+  await context.addInitScript(() => {
+    for (const name of ['localStorage', 'sessionStorage']) {
+      Object.defineProperty(window, name, {
+        configurable: true,
+        get() {
+          throw new DOMException('The site may not store data here.', 'SecurityError')
+        },
+      })
+    }
+  })
+  const page = await context.newPage()
+  try {
+    await page.goto(`/bookings/${code}/pay?t=${payToken}`)
+    await expect(page.getByRole('heading', { name: 'Payment', level: 1 })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Pretend the card was accepted' })).toBeVisible()
+  } finally {
+    await context.close()
+  }
+})
