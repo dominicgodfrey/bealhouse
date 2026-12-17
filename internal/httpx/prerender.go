@@ -153,16 +153,20 @@ func roomFacts(card RoomCard) string {
 // from index.css, and the same fallback stack that renders under Karla during
 // `swap` anyway. Anything more would be a visual identity to keep in step.
 //
-// Karla and Fraunces are named first because the @font-face rules are already
-// in the stylesheet the head links: naming them here starts the font downloads
-// at first paint rather than after the bundle has run, and the plain version is
-// set in the site's own faces once they arrive.
+// Karla and Fraunces are deliberately NOT named (A11Y-6). They used to be, to
+// start the font downloads at first paint, and the cost was that this page
+// was painted in the fallback face and re-set in the webfont a moment later,
+// every line re-wrapping while somebody was reading it: a phone measured the
+// restaurant's plain version jumping by a fifth of a screen. The head preloads
+// the two fonts now (spa.go), which starts them sooner than this did, and the
+// plain version stays in the faces it was first painted in until the bundle
+// replaces it.
 var bodyTemplate = template.Must(template.New("body").Parse(
 	`<style>` +
 		`.bh-pre{max-width:44rem;margin:0 auto;padding:2rem 1.25rem;` +
 		`background:#f7f1e8;color:#33201c;` +
-		`font-family:Karla,Optima,Candara,'Gill Sans','Segoe UI',ui-sans-serif,system-ui,sans-serif;line-height:1.6}` +
-		`.bh-pre h1,.bh-pre h2,.bh-pre h3{font-family:Fraunces,Georgia,'Palatino Linotype',serif;font-weight:600}` +
+		`font-family:Optima,Candara,'Gill Sans','Segoe UI',ui-sans-serif,system-ui,sans-serif;line-height:1.6}` +
+		`.bh-pre h1,.bh-pre h2,.bh-pre h3{font-family:Georgia,'Palatino Linotype',serif;font-weight:600}` +
 		`.bh-pre a{color:inherit}` +
 		`.bh-pre ul{list-style:none;padding:0}` +
 		`</style>` +

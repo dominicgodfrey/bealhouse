@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -28,6 +29,7 @@ func serveSPA(dist fs.FS, meta *siteMeta) http.HandlerFunc {
 
 	files := http.FileServerFS(dist)
 	shell := newShell(index)
+	shell.fonts = fontPreloads(dist)
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/")
@@ -86,6 +88,43 @@ type shell struct {
 	mid  []byte // </head> through <div id="root">
 	tail []byte // everything after it
 	full []byte // the document untouched, for when it could not be split
+
+	// fonts is the <link rel="preload"> for each of the public site's two
+	// webfonts, written into every head but the console's (fontPreloads).
+	fonts []byte
+}
+
+// latinFont matches the two files every public page is set in: Karla and
+// Fraunces, latin subset, fingerprinted by Vite (web/src/index.css). The
+// latin-ext files are left to the stylesheet's unicode-range, which fetches
+// them only for a page that has a character in them.
+var latinFont = regexp.MustCompile(`^(karla|fraunces)-latin-[A-Za-z0-9_-]+\.woff2$`)
+
+// fontPreloads finds the webfonts in the build and writes a preload for each.
+//
+// Without it the browser learns it needs a font only once it has the
+// stylesheet and has laid text out, and then paints the page in the fallback
+// face and swaps: every heading and line re-wraps a moment after the first
+// paint, which a phone measured as layout shift on every public page (A11Y-6).
+// Read from the build rather than named in index.html, because the names
+// change with the files' contents, and only the server knows which pages are
+// the console's.
+func fontPreloads(dist fs.FS) []byte {
+	entries, err := fs.ReadDir(dist, "assets")
+	if err != nil {
+		return nil
+	}
+	var out bytes.Buffer
+	for _, e := range entries {
+		// Vite's hashes are base64url and can hold a hyphen, so the pattern
+		// alone would also take karla-latin-ext-….
+		if latinFont.MatchString(e.Name()) && !strings.Contains(e.Name(), "-latin-ext-") {
+			// crossorigin even on the same origin: fonts are always fetched in
+			// CORS mode, and a preload without it is a second download.
+			fmt.Fprintf(&out, `<link rel="preload" href="/assets/%s" as="font" type="font/woff2" crossorigin>`, e.Name())
+		}
+	}
+	return out.Bytes()
 }
 
 // staticTitle matches the placeholder <title> Vite's index.html carries.
@@ -168,8 +207,16 @@ func (s shell) render(r *http.Request, meta *siteMeta) ([]byte, bool) {
 		body = page.renderBody()
 	}
 
-	out := make([]byte, 0, len(s.head)+len(head)+len(s.mid)+len(body)+len(s.tail))
+	// The console is set in faces already on the machine and never renders
+	// .site, so a preload there would be a hundred kilobytes it never uses.
+	var fonts []byte
+	if p := strings.ToLower(r.URL.Path); p != "/admin" && !strings.HasPrefix(p, "/admin/") {
+		fonts = s.fonts
+	}
+
+	out := make([]byte, 0, len(s.head)+len(fonts)+len(head)+len(s.mid)+len(body)+len(s.tail))
 	out = append(out, s.head...)
+	out = append(out, fonts...)
 	out = append(out, head...)
 	out = append(out, s.mid...)
 	out = append(out, body...)
