@@ -94,13 +94,15 @@ export function Manage() {
           {/* A stay cancelled before this visit, reached again from the
               cancellation email: the note above said "any refund due" and no
               figure, which is the one thing the guest came back to check
-              (WALK-4). The same figures the cancel panel showed. */}
+              (WALK-4). The same figures the cancel panel showed. "Refund",
+              not "Refunded": the figure counts refunds still queued for the
+              processor as well as those it has sent. */}
           {booking.status === 'cancelled' && !cancelled && refund.paidCents > 0 && (
             <div className="mt-2 flex flex-col gap-2 rounded-lg bg-white/60 p-3 text-sm tabular-nums">
               <dl className="flex flex-col gap-1">
                 <Row label="Paid" value={formatCents(refund.paidCents)} />
                 <Row
-                  label="Refunded to your card"
+                  label="Refund to your card"
                   value={formatCents(refund.alreadyRefundedCents)}
                   strong
                 />
