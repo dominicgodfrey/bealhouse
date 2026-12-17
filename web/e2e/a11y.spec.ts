@@ -98,9 +98,11 @@ test.beforeAll(async ({ playwright, baseURL }) => {
         },
       })
       expect(made.ok(), await made.text()).toBeTruthy()
-      const { code } = (await made.json()) as { code: string }
+      const { code, payToken } = (await made.json()) as { code: string; payToken: string }
 
-      expect((await api.post(`/api/bookings/${code}/payment-intent`, { data: {} })).ok()).toBeTruthy()
+      const intent = `/api/bookings/${code}/payment-intent?t=${encodeURIComponent(payToken)}`
+      const opened = await api.post(intent, { data: {} })
+      expect(opened.ok(), await opened.text()).toBeTruthy()
       expect((await api.post(`/api/dev/pay/${code}`, { data: {} })).ok()).toBeTruthy()
       await expect
         .poll(async () => {
@@ -398,8 +400,8 @@ async function freshHold(
     },
   })
   expect(made.ok(), await made.text()).toBeTruthy()
-  const { code } = (await made.json()) as { code: string }
-  return { code, api, db }
+  const { code, payToken } = (await made.json()) as { code: string; payToken: string }
+  return { code, payToken, api, db }
 }
 
 /**
@@ -411,7 +413,7 @@ async function freshHold(
  * happens.
  */
 test('the confirmation after paying is announced', async ({ browser, baseURL, playwright }) => {
-  const { code, api, db } = await freshHold(playwright, baseURL!, 11)
+  const { code, payToken, api, db } = await freshHold(playwright, baseURL!, 11)
   try {
     const page = await visit(browser, baseURL!, WIDTHS[0])
     await page.goto(`/bookings/${code}?redirect_status=succeeded`)
@@ -420,7 +422,9 @@ test('the confirmation after paying is announced', async ({ browser, baseURL, pl
     await expect(status).toBeVisible()
     const region = await status.elementHandle()
 
-    expect((await api.post(`/api/bookings/${code}/payment-intent`, { data: {} })).ok()).toBeTruthy()
+    const intent = `/api/bookings/${code}/payment-intent?t=${encodeURIComponent(payToken)}`
+    const opened = await api.post(intent, { data: {} })
+    expect(opened.ok(), await opened.text()).toBeTruthy()
     expect((await api.post(`/api/dev/pay/${code}`, { data: {} })).ok()).toBeTruthy()
 
     // The same element, now saying the stay is confirmed.
