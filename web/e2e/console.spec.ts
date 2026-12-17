@@ -3,9 +3,10 @@ import { expect, test } from '@playwright/test'
 /**
  * The console's front door.
  *
- * Not the screens behind it — those need an enrolled passkey, which is a real
- * handset and the one piece of manual verification ARCHITECTURE.md still lists.
- * What is worth a browser here is the gate itself: that /admin is a sign-in and
+ * Not the screens behind it: a11y.spec.ts renders those behind a session row it
+ * writes itself, and signing in with a passkey needs a real handset, the one
+ * piece of manual verification ARCHITECTURE.md still lists. What is worth a
+ * browser here is the gate itself: that /admin is a sign-in and
  * not the SPA's index page, that a forged front end reaches nothing, and that
  * the console is `noindex`.
  */

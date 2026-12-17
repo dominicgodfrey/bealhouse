@@ -17,7 +17,7 @@ Stack constraint: **TypeScript/React + Go**. No launch deadline — one complete
 > **Action required before build:** the purchased Bluehost shared hosting **cannot run this
 > application** (no long-lived processes, no Go, no Postgres). Bluehost keeps the domain, DNS, and
 > mailbox email; the app runs on a ~$6–12/mo VPS with DNS repointed. Nothing but the shared-hosting
-> fee is wasted.
+> fee is wasted. *(Done: the app runs on its own VPS, decision #2.)*
 
 ---
 
@@ -123,19 +123,23 @@ this is a business handling money.
 **Backend (Go)** — `net/http` + `chi` router · **sqlc** (type-safe Go generated from real SQL, no
 ORM) · `goose` migrations · `pgx` · Stripe Go SDK · `go-pdf/fpdf` for confirmations · `slog` logging.
 
-**Frontend (TS/React)** — Vite · React Router · TanStack Query · Tailwind · `react-hook-form` + zod.
-Public site and admin are one bundle, admin behind a guarded route (responsive, works on a phone).
+**Frontend (TS/React)** — Vite · React Router · Tailwind. *(Planned with TanStack Query and
+`react-hook-form` + zod; neither was needed, see below.)* Public site and admin are one build, the
+admin a lazily loaded chunk behind a guarded route (responsive, works on a phone).
 
 **Type safety across the boundary** — Go handlers annotated → OpenAPI spec → `openapi-typescript`
-generates the TS client. One binary, one contract, no drift. *Not built yet: the booking flow's
-types are hand-written in `web/src/lib/api.ts`, which is the one file the generator replaces.*
+generates the TS client. One binary, one contract, no drift. *Not built: the types are
+hand-written in `web/src/lib/api.ts`, `site.ts` and `console.ts`, which are the files a generator
+would replace.*
 
-TanStack Query is likewise still ahead. The four booking screens each load one thing, and a
-twenty-line hook covers it; the library earns its place when the admin console's calendar needs
-caching and background refresh.
+TanStack Query was not built either, and the console was built without it: the screens load
+what they show through one small hook (`web/src/lib/useAsync.ts`) and reload after a save. Forms are plain
+controlled inputs; the server is the validator, so a second rule set in zod would only drift.
 
-**Everything else** — Caddy (auto-TLS, reverse proxy) · Cloudflare free tier (CDN + DNS) · Sentry ·
-nightly `pg_dump` + uploads to Backblaze B2 with a *tested* restore.
+**Everything else** — Caddy (auto-TLS, reverse proxy) · Sentry, through an `slog` handler of its
+own rather than the SDK · a nightly `pg_dump` with the photographs beside it and a *tested*
+restore, every week. *(Planned with Cloudflare in front and copies to Backblaze B2. Neither is in
+place: the off-box copy goes to whatever rclone remote is chosen, see deploy/README.md.)*
 
 ### Why one binary
 
@@ -170,11 +174,12 @@ price, then simplicity.
   one real thing being traded away. It is a defensible reversal if the extra ~$7/month is worth it.
 
 The 4 GB is not incidental. Postgres plus the Go binary would fit in 1 GB, but the image pipeline
-generating AVIF and WebP variants is memory-hungry, and that is where a smaller box would fail.
+decoding phone photographs and encoding the WebP ladder is memory-hungry, and that is where a
+smaller box would fail.
 
-Ashburn keeps the server in the US and close to New Hampshire. Budget roughly 20% on top for
-provider snapshots, **in addition to** the nightly `pg_dump` to Backblaze B2 — a provider snapshot is
-not a tested restore.
+~~Ashburn keeps the server in the US and close to New Hampshire.~~ *(Superseded by the revision
+above: the box is in Falkenstein.)* Budget roughly 20% on top for provider snapshots, **in addition
+to** the nightly backup and its off-box copy — a provider snapshot is not a tested restore.
 
 ## The job runner
 
@@ -190,6 +195,13 @@ The runner is a goroutine inside the binary that serves guests, so a **panic in
 any handler is recovered** and recorded as an ordinary job failure with its
 stack in `last_error`. Background work misbehaving costs that job a retry; it
 must never cost the inn its booking API.
+
+**A job that keeps failing is retried for ever**, backing off to once an hour,
+with the reason in `last_error`; `attempts` feeds the backoff and nothing else,
+and nothing marks a job dead. A dead-letter state nobody can see would be no
+improvement, and the console has no view of the queue, so a poison payload costs
+one query an hour until somebody reads the table.
+
 Scheduling is the **database's clock**, not the caller's: `run_at` defaults to
 `now()` in SQL, because the claim compares against `now()` and two clocks
 deciding when a job is due is a bug that only shows up under load.
@@ -200,7 +212,7 @@ deciding when a job is due is a bug that only shows up under load.
 | `balance.charge` | **Built.** T-7 — off-session charge against the card saved at booking; on failure flag `balance_charge_failed_at` and mail the guest. A decline is an outcome, not a job failure: returned as an error the runner would retry hourly and mail the same guest every time. A network error *is* returned, because the money may have moved and this server does not know |
 | `checkout.remind` | **Built.** The departure-morning note — checkout time and the inn's goodbye, in the guest's inbox in the morning of the day they leave: from **7am America/New_York** (`booking.CheckoutHour`), not midnight, when the day first matches and when it used to go. Every **fifteen** minutes so it lands within a quarter hour of that. **Matches the checkout date exactly**, where the balance charge uses a threshold to catch up: a late charge still works, a "you are leaving today" that arrives after the guest got home does not, so a day the server spent entirely off is a note that does not go out. `checkout_email_sent_at` is set in the same transaction that queues the mail |
 | `email.send` | queued sends with exponential backoff retry. *Built: `internal/email` renders and the runner delivers. `Resend` implements `Sender` over plain `net/http` and takes over as soon as `RESEND_API_KEY` and `EMAIL_FROM` are set; until then `LogSender` writes each message to the log and says plainly that nothing was sent — in dev only. With any other `ENV`, `HeldSender` fails every send instead, so messages stay queued with the reason in `last_error` and go out once the key is set, rather than being counted as delivered and deleted. Each message carries an id from which the `Idempotency-Key` header is built, so a retry after a lost answer is not a second email, and replies go to `EMAIL_REPLY_TO` (default: the inn's public address)* |
-| `rates.rebuild` | **Built.** Monthly, and on season save once admin exists — regenerate the nightly calendar 24 months forward. Nothing breaks on the day it stops: the horizon just creeps closer until a guest planning next autumn finds no price and the room drops out of the search with no error anywhere |
+| `rates.rebuild` | **Built.** Monthly, and on every season save in the console — regenerate the nightly calendar 24 months forward. Nothing breaks on the day it stops: the horizon just creeps closer until a guest planning next autumn finds no price and the room drops out of the search with no error anywhere |
 | `push.send` | **Built.** One queued notification fanned out to every browser the console is signed in on, so a booking reaches the owner's handset while the console is shut. Deliberately not one job per subscription: the thing being retried is the notification, and with two handsets re-sending to the one that already had it is the cheaper half of that trade. A push service answering 404 or 410 means the browser is gone, which is the one failure that must not be retried — the row is deleted instead |
 | ~~`backup.verify`~~ | **Not a job on this runner.** It is `bealhouse-verify.timer`, weekly, shelling out to `restore.sh drill`. Written here first and moved because the drill wants `CREATE DATABASE`, `pg_restore` and a scratch directory — which the hardened unit serving the public internet should not have — runs for minutes rather than inside a transaction, and proves a backup that is itself a systemd timer. See [deploy/README.md](deploy/README.md) |
 
@@ -283,19 +295,25 @@ rate_seasons     id, name, starts_on, ends_on, min_stay, priority
 rate_season_prices season_id, room_id, price_cents
 rate_calendar    room_id, date, price_cents, min_stay      -- materialized from seasons
 room_occupancy   (above — bookings, holds, and blocks together)
-bookings         code, guest_id, status, checkin, checkout, subtotal_cents, tax_cents,
+bookings         code, guest_id, guest_name, guest_phone, status, checkin, checkout, subtotal_cents, tax_cents,
                  tax_rate_snapshot, deposit_cents, amount_paid_cents, balance_due_cents,
                  balance_charge_at, stripe_customer_id, stripe_payment_method_id
 booking_rooms    booking_id, room_id, checkin, checkout, nightly_prices jsonb
-payments         booking_id, stripe_payment_intent_id, kind (deposit|balance|refund), amount, status
+payments         booking_id, stripe_id, kind (deposit|full|balance|refund), amount_cents, status,
+                 refund_request, refund_of
 guests           email, name, phone
 guest_notes      guest_id, author_user_id, body, created_at
 menu_sections    name, sort_order
 menu_items       section_id, name, description, price_cents, is_available
-events           title, date, description, photos[]
+events           title, happens_on, description, is_published   (+ event_photos)
 event_inquiries  name, email, phone, event_date, party_size, message, status
-jobs / email_log / users / sessions / settings
+page_copy / page_photos / local_attractions                     -- the pages' prose and photos
+jobs / stripe_events / email_templates / push_subscriptions / settings
+users / user_passkeys / user_sessions / user_enrollments / webauthn_ceremonies
 ```
+
+The shape, not the schema: `internal/db/migrations` is the schema. There is no `email_log` — the
+`jobs` row is the outbox and is deleted once the message is sent.
 
 **Invariants:** money is **integer cents**, never floats. Check-in/check-out are **civil `date`s**,
 never timestamps — "is it T-7 yet" resolves in `America/New_York`. Every booking stores the tax rate
@@ -305,8 +323,8 @@ and nightly prices *in force when it was made*, so history never shifts under la
 
 ## Booking flow (mapped to the brief)
 
-1. **Search** — `GET /api/availability?checkin&checkout&guests&accessible`. Rooms filtered by
-   `max_occupancy >= guests` and optionally `is_accessible`, joined against `room_occupancy` and
+1. **Search** — `GET /api/availability?checkin&checkout&guests`. Rooms filtered by
+   `max_occupancy >= guests` (the `accessible` filter is off, decision #22), joined against `room_occupancy` and
    `rate_calendar`. Min-stay is evaluated at the **arrival night**.
 2. **Results** — beds, photos, amenities, view, accessibility tag, and **all-in price**
    (`Σ nightly × 1.085`) with the tax broken out beneath. One clear CTA per card.
@@ -400,7 +418,7 @@ pasted in.
 - **Guests** — searchable by name, email, room, date, length of stay; notes with author and history.
 - **Content** — menu editor, room photos/descriptions + accessibility features, events gallery,
   inquiry inbox.
-- **Email copy** *(built)* — the eight messages the inn sends, each with a subject and a
+- **Email copy** *(built)* — the ten messages the inn sends, each with a subject and a
   body the owner edits, and a preview that posts the **draft** rather than naming the stored row:
   the question is what a save will look like, and asking after saving asks too late. It renders
   against a sample booking, in a frame sandboxed with neither `allow-scripts` nor
@@ -421,7 +439,7 @@ pasted in.
 Dependency-ordered, not deadline-driven (single launch).
 
 1. ~~**Foundation**~~ **DONE** — repo, Docker Compose Postgres, goose migrations, sqlc, one Go
-   binary serving Vite. Caddy and the deploy script still outstanding, and belong with step 8.
+   binary serving Vite. Caddy and the deploy script came with step 8.
 2. ~~**Domain core**~~ **DONE** — rooms, settings, rate seasons → calendar generator,
    `room_occupancy` + exclusion constraint, availability query, and `internal/pricing` brought
    forward from step 4. Concurrency tests written before any UI, as planned, and they found a real
@@ -429,7 +447,7 @@ Dependency-ordered, not deadline-driven (single launch).
 3. ~~**Booking flow**~~ **DONE** — search → results → room page → confirm → hold, plus the calendar
    the date picker greys from and the sweeper that reclaims abandoned checkouts. No Stripe anywhere
    in it, as planned.
-4. **Payments** ← **IN PROGRESS, and further along than "needs keys" suggested.** Built and tested:
+4. ~~**Payments**~~ **DONE**, less the live keys, which are step 8's. Built and tested:
    the `payments` ledger, the `jobs` runner, the `stripe_events` idempotency table, the state
    machine, `POST /api/bookings/{code}/payment-intent`, the signature-verified
    `POST /webhooks/stripe`, the `balance.warn` (since withdrawn) and `balance.charge` jobs, the confirmation and
@@ -451,14 +469,15 @@ Dependency-ordered, not deadline-driven (single launch).
    unless no Stripe variable is set at all and `ENV=dev`, because ENV defaults to `dev` and an
    unconfigured production deploy would otherwise look exactly like a laptop.
 
-   *A review of the half that is built found and fixed four things worth naming, since three of
+   *A review of the half that is built found and fixed five things worth naming, since three of
    them would have cost money rather than merely looked wrong: the idempotency key was `stripe_id`
    alone and dropped the payment of any guest whose first card declined (decision #28); marking a
    webhook event handled committed separately from the work it guarded, so a failure mid-handler
    made Stripe stop retrying a payment that was never recorded; a panicking job handler took the
    whole binary down; and the T-8 warning was skipped permanently if the server missed that exact
-   day. The unmetered hold endpoint (decision #29) was the fourth.*
-5. **Comms** ← **IN PROGRESS.** Built:
+   day (the T-8 warning has since been withdrawn). The unmetered hold endpoint (decision #29) was
+   the fifth.*
+5. ~~**Comms**~~ **DONE.** Built:
 
    - **The provider.** `email.Resend` implements `Sender` over plain `net/http` — one endpoint,
      one JSON body, one bearer token, no SDK — and takes over the moment `RESEND_API_KEY` and
@@ -483,7 +502,7 @@ Dependency-ordered, not deadline-driven (single launch).
      dates are formatted by `email.Money` and `email.Day` rather than by a second copy of those
      rules. The inn's mark is drawn in vector primitives, the same geometry as `logo.svg`.
 
-   - **The departure-morning note** (`checkout.remind`), the seventh message. It goes out at 7am
+   - **The departure-morning note** (`checkout.remind`), the seventh message of what are now ten. It goes out at 7am
      on the day a guest leaves, carrying the checkout hour from `settings` rather
      than baked into the words, so the sentence about it stays true when the owner changes the
      setting. It carries no money at all: a stay reaching it has been paid in full, and a guest
@@ -502,9 +521,9 @@ Dependency-ordered, not deadline-driven (single launch).
      Half a key pair is an error in the log and treated as none, and notifications are logged
      instead of sent.
 
-   *The eight templates shipped **blank** and no longer are.* The copy is still the owner's, and
-   still theirs to replace from the console — but the owner asked for a starting point rather than
-   eight empty files, so all eight now carry real sentences **written to be edited, not shipped
+   *The templates (eight then, ten now) shipped **blank** and no longer do.* The copy is still the
+   owner's, and still theirs to replace from the console — but the owner asked for a starting point
+   rather than empty files, so every one now carries real sentences **written to be edited, not shipped
    unread**. Each keeps the branch that carries its meaning: the confirmation says nothing about a
    balance on a stay paid in full, the declined-card message leads with the room still being
    theirs, and the departure note carries no figure at all. The email copy editor previews a draft
@@ -513,11 +532,11 @@ Dependency-ordered, not deadline-driven (single launch).
    a screen that never asked about them. The manage link is wired into the confirmation as
    structure rather than copy, because it is the only way a guest reaches their booking.
 
-   **Still to do:** the Resend account itself — DNS for SPF/DKIM/DMARC (decision #17) and a first
-   real send — a `PUSH_VAPID_*` pair from `bealhouse vapid`, and the owner's pass over the eight
-   messages in the console, which is a review of words that already work rather than a blank page.
-   The owner's side of all of this is [OWNER-SETUP.md](OWNER-SETUP.md).
-6. **Admin** ← **IN PROGRESS.** **Auth is built** (decision #15, revised): passkeys, no passwords,
+   *Done since:* the Resend account and its DNS (decision #17), sending from the staging box, and
+   a `PUSH_VAPID_*` pair from `bealhouse vapid` on it. What is left is the owner's pass over the
+   ten messages in the console, which is a review of words that already work rather than a blank
+   page, and is in [OWNER-SETUP.md](OWNER-SETUP.md).
+6. ~~**Admin**~~ **DONE**, less the check on a real handset below. **Auth is built** (decision #15, revised): passkeys, no passwords,
    `internal/admin` plus the `/api/admin/auth/*` routes and the session middleware everything else
    will sit behind. `bealhouse enroll` is the bootstrap. The tests are written adversarially rather
    than happily — single-use invitations and challenges under concurrent racers, a revoked phone's
@@ -574,7 +593,7 @@ Dependency-ordered, not deadline-driven (single launch).
 
    **Still to do:** driving the authenticated screens on a real handset, which is the manual
    verification below and needs an enrolled phone rather than more code.
-7. **Content & marketing** ← **IN PROGRESS.** The pages are built: home anchored on the search,
+7. ~~**Content & marketing**~~ **DONE.** The pages are built: home anchored on the search,
    a rooms index, the restaurant with its live menu and `Menu` JSON-LD, events with a gallery and
    the inquiry form, and the owner's story. Each renders live data plus an optional prose slot
    from `page_copy`, and each **renders no paragraph at all** where nothing has been written —
@@ -622,7 +641,7 @@ Dependency-ordered, not deadline-driven (single launch).
    broken. Nothing had noticed because no photographs have been uploaded yet and no test asserted
    the shape; `TestAPhotoURLIsTheStoredPathUntouched` does now.
 
-   **Still to do:** AVIF, which is feasible and deferred — see decision #16 for the trade.
+   AVIF is feasible and deliberately not built — see decision #16 for the trade.
 8. **Launch** ← **IN PROGRESS.** The machinery is written and lives in [`deploy/`](deploy/):
    the hardened systemd unit, the Caddyfile, a deploy script, the nightly backup and its timer,
    and the restore drill. `.github/workflows/ci.yml` runs gofmt, vet, a generated-code check and
@@ -669,7 +688,7 @@ Dependency-ordered, not deadline-driven (single launch).
    that would be missing are exactly the ones from the paths nobody reviewed. It wraps rather than
    replaces, so the journal on the box stays the full account and Sentry is the view of the part
    worth looking at, and it reports **Error and above only**, because WARN here is how this binary
-   says "no Stripe key" and "no media directory" — conditions it is designed to survive and which
+   says "no Stripe key" and "no push keys" — conditions it is designed to survive and which
    would otherwise open an issue on every boot. Written against `net/http` rather than the SDK, on
    the same reasoning as `email.Resend`: one endpoint, one JSON body, one header, and this binary
    already has panic recovery in the two places that need it. `slog.Record` carries the PC of the
@@ -844,6 +863,9 @@ is the joins nothing else can see.
 - **The console's gate**: `/admin` is a sign-in and not the SPA's index, the URL survives it, every
   `/api/admin/*` route answers 401 as JSON, and a POST to an unrouted path is not answered with the
   SPA.
+- **Accessibility** (`a11y.spec.ts`): axe over every guest page and every console screen at a
+  phone's width and a laptop's, plus the keyboard and screen-reader checks axe cannot make. It
+  reaches the console by writing a session row the way a sign-in does, not with a passkey.
 
 It books real rooms in its own stretch of the calendar (today+600) and clears that stretch before
 and after the run — before as well, because a run killed partway leaves exactly the bookings that
@@ -851,8 +873,8 @@ would make the next one find nothing available.
 
 **Still needing an account or a handset:** the test card and 3-D Secure, the PDF download and the
 self-service cancel link — both of which sit behind a token that reaches the guest by email, so
-proving them in a browser means reading the inn's outbox — and the console's authenticated screens,
-which need an enrolled phone.
+proving them in a browser means reading the inn's outbox — and signing in to the console with a
+passkey, which needs an enrolled phone.
 
 **Manual** — admin console driven entirely on a real phone; run the whole booking flow on mobile;
 Lighthouse ≥ 90 on home and room pages; validate JSON-LD in Google's Rich Results Test; confirm

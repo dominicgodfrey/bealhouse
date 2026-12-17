@@ -88,7 +88,7 @@ jobs:
         run: go run ./cmd/server migrate up
 
       - name: Seed
-        # The seven real rooms and the placeholder rate season. The suite
+        # The seven real rooms and the inn's rate grid. The suite
         # asserts against them, so it fails without this — and the count below
         # is what stops it passing *vacuously* if the seed silently did not run.
         run: |

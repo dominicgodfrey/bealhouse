@@ -19,7 +19,7 @@ site never had, the switch to live keys, and the DNS cutover.
 | Sellable spans per room, for the date picker | [internal/availability](internal/availability/calendar.go) |
 | Deposits, tax, refunds | [internal/pricing](internal/pricing/pricing.go) |
 | Payments, the ledger and the webhook | [internal/payments](internal/payments) · [internal/gateway](internal/gateway) |
-| The eight emails, queued not sent inline | [internal/email](internal/email) |
+| The ten emails, queued not sent inline | [internal/email](internal/email) |
 | Passkey sign-in, no password anywhere | [internal/admin](internal/admin) |
 | Everything the owner does once signed in | [internal/console](internal/console) |
 | Photograph upload and serving | [internal/media](internal/media) |
@@ -31,7 +31,7 @@ site never had, the switch to live keys, and the DNS cutover.
 | Tool | Notes |
 |---|---|
 | Go 1.26+ | `goose` and `sqlc` come from `go tool`, so nothing extra to install |
-| Node 22+ | for the Vite build |
+| Node 22.22+ | for the Vite build and the Playwright suite |
 | Docker | local Postgres via `docker compose` |
 | GNU make | optional — every target is a one-line command, listed below |
 
@@ -82,7 +82,7 @@ header it enables is only trustworthy when something trusted sets it.
 | New migration | `go tool goose -dir internal/db/migrations -s create <name> sql` |
 | Apply migrations | `go tool goose … up`, or `./bin/bealhouse migrate up` — same files |
 | Regenerate queries | `go tool sqlc generate` |
-| Concurrency, hard | `go test ./internal/occupancy/ ./internal/booking/ ./internal/console/ -count=100` |
+| Concurrency, hard | `make stress`, or `go test ./internal/occupancy/ ./internal/booking/ ./internal/console/ -count=100 -timeout 20m` |
 | Deploy | `BEAL_HOST=inn@… ./deploy/deploy.sh` — see [deploy/README.md](deploy/README.md) |
 
 The binary carries the migrations as well as the SPA, so `bealhouse migrate up`
@@ -102,23 +102,43 @@ compile time.
 ## Layout
 
 ```
-cmd/server/              entrypoint: config, DB pool, HTTP server, hold sweeper
+cmd/server/              the binary: HTTP server and job runner, plus the
+                         migrate, enroll and vapid subcommands
+cmd/importphotos/        one-shot: the old site's photographs, through the upload pipeline
+cmd/importowners/        one-shot: the About page's photograph
 internal/config/         environment + .env loading
-internal/httpx/          chi router, JSON API, SPA serving with history fallback
+internal/httpx/          chi router, JSON API, the Stripe webhook, the per-route
+                         head and body, SPA serving with history fallback
 internal/availability/   the search: capacity, occupancy, rates, min stay;
                          and the sellable spans the date picker greys from
-internal/booking/        a booking and its hold, in one transaction
+internal/booking/        a booking and its hold, in one transaction; the manage
+                         link; the hold sweep and the departure-morning note
 internal/occupancy/      the exclusion constraint and its error translation
 internal/rates/          seasons to nightly calendar
 internal/pricing/        integer-cent money: deposits, tax, refunds
+internal/payments/       the payment state machine, the ledger, refunds, the T-7
+                         charge — and no Stripe SDK
+internal/gateway/        everything Stripe-shaped: the adapter, the fake, the webhook parser
+internal/jobs/           the durable job runner
+internal/email/          the ten messages, their editable copy, the Resend sender
+internal/push/           Web Push to the owner's phones
+internal/admin/          passkey sign-in and sessions
+internal/console/        everything the owner does once signed in
+internal/media/          photograph upload, re-encoding and serving
+internal/pdf/            the confirmation PDF
+internal/sentry/         error reporting, as an slog handler
 internal/civil/          the inn's calendar in America/New_York
 internal/testdb/         test helpers: real Postgres, rolled-back transactions
 internal/db/migrations/  goose SQL migrations
 internal/db/queries/     hand-written SQL; sqlc generates Go into internal/db/gen
-internal/db/seed/        the seven rooms, the owner's copy, and the rate grid
-web/src/lib/             the API client, civil dates, money, span rules
-web/src/routes/          search, results, room, confirm, held
+internal/db/seed/        the seven rooms, the owner's copy, the local area, the
+                         rate grid, and a mock menu for development only
+web/src/lib/             the API clients, civil dates, money, span rules
+web/src/routes/          the public pages and the booking flow; admin/ is the console
+web/e2e/                 the Playwright suite
 web/embed.go             embeds web/dist into the binary
+deploy/                  units, Caddyfile, deploy, backup and restore scripts
+scripts/                 stripe-test-mode.sh: every money path against Stripe's test mode
 ```
 
 Dates in the frontend are `YYYY-MM-DD` strings, never `Date` objects. A `Date`
@@ -179,13 +199,13 @@ Going live is swapping the three Stripe keys for the live set and registering
 the webhook on the final domain. Push notifications need no account, only a
 `bealhouse vapid` key pair, which the box has.
 
-What needs the owner: real rate seasons, room descriptions, photographs, the
-menu, the page prose, and a pass over the eight email messages — all of it in
-[OWNER-SETUP.md](OWNER-SETUP.md). Everything but the rates renders as *nothing*
-until written, rather than as a placeholder somebody has to remember to delete;
-the rates are the exception, because a placeholder price still charges a card.
+What needs the owner: one read of the rate grid (it is already the inn's real
+prices, and the one thing here that charges a card), room descriptions,
+photographs for two rooms, the menu, the page prose, and a pass over the ten
+email messages — all of it in [OWNER-SETUP.md](OWNER-SETUP.md). Everything but
+the rates renders as *nothing* until written, rather than as a placeholder
+somebody has to remember to delete.
 
-Also outstanding: AVIF (decision #16). Photographs already ship as a ladder of
-four widths in JPEG and WebP; AVIF is feasible with no cgo and deferred because
-it would move the encoding into a background job for the last slice of the
-saving.
+AVIF is deliberately not built (decision #16). Photographs ship as a ladder of
+four widths in JPEG and WebP; AVIF is feasible with no cgo, and would move the
+encoding into a background job for the last slice of the saving.

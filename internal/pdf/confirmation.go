@@ -188,10 +188,6 @@ var markOutline = [...][2]float64{
 	{0, 20}, {12, 8}, {26, 7},
 }
 
-// markAspect is the mark's width over its height, so a caller sizing by width
-// does not have to know the grid.
-const markAspect = 211.0 / 58.0
-
 // mark draws the inn's three buildings, in the barn red.
 //
 // Drawn rather than embedded: a PDF wants vectors, and shipping a raster here

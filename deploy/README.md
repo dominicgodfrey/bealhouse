@@ -1,6 +1,6 @@
 # Deploying Beal House
 
-One binary, one Postgres, Caddy in front (decision #2: Hetzner CX22, Ashburn).
+One binary, one Postgres, Caddy in front (decision #2: Hetzner CX23, Falkenstein).
 Nothing here is containerised — `docker-compose.yml` is the local database only.
 
 Files in this directory:
@@ -26,10 +26,10 @@ for 24.04) for `bookworm` in the PostgreSQL source below. Everything else is
 identical. Everything here is root, over ssh, and the box needs no domain yet —
 nothing until the Caddy step cares.
 
-If the provider's console does not offer the CX line in Ashburn, take the **AMD
-equivalent** at the same memory rather than dropping a size — decision #2 rests
-on the 4 GB, not on the processor, because the image pipeline is what a smaller
-box fails on.
+If the provider's console does not offer the CX line where the box is wanted,
+take the **AMD equivalent** at the same memory rather than dropping a size —
+decision #2 rests on the 4 GB, not on the processor, because the image pipeline
+is what a smaller box fails on.
 
 **Attach the ssh key when the server is created**, in the provider's console
 rather than afterwards. That writes it to root's `authorized_keys` on first boot
@@ -60,7 +60,7 @@ outage — which is the same property the health endpoint exists to report.
 
 ### Swap
 
-The CX22 ships with none, and 4 GB with an image pipeline decoding 4000px phone
+The CX23 ships with none, and 4 GB with an image pipeline decoding 4000px phone
 photographs is where the OOM killer picks something. On this box the something
 it picks would be Postgres.
 
@@ -594,9 +594,18 @@ into a shell instead breaks on an unquoted value with spaces or `<`, such as
 
 A restore throws away everything written since the set was taken — bookings,
 payments, refunds, queued emails — while the money behind them stays moved at
-Stripe. Read what happened since the set's `taken_at` first (the swapover
-runbook has the query), and start the binary that matches the set: a set taken
-before a migration needs the binary from before it.
+Stripe. List what would be lost first, with the set's `taken_at` (Postgres
+reads it as a time), and put each row right by hand afterwards against the
+Stripe dashboard:
+
+```sql
+SELECT code, status, created_at, updated_at FROM bookings WHERE updated_at >= '<taken_at>' ORDER BY updated_at;
+SELECT b.code, p.kind, p.amount_cents, p.status, p.stripe_id, p.created_at
+FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.created_at >= '<taken_at>' ORDER BY p.created_at;
+```
+
+Then start the binary that matches the set: a set taken before a migration
+needs the binary from before it.
 
 **A failed drill is a failed unit and nothing else** — it is in the journal and
 in `systemctl list-units --failed`, and nobody is told. That is the honest state

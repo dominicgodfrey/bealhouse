@@ -197,10 +197,11 @@ faking. Tests that rewrite reference data run inside a rolled-back transaction
 
 Concurrency tests are the reason step 2 was built before any UI. They found a real
 deadlock. If you touch `room_occupancy`, `occupancy.Create` or `booking.Create`,
-re-run them hard:
+re-run them hard (this is `make stress`; `console` is in it because blocking
+every room is the one multi-room claim):
 
 ```bash
-go test ./internal/occupancy/ ./internal/booking/ -count=100 -timeout 20m
+go test ./internal/occupancy/ ./internal/booking/ ./internal/console/ -count=100 -timeout 20m
 ```
 
 **Two rules keep the packages from tripping over each other.** `go test ./...` runs
@@ -226,7 +227,7 @@ them in parallel against one shared database, so:
   | booking | today+200 |
   | payments | today+300 |
   | httpx — webhook and manage tests | today+400 (Stripe chaos suite: +410 to +412) |
-  | console | today+500 |
+  | console | today+500 to +712 |
   | **Playwright** (`web/e2e/`) | today+600, sixty days of it |
 
 - **A package whose fixture claims more than one room per transaction takes
@@ -835,15 +836,16 @@ only the last two steps need one.
   HSTS is asserted only on a request that actually arrived over TLS.
   - **Stripe.js is imported from `@stripe/stripe-js/pure`, in both call sites,
     and that is not a style choice.** The plain import fetches js.stripe.com as
-    a side effect of the import itself — its own README says so — and this
-    bundle has no route splitting, so it ran on the home page, the rooms and
-    the restaurant, bringing Stripe's fraud beacon and an `m.stripe.com`
+    a side effect of the import itself — its own README says so — and the
+    bundle had no route splitting then, so it ran on the home page, the rooms
+    and the restaurant, bringing Stripe's fraud beacon and an `m.stripe.com`
     third-party cookie to every visitor. It was doing that while the inn had no
     Stripe account at all. Lighthouse on the home page is what found it; the
-    fix took Best Practices from 77 to 100. **One plain import anywhere puts it
-    back on every page**, which is why `Pay.tsx` and the console's `Collect.tsx`
-    both use `/pure` and why the type comes from a separate `import type` (erased
-    at compile time, so it carries no side effect).
+    fix took Best Practices from 77 to 100. `Pay.tsx` and the console are lazy
+    chunks now, but **one plain import in anything the entry bundle reaches
+    puts it back on every page**, which is why `Pay.tsx` and the console's
+    `Collect.tsx` both still use `/pure` and why the type comes from a separate
+    `import type` (erased at compile time, so it carries no side effect).
   - Loading Stripe.js everywhere is Stripe's own recommendation — browsing
     signal improves their fraud detection — so this trades a little of that for
     keeping a third party off pages that take no payment, which is the same

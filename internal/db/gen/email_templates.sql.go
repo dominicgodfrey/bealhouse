@@ -50,42 +50,6 @@ func (q *Queries) GetEmailTemplate(ctx context.Context, name string) (EmailTempl
 	return i, err
 }
 
-const listEmailTemplates = `-- name: ListEmailTemplates :many
-SELECT name, subject, body, updated_at
-FROM email_templates
-ORDER BY name
-`
-
-// Every edit the owner has saved.
-//
-// Only the overridden ones: the full list of messages is a property of the
-// binary (internal/email.Names), and the console reads this to find out which
-// of them have been written and which still use the shipped copy.
-func (q *Queries) ListEmailTemplates(ctx context.Context) ([]EmailTemplate, error) {
-	rows, err := q.db.Query(ctx, listEmailTemplates)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []EmailTemplate{}
-	for rows.Next() {
-		var i EmailTemplate
-		if err := rows.Scan(
-			&i.Name,
-			&i.Subject,
-			&i.Body,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const upsertEmailTemplate = `-- name: UpsertEmailTemplate :exec
 INSERT INTO email_templates (name, subject, body)
 VALUES ($1, $2, $3)
