@@ -271,6 +271,48 @@ func noteEvent(ctx context.Context, q *db.Queries, in Charge) (bool, error) {
 	return inserted == 0, nil
 }
 
+// bookingForPayment reads a booking by its code, as a guest typed it or the
+// processor echoed it back: trimmed, any case. An unknown code is
+// ErrBookingNotFound from every way into this package.
+func bookingForPayment(ctx context.Context, q *db.Queries, code string) (db.GetBookingForPaymentRow, error) {
+	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(code)))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.GetBookingForPaymentRow{}, ErrBookingNotFound
+	}
+	if err != nil {
+		return db.GetBookingForPaymentRow{}, fmt.Errorf("payments: loading booking %q: %w", code, err)
+	}
+	return found, nil
+}
+
+// lockedBooking is bookingForPayment under the booking's row lock, held to the
+// end of the caller's transaction.
+//
+// For every write that decides something from what it reads: a payment
+// confirming the stay or going back, a refusal flagging it, a cancellation and
+// its refund, a refund that came back. Each of those once read the row without
+// it and acted on a status a concurrent cancellation had already changed
+// (ADV-PAY-1, ADV-REFUND-4, ADV-HOOK-1). Taking the lock is not optional for a
+// new one, and it is taken before the read, so the read is of whatever the
+// last holder committed.
+func lockedBooking(ctx context.Context, q *db.Queries, code string) (db.GetBookingForPaymentRow, error) {
+	if _, err := q.LockBooking(ctx, strings.ToUpper(strings.TrimSpace(code))); errors.Is(err, pgx.ErrNoRows) {
+		return db.GetBookingForPaymentRow{}, ErrBookingNotFound
+	} else if err != nil {
+		return db.GetBookingForPaymentRow{}, fmt.Errorf("payments: locking booking %q: %w", code, err)
+	}
+	return bookingForPayment(ctx, q, code)
+}
+
+// alreadyApplied commits a transaction that found its work already done — the
+// event seen, the ledger row already there — and says so.
+func alreadyApplied(ctx context.Context, tx pgx.Tx, b db.GetBookingForPaymentRow) (Result, error) {
+	if err := tx.Commit(ctx); err != nil {
+		return Result{}, fmt.Errorf("payments: committing: %w", err)
+	}
+	return Result{Outcome: AlreadyApplied, BookingID: b.ID, Code: b.Code}, nil
+}
+
 // RecordCharge writes a successful payment down and works out what it means for
 // the room.
 //
@@ -291,26 +333,16 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
-	code := strings.ToUpper(strings.TrimSpace(in.BookingCode))
 
-	// The booking's row lock before anything is read from it, which Cancel
-	// takes too. Everything below decides from the status read next — confirm
-	// the stay, or refund a payment that landed on one already cancelled — and
-	// a status read while a cancellation was still committing is one the
-	// cancellation has already changed: the payment would re-claim the room the
-	// guest just gave up and confirm the stay again.
-	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, ErrBookingNotFound
-	} else if err != nil {
-		return Result{}, fmt.Errorf("payments: locking booking %q: %w", in.BookingCode, err)
-	}
-
-	found, err := q.GetBookingForPayment(ctx, code)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, ErrBookingNotFound
-	}
+	// Under the booking's row lock, which Cancel takes too. Everything below
+	// decides from the status read here — confirm the stay, or refund a payment
+	// that landed on one already cancelled — and a status read while a
+	// cancellation was still committing is one the cancellation has already
+	// changed: the payment would re-claim the room the guest just gave up and
+	// confirm the stay again.
+	found, err := lockedBooking(ctx, q, in.BookingCode)
 	if err != nil {
-		return Result{}, fmt.Errorf("payments: loading booking %q: %w", in.BookingCode, err)
+		return Result{}, err
 	}
 
 	seen, err := noteEvent(ctx, q, in)
@@ -318,10 +350,7 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		return Result{}, err
 	}
 	if seen {
-		if err := tx.Commit(ctx); err != nil {
-			return Result{}, fmt.Errorf("payments: committing: %w", err)
-		}
-		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+		return alreadyApplied(ctx, tx, found)
 	}
 
 	// The idempotency gate. A duplicate delivery inserts nothing and stops
@@ -333,10 +362,7 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		AmountCents: in.AmountCents,
 		Status:      statusSucceeded,
 	}); errors.Is(err, pgx.ErrNoRows) {
-		if err := tx.Commit(ctx); err != nil {
-			return Result{}, fmt.Errorf("payments: committing: %w", err)
-		}
-		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+		return alreadyApplied(ctx, tx, found)
 	} else if err != nil {
 		return Result{}, fmt.Errorf("payments: recording payment: %w", err)
 	}
@@ -504,24 +530,14 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
-	code := strings.ToUpper(strings.TrimSpace(in.BookingCode))
 
-	// The row lock Cancel and RecordCharge take, for the same reason: whether to
-	// flag a refused balance is decided from the status read next, and a status
-	// read while a cancellation is committing is one the cancellation has
-	// already changed.
-	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, ErrBookingNotFound
-	} else if err != nil {
-		return Result{}, fmt.Errorf("payments: locking booking %q: %w", in.BookingCode, err)
-	}
-
-	found, err := q.GetBookingForPayment(ctx, code)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, ErrBookingNotFound
-	}
+	// Under the row lock Cancel and RecordCharge take, for the same reason:
+	// whether to flag a refused balance is decided from the status read here,
+	// and a status read while a cancellation is committing is one the
+	// cancellation has already changed.
+	found, err := lockedBooking(ctx, q, in.BookingCode)
 	if err != nil {
-		return Result{}, fmt.Errorf("payments: loading booking %q: %w", in.BookingCode, err)
+		return Result{}, err
 	}
 
 	seen, err := noteEvent(ctx, q, in)
@@ -547,10 +563,8 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return Result{}, fmt.Errorf("payments: committing: %w", err)
-	}
-	return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+	// A refusal confirms nothing and moves no money, whatever it recorded.
+	return alreadyApplied(ctx, tx, found)
 }
 
 // stillOwed reports whether a refused T-7 charge still leaves a balance to
@@ -647,12 +661,9 @@ func recordRefund(ctx context.Context, beginner Beginner, in Charge, announce bo
 
 	q := db.New(tx)
 
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(in.BookingCode)))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, ErrBookingNotFound
-	}
+	found, err := bookingForPayment(ctx, q, in.BookingCode)
 	if err != nil {
-		return Result{}, fmt.Errorf("payments: loading booking %q: %w", in.BookingCode, err)
+		return Result{}, err
 	}
 
 	seen, err := noteEvent(ctx, q, in)
@@ -660,10 +671,7 @@ func recordRefund(ctx context.Context, beginner Beginner, in Charge, announce bo
 		return Result{}, err
 	}
 	if seen {
-		if err := tx.Commit(ctx); err != nil {
-			return Result{}, fmt.Errorf("payments: committing: %w", err)
-		}
-		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+		return alreadyApplied(ctx, tx, found)
 	}
 
 	if _, err := q.RecordRefundPayment(ctx, db.RecordRefundPaymentParams{
@@ -673,10 +681,7 @@ func recordRefund(ctx context.Context, beginner Beginner, in Charge, announce bo
 		RefundOf:      optional(in.RefundOf),
 		RefundRequest: optional(in.RefundRequest),
 	}); errors.Is(err, pgx.ErrNoRows) {
-		if err := tx.Commit(ctx); err != nil {
-			return Result{}, fmt.Errorf("payments: committing: %w", err)
-		}
-		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+		return alreadyApplied(ctx, tx, found)
 	} else if err != nil {
 		return Result{}, fmt.Errorf("payments: recording the refund: %w", err)
 	}
@@ -962,12 +967,9 @@ type RefundQuote struct {
 // when the guest booked — so a rate edit since then cannot change what they get
 // back. `on` is a civil date resolved by the caller in America/New_York.
 func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (RefundQuote, error) {
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(code)))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return RefundQuote{}, ErrBookingNotFound
-	}
+	found, err := bookingForPayment(ctx, q, code)
 	if err != nil {
-		return RefundQuote{}, fmt.Errorf("payments: loading booking %q: %w", code, err)
+		return RefundQuote{}, err
 	}
 
 	return cancellationQuote(ctx, q, found, on)

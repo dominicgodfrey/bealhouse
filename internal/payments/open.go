@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
-
-	"github.com/jackc/pgx/v5"
 
 	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
@@ -78,12 +75,9 @@ func OpenKeyedIn(ctx context.Context, q *db.Queries, gw Gateway, code string) (O
 }
 
 func open(ctx context.Context, q *db.Queries, gw Gateway, code string, moto bool) (Opened, error) {
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(code)))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Opened{}, ErrBookingNotFound
-	}
+	found, err := bookingForPayment(ctx, q, code)
 	if err != nil {
-		return Opened{}, fmt.Errorf("payments: loading booking %q: %w", code, err)
+		return Opened{}, err
 	}
 
 	// A card keyed in at the inn is for a stay already booked: a phone booking,

@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/pricing"
@@ -91,25 +89,15 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
-	code = strings.ToUpper(strings.TrimSpace(code))
 
 	// The row lock first, so a second cancellation of the same stay — a double
 	// click, two tabs, the guest and the owner at once — waits for this one and
 	// then reads it cancelled. Each refund is its own job, so nothing in the
 	// queue would fold the two together: both would be sent, and the second
 	// would return what the policy keeps.
-	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
-		return Cancellation{}, ErrBookingNotFound
-	} else if err != nil {
-		return Cancellation{}, fmt.Errorf("payments: locking booking %q: %w", code, err)
-	}
-
-	found, err := q.GetBookingForPayment(ctx, code)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Cancellation{}, ErrBookingNotFound
-	}
+	found, err := lockedBooking(ctx, q, strings.ToUpper(strings.TrimSpace(code)))
 	if err != nil {
-		return Cancellation{}, fmt.Errorf("payments: loading booking %q: %w", code, err)
+		return Cancellation{}, err
 	}
 
 	if found.Status != booking.StatusConfirmed {
@@ -274,12 +262,9 @@ func capAtRefundable(ctx context.Context, q *db.Queries, b db.GetBookingForPayme
 // less every refund recorded or queued. The console's manual refund is capped
 // at it, so an owner cannot queue a refund the processor would refuse.
 func Refundable(ctx context.Context, q *db.Queries, code string) (int64, error) {
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(code)))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, ErrBookingNotFound
-	}
+	found, err := bookingForPayment(ctx, q, code)
 	if err != nil {
-		return 0, fmt.Errorf("payments: loading booking %q: %w", code, err)
+		return 0, err
 	}
 	refundable, _, err := capAtRefundable(ctx, q, found, found.AmountPaidCents, 0)
 	return refundable, err
