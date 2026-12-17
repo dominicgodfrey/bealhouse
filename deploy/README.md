@@ -581,8 +581,8 @@ sudo systemd-run --pipe --wait --collect --property=User=bealhouse --property=En
 sudo systemd-run --pipe --wait --collect --property=User=bealhouse --property=EnvironmentFile=/etc/bealhouse/env /usr/local/share/bealhouse/restore.sh verify
 
 # The bad morning. Stops the service, replaces the database and MEDIA_DIR,
-# re-checks, starts it again. Refuses without --yes. As root, because it stops
-# and starts the unit.
+# re-checks, and leaves the service stopped until the reconciling below is
+# done. Refuses without --yes. As root, because it stops the unit.
 sudo systemd-run --pipe --wait --collect --property=EnvironmentFile=/etc/bealhouse/env /usr/local/share/bealhouse/restore.sh restore /var/backups/bealhouse/20260807T040000Z --yes
 ```
 
