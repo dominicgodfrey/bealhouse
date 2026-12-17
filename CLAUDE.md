@@ -1063,7 +1063,9 @@ in `web/public/sw.js`, and `push_subscriptions` (migration 00023).
   through to, and a `Tag` that collapses supersessions — distinct per booking
   code rather than per kind, because two bookings are two things to see.
   Anything richer would be a second read model to keep in step with the console
-  that is one tap away.
+  that is one tap away. **It names no guest** *(2026-12)*: it is read off the
+  lock screen by whoever is near the phone, so it gives the dates and the
+  money, or that somebody wrote in, and the console it opens gives the name.
 - **`bealhouse vapid` mints the pair, and both halves are required together.**
   Half a pair is an error in the log and treated as none. Generating a new pair
   **turns every phone off** — each has to subscribe again — which is why the keys
@@ -1088,12 +1090,18 @@ forwarded in a Referer.
 
 Four properties, each because the alternative has a specific hole:
 
-- **Sessions are rows, stored as SHA-256 of the cookie value.** Rolling 365 days
-  from last use, so a phone in weekly use never signs in again and a lost one
-  dies on its own, **and capped at `SessionCeiling` from sign-in however much
-  it is used**, so a cookie copied off a phone cannot be kept alive forever.
-  Both are applied in `TouchSession`'s one `LEAST(...)`. A stateless token
-  could not be revoked; that is the whole reason this is a table.
+- **Sessions are rows, stored as SHA-256 of the cookie value.** Rolling 30 days
+  from last use (`SessionLifetime`), so a phone in use stays signed in and a
+  lost one dies on its own, **and capped at 90 days from sign-in
+  (`SessionCeiling`) however much it is used**, so a cookie copied off a phone
+  cannot be kept alive forever *(SEC-7, decision #15 revised 2026-12; was a
+  year and a year)*. Both are applied in `TouchSession`'s one `LEAST(...)`,
+  **and checked again in `GetLiveSession`**, so a row written under an older,
+  longer policy answers to the current one. The cookie is rolled with the row
+  (`requireAdmin` rewrites it when `Identity.Renewed`); a cookie whose MaxAge
+  was fixed at sign-in would make the idle window a fixed lifetime. Signing in
+  again revokes the session the replaced cookie held. A stateless token could
+  not be revoked; that is the whole reason this is a table.
 - **An invitation is single use** — `UPDATE ... RETURNING`, so concurrent racers
   produce exactly one winner. Claimed at the *start* of the ceremony and released
   if it fails, so a mis-tapped Face ID does not burn it.
@@ -1105,7 +1113,7 @@ Four properties, each because the alternative has a specific hole:
 
 **Revoke sessions *before* deleting the passkey.** `user_sessions.passkey_id` is
 `ON DELETE SET NULL`, so deleting first blanks the column and the revocation
-matches nothing — the lost handset then stays signed in for the rest of its year.
+matches nothing — the lost handset then stays signed in for the rest of its window.
 `TestRevokingAPasskeySignsThatPhoneOut` caught exactly this; leave it in place.
 
 **Cookies are `HttpOnly`, `SameSite=Strict`, `Path=/api/admin`,** and `Secure`
@@ -1320,6 +1328,20 @@ any stay booked before the column.
 every outstanding link dies on each restart; compiled in, anyone holding this
 source can cancel any guest's stay. Unset means no link in the confirmation and
 403 from both endpoints — closed, and said out loud at startup.
+
+**Opening a payment takes a token too, a different one** *(2026-12, SEC-3)*.
+`POST /api/bookings/{code}/payment-intent` answers Stripe's client secret, which
+reads the PaymentIntent back with the guest's receipt address on it, so it wants
+`?t=` signed by `Links.SignPay`. A payment token pays and does nothing else, and
+a manage token does not pay: the signature names its scope (`payScope`), and the
+manage message is unchanged so links already sent keep working. It reaches the
+guest two ways: the answer to `POST /api/bookings` carries `payToken` (a day,
+`payTokenAfterHold`; `payments.Open` still refuses anything not payable), which
+the SPA keeps in local storage (`web/src/lib/payToken.ts`) so a return from the
+bank still pays; and the owner's emailed payment link, `Letterhead.PayURL`,
+carries one good until a month after checkout. The console's keyed-in card is
+behind the session and needs none. The one exception is a laptop: the fake
+processor with no secret opens on the code alone.
 
 **A missing token, a forged one, an expired one and a booking that does not exist
 all answer the same 403.** Otherwise the endpoint tells anyone willing to try

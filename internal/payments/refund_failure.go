@@ -116,8 +116,9 @@ func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailur
 
 	if err := push.Queue(ctx, q, push.Notification{
 		Title: "Refund failed",
-		Body: fmt.Sprintf("%s · %s · %s did not reach their card and is back in the Stripe balance",
-			found.GuestName, email.Day(found.Checkin.Time), email.Money(amount)),
+		// No guest name on the lock screen; see confirmation.go.
+		Body: fmt.Sprintf("Arriving %s · %s did not reach the guest's card and is back in the Stripe balance",
+			email.Day(found.Checkin.Time), email.Money(amount)),
 		URL: "/admin/bookings/" + found.Code,
 		Tag: found.Code + "-refund-failed",
 	}); err != nil {

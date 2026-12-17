@@ -98,6 +98,11 @@ export type Booking = {
   balanceRefused?: boolean
   holdExpiresAt?: string
   guest?: { name: string; email: string; phone?: string }
+  /**
+   * Opens a payment for this booking, and nothing else. Only on the answer to
+   * making the hold, to the browser that made it (lib/payToken.ts).
+   */
+  payToken?: string
 }
 
 /**
@@ -252,11 +257,16 @@ export type PaymentIntent = {
  * Sends no body on purpose. The amount is the server's to decide from the
  * booking it already has; anything this file could add would be a guest naming
  * their own price.
+ *
+ * The token is the payment token (lib/payToken.ts). Like the manage link's, it
+ * is a capability: it belongs in this request and in no log or analytics call.
  */
-export function openPayment(code: string): Promise<PaymentIntent> {
-  return request<PaymentIntent>(`/api/bookings/${encodeURIComponent(code)}/payment-intent`, {
-    method: 'POST',
-  })
+export function openPayment(code: string, token: string | null): Promise<PaymentIntent> {
+  const query = token ? `?${new URLSearchParams({ t: token })}` : ''
+  return request<PaymentIntent>(
+    `/api/bookings/${encodeURIComponent(code)}/payment-intent${query}`,
+    { method: 'POST' },
+  )
 }
 
 /**

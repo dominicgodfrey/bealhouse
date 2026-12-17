@@ -5,7 +5,7 @@ import { loadStripe } from '@stripe/stripe-js/pure'
 // function and not the types.
 import type { Stripe } from '@stripe/stripe-js'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
 import { buttonPrimary, quietLink, reference } from '../components/ui'
@@ -19,6 +19,7 @@ import {
   type PaymentIntent,
 } from '../lib/api'
 import { formatInnTime } from '../lib/dates'
+import { recallPayToken, rememberPayToken } from '../lib/payToken'
 import { formatCents } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
 
@@ -82,21 +83,25 @@ function stripeFor(publishableKey: string): Promise<Stripe | null> {
  */
 export function Pay() {
   const { code = '' } = useParams()
+  const token = usePayToken(code)
   // The booking alongside the payment, in parallel, for the one thing the
   // payment does not carry: when the hold runs out. Only that line depends on
   // it, so failing to read it costs the line and not the card form.
   const page = useAsync(
-    () => Promise.all([openPayment(code), fetchBooking(code).catch(() => null)]),
-    [code],
+    () => Promise.all([openPayment(code, token), fetchBooking(code).catch(() => null)]),
+    [code, token],
   )
 
   if (page.loading) return <Layout title="Payment"><Loading what="the payment form" /></Layout>
   if (page.error) {
     // A 409 is a booking that exists and cannot be paid now — already paid,
     // or a hold that has run out — which is mostly met by pressing back from
-    // the bank, or reloading after paying. The booking's own page says which,
-    // so the guest is not left on a sentence with nowhere to go.
-    const known = page.error instanceof ApiError && page.error.status === 409
+    // the bank, or reloading after paying. A 403 is a payment link that has
+    // expired, or this page opened in a browser that did not make the hold.
+    // The booking's own page says where the stay stands, so the guest is not
+    // left on a sentence with nowhere to go.
+    const known =
+      page.error instanceof ApiError && (page.error.status === 409 || page.error.status === 403)
     return (
       <Layout title="Payment">
         <ErrorPage heading="Payment" error={page.error}>
@@ -144,6 +149,31 @@ export function Pay() {
       </div>
     </Layout>
   )
+}
+
+/**
+ * The payment token this page opens the payment with (lib/payToken.ts).
+ *
+ * From the address when the guest followed an emailed payment link, and then
+ * kept and taken out of the address: it should not sit in the browser's history
+ * or ride along on a screenshot, and a guest who comes back from their bank to
+ * the hold page and presses pay again still has it. Otherwise it is the one the
+ * hold left behind in this browser.
+ */
+function usePayToken(code: string): string | null {
+  const [params, setParams] = useSearchParams()
+  const fromLink = params.get('t')
+  const [token] = useState(() => fromLink ?? recallPayToken(code))
+
+  useEffect(() => {
+    if (!fromLink) return
+    rememberPayToken(code, fromLink)
+    const rest = new URLSearchParams(params)
+    rest.delete('t')
+    setParams(rest, { replace: true })
+  }, [code, fromLink, params, setParams])
+
+  return token
 }
 
 /**

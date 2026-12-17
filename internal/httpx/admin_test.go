@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -413,7 +414,11 @@ func enrolAnotherPhone(t *testing.T, q *db.Queries, token string) {
 	}
 	sum := sha256.Sum256(raw)
 
-	session, err := q.GetLiveSession(context.Background(), sum[:])
+	session, err := q.GetLiveSession(context.Background(), db.GetLiveSessionParams{
+		TokenHash:      sum[:],
+		IdleSeconds:    admin.SessionLifetime.Seconds(),
+		CeilingSeconds: admin.SessionCeiling.Seconds(),
+	})
 	if err != nil {
 		t.Fatalf("loading the session: %v", err)
 	}
@@ -485,4 +490,98 @@ func TestFinishingWithNoCeremonyCookieIsRefused(t *testing.T) {
 			t.Errorf("%s answered %d with no ceremony cookie, want 401", path, rec.Code)
 		}
 	}
+}
+
+// The cookie rolls with the session (SEC-7). The server's idle window is a
+// month, and a cookie written once at sign-in with a month's MaxAge would be
+// dropped by the browser a month later however much the phone was used, which
+// is a fixed lifetime pretending to slide.
+func TestUsingTheConsoleRollsTheCookieForward(t *testing.T) {
+	h, pool, q := adminRouter(t)
+	token := signedIn(t, pool, q)
+
+	// Seen a moment ago: nothing rolls, and nothing is written.
+	rec := adminRequest(t, h, http.MethodGet, "/api/admin/me", token, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a live session answered %d", rec.Code)
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookie {
+			t.Errorf("the cookie was rewritten on a request that rolled nothing: MaxAge %d", c.MaxAge)
+		}
+	}
+
+	sum := sha256.Sum256(mustDecode(t, token))
+	if _, err := pool.Exec(context.Background(), `
+		UPDATE user_sessions
+		SET last_seen_at = now() - interval '2 hours'
+		WHERE token_hash = $1`, sum[:]); err != nil {
+		t.Fatalf("ageing the session: %v", err)
+	}
+
+	rec = adminRequest(t, h, http.MethodGet, "/api/admin/me", token, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a live session answered %d", rec.Code)
+	}
+	var found *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookie {
+			found = c
+		}
+	}
+	if found == nil {
+		t.Fatal("rolling the session forward did not roll the cookie with it")
+	}
+	if found.Value != token {
+		t.Error("the rolled cookie carries a different token")
+	}
+	month := int(admin.SessionLifetime.Seconds())
+	if found.MaxAge < month-3600 || found.MaxAge > month+60 {
+		t.Errorf("the rolled cookie lives %d seconds, want about %d", found.MaxAge, month)
+	}
+	if !found.HttpOnly || found.SameSite != http.SameSiteStrictMode || found.Path != adminCookiePath {
+		t.Error("the rolled cookie lost part of the cookie policy")
+	}
+}
+
+// Signing in again ends the session the browser's cookie held (SEC-7), rather
+// than leaving it live in the table for the rest of its window, where a copy
+// of the old cookie would keep working.
+func TestSigningInAgainEndsTheSessionTheCookieHeld(t *testing.T) {
+	_, pool, q := adminRouter(t)
+	old := signedIn(t, pool, q)
+
+	rp, err := admin.NewRP("https://admin.test", false)
+	if err != nil {
+		t.Fatalf("building the relying party: %v", err)
+	}
+	console, err := admin.New(rp, q, pool)
+	if err != nil {
+		t.Fatalf("building the console: %v", err)
+	}
+	if _, err := console.Authenticate(context.Background(), old); err != nil {
+		t.Fatalf("setup: the old session is not live: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/auth/login/finish", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: old})
+	rec := httptest.NewRecorder()
+
+	signIn(rec, req, adminDeps{console: console}, admin.Session{
+		Token:     "a-new-session-token",
+		ExpiresAt: time.Now().Add(admin.SessionLifetime),
+	})
+
+	if _, err := console.Authenticate(context.Background(), old); err == nil {
+		t.Error("the session the cookie held is still live after signing in again")
+	}
+}
+
+func mustDecode(t *testing.T, token string) []byte {
+	t.Helper()
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		t.Fatalf("decoding the token: %v", err)
+	}
+	return raw
 }

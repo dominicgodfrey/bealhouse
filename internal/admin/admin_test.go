@@ -482,7 +482,7 @@ func TestTwoRemovalsAtOnceCannotTakeTheLastPhone(t *testing.T) {
 	}
 }
 
-// "Signed in for a year" has to mean a year from last use, not from first.
+// The idle window has to be measured from last use, not from first.
 func TestUsingASessionPushesItsExpiryForward(t *testing.T) {
 	ctx, console, q, pool := setup(t)
 	u := makeUser(t, ctx, q, pool)
@@ -491,8 +491,8 @@ func TestUsingASessionPushesItsExpiryForward(t *testing.T) {
 	s := signIn(t, ctx, q, u.ID, pk)
 	hash := hashToken(s.Token)
 
-	// Age it past the touch interval and pull the expiry in, as a session used
-	// eleven months ago would look.
+	// Age it past the touch interval and pull the expiry in, as a session
+	// close to the end of its idle window would look.
 	if _, err := pool.Exec(ctx, `
 		UPDATE user_sessions
 		SET last_seen_at = now() - interval '2 hours',
@@ -511,12 +511,12 @@ func TestUsingASessionPushesItsExpiryForward(t *testing.T) {
 		t.Fatalf("reading the expiry: %v", err)
 	}
 	if time.Until(expires) < SessionLifetime-24*time.Hour {
-		t.Errorf("expiry is %v away; using a session should have rolled it forward a year", time.Until(expires))
+		t.Errorf("expiry is %v away; using a session should have rolled it forward a full idle window", time.Until(expires))
 	}
 }
 
 // An expired session is not renewed by being used. Rolling forward is for live
-// sessions; a dead one coming back would make the year meaningless.
+// sessions; a dead one coming back would make the window meaningless.
 func TestAnExpiredSessionIsNotRevivedByUsingIt(t *testing.T) {
 	ctx, console, q, pool := setup(t)
 	u := makeUser(t, ctx, q, pool)
@@ -607,8 +607,8 @@ func TestTheInvitationTravelsInTheFragment(t *testing.T) {
 
 // A session used often enough must still end. The rolling expiry is what keeps
 // a phone in weekly use signed in; the ceiling is what stops a cookie copied
-// off one being kept alive forever by being used. A session opened eleven
-// months ago and used today is rolled forward to the ceiling and no further.
+// off one being kept alive forever by being used. A session opened eighty days
+// ago and used today is rolled forward to the ceiling and no further.
 func TestASessionCannotOutliveItsCeiling(t *testing.T) {
 	ctx, console, q, pool := setup(t)
 	u := makeUser(t, ctx, q, pool)
@@ -617,10 +617,10 @@ func TestASessionCannotOutliveItsCeiling(t *testing.T) {
 	s := signIn(t, ctx, q, u.ID, pk)
 	hash := hashToken(s.Token)
 
-	// Opened 340 days ago, last seen two hours ago, still inside its expiry.
+	// Opened 80 days ago, last seen two hours ago, still inside its expiry.
 	if _, err := pool.Exec(ctx, `
 		UPDATE user_sessions
-		SET created_at   = now() - interval '340 days',
+		SET created_at   = now() - interval '80 days',
 		    last_seen_at = now() - interval '2 hours',
 		    expires_at   = now() + interval '1 hour'
 		WHERE token_hash = $1`, hash); err != nil {
@@ -637,13 +637,14 @@ func TestASessionCannotOutliveItsCeiling(t *testing.T) {
 		t.Fatalf("reading the expiry: %v", err)
 	}
 
-	// The ceiling is a year from creation: 25 days from now, give or take the
-	// clock. A full year would mean the ceiling is not being applied.
+	// The ceiling is ninety days from creation: ten days from now, give or
+	// take the clock. A full idle window would mean the ceiling is not being
+	// applied.
 	remaining := time.Until(expires)
-	if remaining > 26*24*time.Hour {
-		t.Errorf("expiry is %v away; the ceiling should have held it to about 25 days", remaining)
+	if remaining > 11*24*time.Hour {
+		t.Errorf("expiry is %v away; the ceiling should have held it to about 10 days", remaining)
 	}
-	if remaining < 24*24*time.Hour {
-		t.Errorf("expiry is %v away; the ceiling cut it shorter than a year from creation", remaining)
+	if remaining < 9*24*time.Hour {
+		t.Errorf("expiry is %v away; the ceiling cut it shorter than ninety days from creation", remaining)
 	}
 }

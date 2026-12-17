@@ -235,6 +235,9 @@ func (r *Renderer) Handler(sender Sender) func(context.Context, []byte) error {
 		if err := sender.Send(ctx, env.To, msg); err != nil {
 			return fmt.Errorf("email: sending %q: %w", env.Template, err)
 		}
+		// Which message, about which stay, by the template and the code and
+		// never the address (the provider's own line has its id).
+		slog.Info("email sent", "template", env.Template, "booking", env.Stay, "envelope", env.ID)
 		return nil
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -34,12 +35,32 @@ type bookingRequest struct {
 	AcceptedPolicies bool `json:"acceptedPolicies"`
 }
 
+// heldResponse is the answer to making a hold: the booking, and the token the
+// browser that made it pays with (SEC-3).
+type heldResponse struct {
+	booking.Booking
+
+	// PayToken opens a payment for this booking and does nothing else. Empty on
+	// a deployment with no signing secret.
+	PayToken string `json:"payToken,omitempty"`
+}
+
+// payTokenAfterHold is how long the payment token handed to the browser that
+// made a hold keeps working.
+//
+// A day, which is far longer than any payment the hold can take: a hold runs
+// for minutes, a pending booking for the payment grace after that, and
+// payments.Open refuses a booking that has expired whatever the token says.
+// The token is what lets this browser pay; the booking's own state is what
+// says whether there is anything left to pay for.
+const payTokenAfterHold = 24 * time.Hour
+
 // createBooking serves POST /api/bookings: it books a room and holds it.
 //
 // Nothing is charged. The hold is a room_occupancy row with an expiry, and
 // payment is build-order step 4, so this whole endpoint works without a Stripe
 // account.
-func createBooking(beginner booking.Beginner) http.HandlerFunc {
+func createBooking(beginner booking.Beginner, links *booking.Links) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body bookingRequest
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBookingBody))
@@ -74,7 +95,13 @@ func createBooking(beginner booking.Beginner) http.HandlerFunc {
 			return
 		}
 
-		writeJSON(w, http.StatusCreated, made)
+		// no-store: the answer carries the guest's own details and a token
+		// that pays, neither of which belongs in a shared cache.
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusCreated, heldResponse{
+			Booking:  made,
+			PayToken: links.SignPay(made.Code, time.Now().Add(payTokenAfterHold)),
+		})
 	}
 }
 

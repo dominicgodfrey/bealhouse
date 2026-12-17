@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"time"
 )
 
@@ -136,8 +137,11 @@ func (r *Resend) Send(ctx context.Context, to string, msg Message) error {
 		// a third party the privacy policy does not name. The job row already
 		// carries the envelope, so an operator who needs the address has it
 		// beside the error rather than inside it.
+		//
+		// Nor is any address the provider quoted back: a validation error can
+		// name the one it refused, so addresses are taken out of the body.
 		return fmt.Errorf("email: resend returned %s: %s",
-			resp.Status, bytes.TrimSpace(payload))
+			resp.Status, redactAddresses(bytes.TrimSpace(payload)))
 	}
 
 	var out struct {
@@ -147,7 +151,20 @@ func (r *Resend) Send(ctx context.Context, to string, msg Message) error {
 
 	// Logged because it is the only handle on a delivery afterwards: an owner
 	// asking whether a guest was really emailed is answered by this id in
-	// Resend's dashboard.
-	slog.Info("email sent", "to", to, "subject", msg.Subject, "id", out.ID)
+	// Resend's dashboard, which can also be searched by address. The address
+	// and the subject are not logged: the journal keeps every line as long as
+	// it keeps anything, and an owner's notice is subjected with the guest's
+	// name. The key carries the queued message's own id, which the queue's
+	// line about the same message logs beside its template and booking.
+	slog.Info("email accepted by the provider", "id", out.ID, "key", msg.IdempotencyKey)
 	return nil
+}
+
+// emailAddress is anything shaped like an address, loosely: a provider's
+// error is prose, and redacting a little too much costs nothing.
+var emailAddress = regexp.MustCompile("[^\\s\"'<>(),;:`\\[\\]]+@[^\\s\"'<>(),;:`\\[\\]]+")
+
+// redactAddresses replaces every address in a provider's answer.
+func redactAddresses(b []byte) []byte {
+	return emailAddress.ReplaceAll(b, []byte("[address]"))
 }

@@ -463,8 +463,9 @@ func overpaid(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, 
 	}
 	return push.Queue(ctx, q, push.Notification{
 		Title: "Paid twice",
-		Body: fmt.Sprintf("%s · %s · %s going back to the card automatically",
-			b.GuestName, email.Day(b.Checkin.Time), email.Money(excess)),
+		// No guest name on the lock screen; see confirmation.go.
+		Body: fmt.Sprintf("Arriving %s · %s going back to the card automatically",
+			email.Day(b.Checkin.Time), email.Money(excess)),
 		URL: "/admin/bookings/" + b.Code,
 		Tag: b.Code + "-overpaid",
 	})
@@ -581,8 +582,9 @@ func flagRefusedBalance(ctx context.Context, q *db.Queries, b db.GetBookingForPa
 	outstanding := email.Money(b.TotalCents - b.AmountPaidCents)
 	if err := push.Queue(ctx, q, push.Notification{
 		Title: "Balance refused",
-		Body: fmt.Sprintf("%s · %s · %s outstanding",
-			b.GuestName, email.Day(b.Checkin.Time), outstanding),
+		// No guest name on the lock screen; see confirmation.go.
+		Body: fmt.Sprintf("Arriving %s · %s outstanding",
+			email.Day(b.Checkin.Time), outstanding),
 		URL: "/admin/bookings/" + b.Code,
 		Tag: b.Code + "-balance",
 	}); err != nil {

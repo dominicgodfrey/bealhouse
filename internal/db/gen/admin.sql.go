@@ -353,7 +353,15 @@ JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1
   AND s.revoked_at IS NULL
   AND s.expires_at > now()
+  AND s.last_seen_at > now() - make_interval(secs => $2::double precision)
+  AND s.created_at > now() - make_interval(secs => $3::double precision)
 `
+
+type GetLiveSessionParams struct {
+	TokenHash      []byte
+	IdleSeconds    float64
+	CeilingSeconds float64
+}
 
 type GetLiveSessionRow struct {
 	TokenHash  []byte
@@ -377,8 +385,13 @@ type GetLiveSessionRow struct {
 // The expiry comparison uses the database's clock for the same reason job
 // scheduling does — two machines disagreeing about the time must not be able to
 // extend a session.
-func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLiveSessionRow, error) {
-	row := q.db.QueryRow(ctx, getLiveSession, tokenHash)
+//
+// The idle window and the ceiling are checked here as well as folded into
+// expires_at (SEC-7). A row carries the expiry the policy of the day wrote, and
+// the policy has been shortened since: checking the window itself is what makes
+// a session opened under the old year-long rule answer to the current one.
+func (q *Queries) GetLiveSession(ctx context.Context, arg GetLiveSessionParams) (GetLiveSessionRow, error) {
+	row := q.db.QueryRow(ctx, getLiveSession, arg.TokenHash, arg.IdleSeconds, arg.CeilingSeconds)
 	var i GetLiveSessionRow
 	err := row.Scan(
 		&i.TokenHash,
@@ -465,8 +478,16 @@ LEFT JOIN user_passkeys p ON p.id = s.passkey_id
 WHERE s.user_id = $1
   AND s.revoked_at IS NULL
   AND s.expires_at > now()
+  AND s.last_seen_at > now() - make_interval(secs => $2::double precision)
+  AND s.created_at > now() - make_interval(secs => $3::double precision)
 ORDER BY s.last_seen_at DESC
 `
+
+type ListLiveSessionsParams struct {
+	UserID         int64
+	IdleSeconds    float64
+	CeilingSeconds float64
+}
 
 type ListLiveSessionsRow struct {
 	TokenHash  []byte
@@ -479,8 +500,8 @@ type ListLiveSessionsRow struct {
 }
 
 // The signed-in phones, for the console's device list.
-func (q *Queries) ListLiveSessions(ctx context.Context, userID int64) ([]ListLiveSessionsRow, error) {
-	rows, err := q.db.Query(ctx, listLiveSessions, userID)
+func (q *Queries) ListLiveSessions(ctx context.Context, arg ListLiveSessionsParams) ([]ListLiveSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listLiveSessions, arg.UserID, arg.IdleSeconds, arg.CeilingSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -658,7 +679,7 @@ type RevokeSessionsForPasskeyParams struct {
 // reference it with ON DELETE SET NULL — which is what keeps a revoked phone's
 // session readable in the device list rather than vanishing — so deleting first
 // clears passkey_id and leaves this matching nothing. The lost handset then
-// keeps working for the rest of the session's year, which is the exact opposite
+// keeps working for the rest of the session's window, which is the exact opposite
 // of what pressing "remove" meant.
 //
 // Scoped by user as well as by key, so revoking runs against the caller's own
@@ -697,7 +718,7 @@ func (q *Queries) TouchPushSubscription(ctx context.Context, endpoint string) er
 	return err
 }
 
-const touchSession = `-- name: TouchSession :exec
+const touchSession = `-- name: TouchSession :one
 UPDATE user_sessions
 SET last_seen_at = now(),
     expires_at   = LEAST(
@@ -707,6 +728,7 @@ SET last_seen_at = now(),
 WHERE token_hash = $3
   AND revoked_at IS NULL
   AND expires_at > now()
+RETURNING expires_at
 `
 
 type TouchSessionParams struct {
@@ -726,9 +748,15 @@ type TouchSessionParams struct {
 // ceiling_seconds after it was opened however often it is used, so a cookie
 // copied off a phone cannot be kept alive indefinitely by being used. LEAST in
 // the same statement, so the rolling expiry and the ceiling cannot disagree.
-func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
-	_, err := q.db.Exec(ctx, touchSession, arg.LifetimeSeconds, arg.CeilingSeconds, arg.TokenHash)
-	return err
+//
+// Returns the new expiry so the cookie can be rolled with it: a cookie whose
+// MaxAge was fixed at sign-in would end a phone's session a month in however
+// much it was used.
+func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, touchSession, arg.LifetimeSeconds, arg.CeilingSeconds, arg.TokenHash)
+	var expires_at time.Time
+	err := row.Scan(&expires_at)
+	return expires_at, err
 }
 
 const updatePasskeyAfterUse = `-- name: UpdatePasskeyAfterUse :exec
