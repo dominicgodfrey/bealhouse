@@ -366,3 +366,94 @@ test('a moved entry keeps the focus on its move button', async ({ browser, baseU
     await page.context().close()
   }
 })
+
+// ---------------------------------------------------------------------------
+// What a screen reader is told without asking
+// ---------------------------------------------------------------------------
+
+/**
+ * A hold on the first room for this test's own nights, cleared first, since a
+ * retry would otherwise find its own hold from the first attempt.
+ */
+async function freshHold(
+  playwright: import('@playwright/test').PlaywrightWorkerArgs['playwright'],
+  baseURL: string,
+  offset: number,
+) {
+  const stay = stayFor(offset, 2)
+  const db = new Client({ connectionString: databaseURL() })
+  await db.connect()
+  await db.query('DELETE FROM bookings WHERE checkin = $1', [stay.checkin])
+
+  const api = await playwright.request.newContext({ baseURL, extraHTTPHeaders: nextVisitor() })
+  const rooms = (await (await api.get('/api/rooms')).json()) as { slug: string }[]
+  const made = await api.post('/api/bookings', {
+    data: {
+      roomSlug: rooms[0].slug,
+      checkin: stay.checkin,
+      checkout: stay.checkout,
+      guests: 2,
+      guest: { name: 'E2E Listener', email: 'listener@example.test', phone: '603 555 0103' },
+      acceptedPolicies: true,
+    },
+  })
+  expect(made.ok(), await made.text()).toBeTruthy()
+  const { code } = (await made.json()) as { code: string }
+  return { code, api, db }
+}
+
+/**
+ * Back from paying, the page says "Payment received. Confirming your
+ * booking…" and then, when the webhook lands, that the stay is confirmed. The
+ * second sentence replaced the first in a plain paragraph, so a guest who
+ * cannot see the screen was never told (A11Y-9). Both are now in one status
+ * region, which is there before the change and so is read out when it
+ * happens.
+ */
+test('the confirmation after paying is announced', async ({ browser, baseURL, playwright }) => {
+  const { code, api, db } = await freshHold(playwright, baseURL!, 11)
+  try {
+    const page = await visit(browser, baseURL!, WIDTHS[0])
+    await page.goto(`/bookings/${code}?redirect_status=succeeded`)
+
+    const status = page.getByRole('status').filter({ hasText: 'Payment received' })
+    await expect(status).toBeVisible()
+    const region = await status.elementHandle()
+
+    expect((await api.post(`/api/bookings/${code}/payment-intent`, { data: {} })).ok()).toBeTruthy()
+    expect((await api.post(`/api/dev/pay/${code}`, { data: {} })).ok()).toBeTruthy()
+
+    // The same element, now saying the stay is confirmed.
+    await expect
+      .poll(() => region!.evaluate((el) => el.isConnected && el.textContent), { timeout: 35_000 })
+      .toContain('Your stay is confirmed')
+    await page.context().close()
+  } finally {
+    await api.dispose()
+    await db.end()
+  }
+})
+
+/**
+ * The countdown is not read out as it ticks, rightly, but the moment it runs
+ * out is: the note that the hold has gone replaces it as an alert (A11Y-9).
+ */
+test('a hold running out is announced', async ({ browser, baseURL, playwright }) => {
+  const { code, api, db } = await freshHold(playwright, baseURL!, 12)
+  try {
+    // Seconds left rather than the minutes a hold is given.
+    await db.query(
+      `UPDATE room_occupancy SET expires_at = now() + interval '3 seconds'
+        WHERE booking_id = (SELECT id FROM bookings WHERE code = $1)`,
+      [code],
+    )
+    const page = await visit(browser, baseURL!, WIDTHS[0])
+    await page.goto(`/bookings/${code}`)
+    await expect(page.getByText(/Held for/)).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveText(/This hold has run out/, { timeout: 10_000 })
+    await page.context().close()
+  } finally {
+    await api.dispose()
+    await db.end()
+  }
+})
