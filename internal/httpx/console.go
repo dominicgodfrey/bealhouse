@@ -33,9 +33,10 @@ import (
 // unbounded, because this is still a public port.
 const consoleBodyLimit = 512 << 10
 
-// decodeBody reads a JSON body into v.
+// decodeBody reads a JSON body into v. A body with a NUL anywhere in it is
+// refused as unreadable, since no column could store it (nul.go).
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, consoleBodyLimit)).Decode(v); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, consoleBodyLimit)).Decode(v); err != nil || holdsNUL(v) {
 		return console.BadRequest{Reason: "that request body is not the JSON this endpoint expects"}
 	}
 	return nil

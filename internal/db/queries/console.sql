@@ -442,6 +442,15 @@ FROM menu_items i
 JOIN menu_sections s ON s.id = i.section_id
 ORDER BY s.sort_order, s.id, i.sort_order, i.id;
 
+-- Taken first by every save that deletes a document's rows and writes them
+-- again (P7-SERVER-5), so two such saves of one document take turns. Without
+-- it the second one's DELETE ran on a snapshot from before the first
+-- committed, missed the rows the first had just written, and left both
+-- versions in the table. Held to the end of the transaction; 4776 is this
+-- lock's own namespace, and the document is a small number the caller names.
+-- name: LockDocument :exec
+SELECT pg_advisory_xact_lock(4776, sqlc.arg(document)::int);
+
 -- The menu saves as one document. Sections and items are reordered, renamed and
 -- moved between courses in a single editing session, and reconciling that as a
 -- stream of per-row edits would be a diff algorithm on the client with a

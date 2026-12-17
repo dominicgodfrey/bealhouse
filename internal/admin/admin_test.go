@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -646,5 +647,38 @@ func TestASessionCannotOutliveItsCeiling(t *testing.T) {
 	}
 	if remaining < 9*24*time.Hour {
 		t.Errorf("expiry is %v away; the ceiling cut it shorter than ninety days from creation", remaining)
+	}
+}
+
+// Two invitations minted before anybody had enrolled — `bealhouse enroll` run
+// once for each parent's phone — both carried no account, and each ceremony
+// made up a handle of its own, so the second phone to finish created a second
+// account. That phone's passkey and sessions were then invisible to the first
+// phone's console: a lost handset its owner's partner could not revoke
+// (P7-SERVER-3). An invitation with no account joins the one that exists by
+// the time it is opened.
+func TestAnInvitationMintedBeforeTheAccountJoinsIt(t *testing.T) {
+	ctx, console, q, pool := setup(t)
+	makeUser(t, ctx, q, pool) // the first phone has since finished enrolling
+
+	token, hash, err := newToken()
+	if err != nil {
+		t.Fatalf("minting: %v", err)
+	}
+	if err := q.CreateEnrollment(ctx, db.CreateEnrollmentParams{
+		TokenHash: hash, Label: "Second phone", UserID: nil, LifetimeSeconds: 900,
+	}); err != nil {
+		t.Fatalf("creating the invitation: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM user_enrollments WHERE token_hash = $1", hash)
+	})
+
+	creation, _, err := console.BeginEnrollment(ctx, token)
+	if err != nil {
+		t.Fatalf("starting the registration: %v", err)
+	}
+	if _, err := q.GetUserByHandle(ctx, []byte(creation.Response.User.ID.(protocol.URLEncodedBase64))); err != nil {
+		t.Errorf("the second phone is registering against a new account rather than the existing one: %v", err)
 	}
 }

@@ -298,7 +298,7 @@ const maxInquiryBody = 32 << 10
 func submitInquiry(ops *console.Ops) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var in console.NewInquiry
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxInquiryBody)).Decode(&in); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxInquiryBody)).Decode(&in); err != nil || holdsNUL(&in) {
 			badRequest(w, "the message could not be read as JSON")
 			return
 		}

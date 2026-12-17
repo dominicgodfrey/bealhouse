@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"reflect"
 
 	"github.com/jackc/pgx/v5"
@@ -87,6 +88,23 @@ func Parse(name, subject, body string) (*template.Template, error) {
 	}
 	if _, err := set.New(name + "_body").Parse(body); err != nil {
 		return nil, fmt.Errorf("email: the body for %q does not compile: %w", name, err)
+	}
+
+	// Compiling is half the check. html/template decides how each value is
+	// escaped the first time a template runs, and copy can compile and still
+	// fail there: a {{template}} that names nothing, an {{if}} whose branches
+	// leave the markup in different places. So each half is run once here,
+	// against no booking, and only an escaping failure counts — what running
+	// it against nothing does otherwise is no guide to a real send, which
+	// carries a payload (P7-SERVER-2).
+	for _, part := range []struct{ block, what string }{
+		{name + "_subject", "subject line"},
+		{name + "_body", "body"},
+	} {
+		var escaping *template.Error
+		if err := set.ExecuteTemplate(io.Discard, part.block, data{}); errors.As(err, &escaping) {
+			return nil, fmt.Errorf("email: the %s for %q does not compile: %w", part.what, name, err)
+		}
 	}
 	return set, nil
 }
