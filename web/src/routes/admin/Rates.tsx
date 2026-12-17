@@ -23,6 +23,7 @@ import {
   Input,
   Money,
   MoneyInput,
+  Saved,
   Screen,
   Section,
   report,
@@ -57,6 +58,15 @@ export function Rates() {
 
 function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }) {
   const [editing, setEditing] = useState<Season | null>(null)
+  // What the last save or delete did. The editor used to close and the list
+  // came back looking the same, with nothing to say the new prices had gone
+  // on the site (WALK-9).
+  const [done, setDone] = useState<string | null>(null)
+
+  function edit(season: Season) {
+    setDone(null)
+    setEditing(season)
+  }
 
   const horizonIsShort =
     !board.horizon || board.horizon < addMonths(today(), 6)
@@ -84,8 +94,9 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
         <Editor
           board={board}
           season={editing}
-          onDone={() => {
+          onDone={(what) => {
             setEditing(null)
+            setDone(what)
             onChanged()
           }}
           onCancel={() => setEditing(null)}
@@ -95,11 +106,13 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
           {/* At the top, not under six seasons: the one thing to do here was
               a long scroll away on a phone. */}
           <div className="flex flex-wrap gap-2">
-            <Button kind="primary" onClick={() => setEditing(blank())}>
+            <Button kind="primary" onClick={() => edit(blank())}>
               New season
             </Button>
             <RebuildButton onDone={onChanged} />
           </div>
+
+          {done && <Saved>{done}</Saved>}
 
           <Section title="Seasons">
             {board.seasons.length === 0 ? (
@@ -137,7 +150,7 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
                     })}
                   </div>
 
-                  <Button onClick={() => setEditing(season)}>Edit</Button>
+                  <Button onClick={() => edit(season)}>Edit</Button>
                 </Card>
               ))
             )}
@@ -169,7 +182,8 @@ function Editor({
 }: {
   board: RateBoard
   season: Season
-  onDone: () => void
+  /** Told, in a sentence for the owner, what was done. */
+  onDone: (what: string) => void
   onCancel: () => void
 }) {
   const { refresh } = useConsole()
@@ -279,10 +293,19 @@ function Editor({
         </Button>
         <Button
           kind="primary"
-          onClick={() => run(() => saveSeason(draft), onDone)}
+          onClick={() =>
+            run(
+              () => saveSeason(draft),
+              () =>
+                onDone(
+                  `${draft.name.trim() || 'The season'} is saved and its prices are on the site. ` +
+                    'Stays already booked keep the prices they were booked at.',
+                ),
+            )
+          }
           disabled={working}
         >
-          Save and republish
+          Save and put on the site
         </Button>
         <Button onClick={onCancel} disabled={working}>
           Cancel
@@ -290,7 +313,11 @@ function Editor({
       </div>
 
       {draft.id !== 0 && (
-        <DeleteSeason id={draft.id} name={draft.name} onDone={onDone} />
+        <DeleteSeason
+          id={draft.id}
+          name={draft.name}
+          onDone={() => onDone(`${draft.name.trim() || 'The season'} is deleted.`)}
+        />
       )}
     </Card>
   )
