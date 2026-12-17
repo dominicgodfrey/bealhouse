@@ -54,7 +54,7 @@ JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'
   AND b.checkin  <= sqlc.arg(on_date)::date
   AND b.checkout >= sqlc.arg(on_date)::date
-ORDER BY b.checkin, coalesce(b.guest_name, g.name)::text;
+ORDER BY b.checkin, coalesce(b.guest_name, g.name)::text, b.id;
 
 -- The reservations list, with paid against total on every row.
 --
@@ -246,6 +246,11 @@ WHERE status = 'confirmed'
 -- Counts are FILTERed to confirmed stays. A guest who booked and cancelled has
 -- stayed zero times, and a "3 stays" that includes two abandoned holds is worse
 -- than no number at all.
+--
+-- The notes are counted in a subquery rather than joined (P7-DB-1). Bookings
+-- and notes are both one-to-many from the guest, and joining both multiplied
+-- them: two stays and three notes came back as six of each, with the money
+-- tripled.
 -- name: SearchGuests :many
 SELECT
   g.id,
@@ -256,10 +261,9 @@ SELECT
   count(b.id) FILTER (WHERE b.status = 'confirmed')::bigint AS stays,
   coalesce(sum(b.amount_paid_cents) FILTER (WHERE b.status = 'confirmed'), 0)::bigint AS lifetime_cents,
   max(b.checkout) FILTER (WHERE b.status = 'confirmed')::date AS last_checkout,
-  count(n.id)::bigint AS notes
+  (SELECT count(*) FROM guest_notes n WHERE n.guest_id = g.id)::bigint AS notes
 FROM guests g
-LEFT JOIN bookings    b ON b.guest_id = g.id
-LEFT JOIN guest_notes n ON n.guest_id = g.id
+LEFT JOIN bookings b ON b.guest_id = g.id
 WHERE (sqlc.arg(query)::text = ''
        OR g.name  ILIKE '%' || sqlc.arg(query)::text || '%'
        OR g.email ILIKE '%' || sqlc.arg(query)::text || '%'
@@ -270,14 +274,16 @@ WHERE (sqlc.arg(query)::text = ''
        OR EXISTS (SELECT 1 FROM bookings c
                   JOIN booking_rooms br ON br.booking_id = c.id
                   WHERE c.guest_id = g.id AND br.room_id = sqlc.arg(room_id)::bigint))
-  AND (sqlc.narg(from_date)::date IS NULL
+  -- One stay has to touch the window, the same overlap SearchBookings uses.
+  -- Two separate tests matched any guest with one stay before the window and
+  -- another after it (P7-DB-2).
+  AND ((sqlc.narg(from_date)::date IS NULL AND sqlc.narg(to_date)::date IS NULL)
        OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.checkout > sqlc.narg(from_date)::date))
-  AND (sqlc.narg(to_date)::date IS NULL
-       OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.checkin <= sqlc.narg(to_date)::date))
+                  WHERE c.guest_id = g.id
+                    AND (sqlc.narg(from_date)::date IS NULL OR c.checkout > sqlc.narg(from_date)::date)
+                    AND (sqlc.narg(to_date)::date   IS NULL OR c.checkin <= sqlc.narg(to_date)::date)))
 GROUP BY g.id
-ORDER BY max(b.checkout) DESC NULLS LAST, g.name
+ORDER BY max(b.checkout) DESC NULLS LAST, g.name, g.id
 LIMIT sqlc.arg(row_limit)::int;
 
 -- name: GetGuest :one
@@ -300,7 +306,9 @@ SELECT
   ), '')::text AS room_names
 FROM bookings b
 WHERE b.guest_id = sqlc.arg(guest_id)
-ORDER BY b.checkin DESC;
+-- The id breaks ties, newest first: an abandoned checkout made again for the
+-- same dates is two stays arriving on one day (P7-DB-4).
+ORDER BY b.checkin DESC, b.id DESC;
 
 -- The author is joined rather than stored as a name, so a user renaming
 -- themselves does not leave old notes attributed to who they used to be. It is
