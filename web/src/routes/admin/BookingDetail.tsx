@@ -313,7 +313,8 @@ function Collecting({
         {error && <ErrorNote error={error} />}
         {sent && (
           <p className="text-sm text-emerald-900">
-            Sent. They can pay it whenever; the room is theirs either way, and nothing expires.
+            Sent to {stay.guestEmail}. They can pay it whenever; the room is theirs either way,
+            and nothing expires.
           </p>
         )}
 
@@ -399,12 +400,18 @@ function Cancel({
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
+  // What went back, once this page has cancelled the stay. Without it the
+  // section just vanished and the badge at the top changed, and the owner was
+  // left to work out whether the refund and the guest's email had gone
+  // (WALK-5).
+  const [done, setDone] = useState<number | null>(null)
 
   async function submit() {
     setWorking(true)
     setError(null)
     try {
       await cancelStay(detail.stay.code, detail.refund?.refundCents)
+      setDone(detail.refund?.refundCents ?? 0)
       onDone()
     } catch (err) {
       report(err, onSignedOut, setError)
@@ -412,6 +419,22 @@ function Cancel({
       setWorking(false)
       setConfirming(false)
     }
+  }
+
+  if (done !== null) {
+    return (
+      <Section title="Cancelling">
+        <Saved>
+          Cancelled. The room is back on sale
+          {done > 0 ? (
+            <>
+              , <Money cents={done} /> is on its way back to the guest
+            </>
+          ) : null}
+          , and the guest has been emailed.
+        </Saved>
+      </Section>
+    )
   }
 
   // A stay that is already over has its badge at the top of the page; a
@@ -547,7 +570,8 @@ function Refund({
         {sent !== null && (
           <p className="text-sm text-emerald-900">
             <Money cents={sent} /> queued to go back to the guest. It goes back against the payments
-            that collected it, and is tried again by itself if the card processor is down.
+            that collected it, and is tried again by itself if the card processor is down. The
+            guest gets an email once it has gone.
           </p>
         )}
 
