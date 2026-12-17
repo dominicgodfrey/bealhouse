@@ -17,15 +17,23 @@ import { stayFor, staySearch } from './support/window'
  * nobody can tell the purpose of. The second walks the few things axe cannot
  * judge, because they only happen when somebody presses a key.
  *
- * Moderate and minor findings are not failures. They are matters of
- * judgement that a page of the owner's own words can trip without anything
- * being wrong.
+ * Moderate and minor findings are not failures, except for the landmark rules
+ * in HELD below. The rest are matters of judgement that a page of the owner's
+ * own words can trip without anything being wrong.
  */
 
 const WIDTHS = [
   { name: 'phone', width: 390, height: 844 },
   { name: 'laptop', width: 1280, height: 800 },
 ] as const
+
+/**
+ * Moderate rules held all the same, because each was broken once and is cheap
+ * to keep fixed: a screen reader lists a page's landmarks to move between, and
+ * two called just "navigation", or a screen with none, is a list that does not
+ * help (A11Y-4).
+ */
+const HELD = new Set(['landmark-unique', 'landmark-one-main', 'region'])
 
 /**
  * Each browser context is a different visitor to the rate limiter, which counts
@@ -151,7 +159,7 @@ async function failures(page: Page): Promise<string[]> {
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze()
   return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical' || HELD.has(v.id))
     .map((v) => `${v.id} (${v.impact}): ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
 }
 

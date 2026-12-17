@@ -96,7 +96,9 @@ export function Layout({
             {inn.name}
           </Link>
 
-          <nav className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-neutral-600">
+          {/* Named, both of them, so a screen reader's list of landmarks
+              says which is which rather than "navigation" twice (A11Y-4). */}
+          <nav aria-label="Main" className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-neutral-600">
             <Link to="/rooms" className={headerLink}>
               Rooms
             </Link>
@@ -154,7 +156,7 @@ export function Layout({
             <span className="whitespace-nowrap">{innAddressLine}</span>
           </p>
 
-          <nav className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
+          <nav aria-label="Contact and policies" className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
             {/* On the device most of this site is read on, the number is the
                 button. */}
             <a href={inn.phoneHref} className={`whitespace-nowrap ${footerLink}`}>
