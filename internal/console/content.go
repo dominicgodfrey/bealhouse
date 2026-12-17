@@ -218,6 +218,20 @@ func (o *Ops) SaveRoom(ctx context.Context, in RoomContent) error {
 	})
 }
 
+// The documents saved whole: every row deleted and the new ones written, in
+// one transaction. Each save takes its document's lock first (LockDocument),
+// so two saves of the same one take turns rather than leaving both versions
+// in the table (P7-SERVER-5). Page photographs share one number across every
+// page; two pages saved in the same instant waiting a moment on each other is
+// no cost. A room is not here: its save updates the room's own row first,
+// and that row lock already makes two saves of it take turns.
+const (
+	documentMenu int32 = iota + 1
+	documentEvents
+	documentAttractions
+	documentPagePhotos
+)
+
 // cleaned drops blank entries from a list of tags the owner typed.
 //
 // An empty amenity renders as a bullet with nothing after it, and an empty
@@ -489,6 +503,9 @@ func (o *Ops) SaveMenu(ctx context.Context, sections []MenuSection) error {
 	}
 
 	return o.tx(ctx, func(q *db.Queries) error {
+		if err := q.LockDocument(ctx, documentMenu); err != nil {
+			return fmt.Errorf("console: waiting for the menu: %w", err)
+		}
 		// Items go with their section through ON DELETE CASCADE.
 		if err := q.DeleteAllMenuSections(ctx); err != nil {
 			return fmt.Errorf("console: clearing the menu: %w", err)
@@ -619,6 +636,9 @@ func (o *Ops) SaveEvents(ctx context.Context, events []Event) error {
 	}
 
 	return o.tx(ctx, func(q *db.Queries) error {
+		if err := q.LockDocument(ctx, documentEvents); err != nil {
+			return fmt.Errorf("console: waiting for the events: %w", err)
+		}
 		if err := q.DeleteAllEvents(ctx); err != nil {
 			return fmt.Errorf("console: clearing events: %w", err)
 		}
@@ -971,6 +991,9 @@ func (o *Ops) SaveAttractions(ctx context.Context, list []Attraction) error {
 	}
 
 	return o.tx(ctx, func(q *db.Queries) error {
+		if err := q.LockDocument(ctx, documentAttractions); err != nil {
+			return fmt.Errorf("console: waiting for the local area: %w", err)
+		}
 		if err := q.DeleteLocalAttractions(ctx); err != nil {
 			return err
 		}
@@ -1077,6 +1100,9 @@ func (o *Ops) SavePagePhotos(ctx context.Context, slug string, photos []Photo) e
 	}
 
 	return o.tx(ctx, func(q *db.Queries) error {
+		if err := q.LockDocument(ctx, documentPagePhotos); err != nil {
+			return fmt.Errorf("console: waiting for the page's photographs: %w", err)
+		}
 		if err := q.DeletePagePhotos(ctx, slug); err != nil {
 			return err
 		}

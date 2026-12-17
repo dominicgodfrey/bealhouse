@@ -1354,6 +1354,21 @@ func (q *Queries) ListSeasonPrices(ctx context.Context) ([]RateSeasonPrice, erro
 	return items, nil
 }
 
+const lockDocument = `-- name: LockDocument :exec
+SELECT pg_advisory_xact_lock(4776, $1::int)
+`
+
+// Taken first by every save that deletes a document's rows and writes them
+// again (P7-SERVER-5), so two such saves of one document take turns. Without
+// it the second one's DELETE ran on a snapshot from before the first
+// committed, missed the rows the first had just written, and left both
+// versions in the table. Held to the end of the transaction; 4776 is this
+// lock's own namespace, and the document is a small number the caller names.
+func (q *Queries) LockDocument(ctx context.Context, document int32) error {
+	_, err := q.db.Exec(ctx, lockDocument, document)
+	return err
+}
+
 const searchBookings = `-- name: SearchBookings :many
 SELECT
   b.id,
