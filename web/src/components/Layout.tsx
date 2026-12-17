@@ -1,7 +1,7 @@
 import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { inn, innAddressLine, tabBrand } from '../lib/contact'
+import { inn, innAddressTown, tabBrand } from '../lib/contact'
 import { inlineLink } from './ui'
 
 /**
@@ -151,9 +151,14 @@ export function Layout({
             <span aria-hidden="true" className="hidden sm:inline">
               ·
             </span>
-            {/* Wraps as one thing, so a narrow screen breaks before the
-                street rather than inside it. */}
-            <span className="whitespace-nowrap">{innAddressLine}</span>
+            {/* Breaks only after the street, never inside the street or the
+                town. Held as one unbroken line it was wider than a 320px
+                phone, and every page but the home page scrolled sideways by
+                the end of the postcode (P7-WEB-5). */}
+            <span>
+              <span className="whitespace-nowrap">{inn.street},</span>{' '}
+              <span className="whitespace-nowrap">{innAddressTown}</span>
+            </span>
           </p>
 
           <nav aria-label="Contact and policies" className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
