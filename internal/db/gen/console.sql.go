@@ -1501,10 +1501,9 @@ SELECT
   count(b.id) FILTER (WHERE b.status = 'confirmed')::bigint AS stays,
   coalesce(sum(b.amount_paid_cents) FILTER (WHERE b.status = 'confirmed'), 0)::bigint AS lifetime_cents,
   max(b.checkout) FILTER (WHERE b.status = 'confirmed')::date AS last_checkout,
-  count(n.id)::bigint AS notes
+  (SELECT count(*) FROM guest_notes n WHERE n.guest_id = g.id)::bigint AS notes
 FROM guests g
-LEFT JOIN bookings    b ON b.guest_id = g.id
-LEFT JOIN guest_notes n ON n.guest_id = g.id
+LEFT JOIN bookings b ON b.guest_id = g.id
 WHERE ($1::text = ''
        OR g.name  ILIKE '%' || $1::text || '%'
        OR g.email ILIKE '%' || $1::text || '%'
@@ -1555,6 +1554,11 @@ type SearchGuestsRow struct {
 // Counts are FILTERed to confirmed stays. A guest who booked and cancelled has
 // stayed zero times, and a "3 stays" that includes two abandoned holds is worse
 // than no number at all.
+//
+// The notes are counted in a subquery rather than joined (P7-DB-1). Bookings
+// and notes are both one-to-many from the guest, and joining both multiplied
+// them: two stays and three notes came back as six of each, with the money
+// tripled.
 func (q *Queries) SearchGuests(ctx context.Context, arg SearchGuestsParams) ([]SearchGuestsRow, error) {
 	rows, err := q.db.Query(ctx, searchGuests,
 		arg.Query,
