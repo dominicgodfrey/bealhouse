@@ -90,17 +90,6 @@ func (q *Queries) CountPushSubscriptions(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const countUsers = `-- name: CountUsers :one
-SELECT count(*) FROM users
-`
-
-func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countUsers)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createCeremony = `-- name: CreateCeremony :exec
 INSERT INTO webauthn_ceremonies (id, purpose, session, enrollment, expires_at)
 VALUES (

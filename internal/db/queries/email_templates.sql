@@ -9,16 +9,6 @@ SELECT name, subject, body, updated_at
 FROM email_templates
 WHERE name = sqlc.arg(name);
 
--- Every edit the owner has saved.
---
--- Only the overridden ones: the full list of messages is a property of the
--- binary (internal/email.Names), and the console reads this to find out which
--- of them have been written and which still use the shipped copy.
--- name: ListEmailTemplates :many
-SELECT name, subject, body, updated_at
-FROM email_templates
-ORDER BY name;
-
 -- Save one message's copy.
 --
 -- The caller must have parsed both halves first. A template that does not

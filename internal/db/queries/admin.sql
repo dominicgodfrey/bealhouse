@@ -22,9 +22,6 @@ SELECT id, handle, name, created_at FROM users WHERE handle = sqlc.arg(handle);
 -- name: GetFirstUser :one
 SELECT id, handle, name, created_at FROM users ORDER BY id LIMIT 1;
 
--- name: CountUsers :one
-SELECT count(*) FROM users;
-
 -- name: CreatePasskey :exec
 INSERT INTO user_passkeys (id, user_id, label, credential)
 VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(label), sqlc.arg(credential));
