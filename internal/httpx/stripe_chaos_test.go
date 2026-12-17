@@ -586,6 +586,13 @@ type path struct {
 
 func TestStripeChaos(t *testing.T) {
 	pool := testdb.Connect(t)
+	// Rolled back, and still Exclusive: lapse runs the sweeper and chargeDay
+	// the T-7 job, and both are statements over the whole database. Inside
+	// this run's transaction they lock other packages' committed rows (the
+	// payments chaos test's lapsed holds and due balances) until it rolls
+	// back, and then claim a room under its advisory lock, which is a
+	// deadlock with that test whenever the two overlap.
+	testdb.Exclusive(t, pool)
 
 	maxOrders := 24
 	if os.Getenv("BEALHOUSE_CHAOS_FULL") != "" {

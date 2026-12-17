@@ -8,6 +8,7 @@ package testdb
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -30,7 +31,12 @@ func Connect(t *testing.T) *pgxpool.Pool {
 	}
 
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Skipf("no test database (%v); run `docker compose up -d postgres`", err)
+	}
+	cfg.ConnConfig.RuntimeParams["application_name"] = appName
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Skipf("no test database (%v); run `docker compose up -d postgres`", err)
 	}
@@ -38,10 +44,60 @@ func Connect(t *testing.T) *pgxpool.Pool {
 		pool.Close()
 		t.Skipf("no test database (%v); run `docker compose up -d postgres`", err)
 	}
-
 	t.Cleanup(pool.Close)
-	raiseAdvanceLimit(t, url)
+
+	others, err := otherApps(ctx, pool, appName)
+	if err != nil {
+		t.Fatalf("looking for other programs on the test database: %v", err)
+	}
+	if len(others) > 0 {
+		t.Fatalf("the application is connected to the test database (%s): a server's "+
+			"job runner sweeps holds, charges balances and claims queued jobs under the "+
+			"tests, so results would be noise. Stop it, or give the tests a database of "+
+			"their own with TEST_DATABASE_URL", strings.Join(others, ", "))
+	}
+
+	raiseAdvanceLimit(t, cfg.ConnConfig.Copy())
 	return pool
+}
+
+// appName tags every connection the tests open, which is how otherApps tells
+// them from a server's.
+const appName = "bealhouse-test"
+
+// otherApps lists the sessions on this database that are the application
+// itself rather than a test: their last statement is one of sqlc's, which
+// every query the server runs is and nothing a person types in psql is, and
+// they are not tagged with the tests' prefix (pass 7, P7-TESTS-2).
+//
+// A development server or the browser suite's left on the same database is
+// the case it is for. Its job runner works the same tables the suites commit
+// rows to: it sweeps the payments chaos test's holds, takes the T-7 charge on
+// committed stays, and claims jobs the jobs package queued for its own runners.
+// What fails then is an assertion, nowhere near the cause.
+//
+// Best effort, by what pg_stat_activity shows. Every statement the server sends
+// is sqlc's, its runner's first among them the moment it starts, so a server
+// already running is seen; one started after a test has looked is not, until
+// the next test looks.
+func otherApps(ctx context.Context, pool *pgxpool.Pool, ours string) ([]string, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT coalesce(nullif(application_name, ''), 'no name') || ' (pid ' || pid || ')'
+		FROM pg_stat_activity
+		WHERE datname = current_database()
+		  AND pid <> pg_backend_pid()
+		  AND backend_type = 'client backend'
+		  AND application_name NOT LIKE $1 || '%'
+		  AND query LIKE '-- name: %'
+		ORDER BY pid`, ours)
+	if err != nil {
+		return nil, err
+	}
+	others, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("reading sessions: %w", err)
+	}
+	return others, nil
 }
 
 // The booking-ahead limit the suites need, and the locks and marker that let
@@ -77,11 +133,11 @@ const (
 //
 // On its own connection rather than one of the pool's, so holding the shared
 // lock for the whole test costs the test nothing it might be counting on.
-func raiseAdvanceLimit(t *testing.T, url string) {
+func raiseAdvanceLimit(t *testing.T, cfg *pgx.ConnConfig) {
 	t.Helper()
 
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, url)
+	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		t.Fatalf("connecting to hold the booking-ahead limit: %v", err)
 	}

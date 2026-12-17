@@ -171,6 +171,11 @@ CI is `.github/workflows/ci.yml`: gofmt, vet, a check that `internal/db/gen`
 matches the SQL, and the full suite against a real Postgres on every push —
 **under `-race`**, which is the one place it runs, since this machine has no C
 compiler. The 100× concurrency suite is nightly, or `workflow_dispatch`.
+The browser suite is a job of its own *(pass 7, P7-TESTS-4)*, beside the Go
+one on a fresh database rather than after it on the one the Go suite has just
+used; on a failure its traces and screenshots are the `playwright-results`
+artifact. The Go suite runs with `-shuffle=on`: a failure prints the seed, and
+`-shuffle=<seed>` replays that order.
 
 ## After editing SQL
 
@@ -204,6 +209,17 @@ every room is the one multi-room claim):
 go test ./internal/occupancy/ ./internal/booking/ ./internal/console/ -count=100 -timeout 20m
 ```
 
+**A server on the test database fails the suite** *(pass 7, P7-TESTS-2)*.
+Its job runner works the same tables the packages commit rows to: it sweeps
+their holds, takes the T-7 charge on their stays and claims the jobs they
+queue, and what fails then is an assertion nowhere near the cause. So
+`testdb.Connect` tags the tests' connections `bealhouse-test` and refuses to
+start while any other session on the database has run one of sqlc's
+statements (everything the binary sends is, nothing typed in psql is). A
+`go run ./cmd/server` or the browser suite's server left up on the same
+database is the usual one: stop it, or point `TEST_DATABASE_URL` at a
+database of the tests' own.
+
 **Two rules keep the packages from tripping over each other.** `go test ./...` runs
 them in parallel against one shared database, so:
 
@@ -216,6 +232,21 @@ them in parallel against one shared database, so:
   assertion about what was sent into a coin flip. Both packages empty the queue
   inside their own transaction *and* take `Exclusive`. Count by `kind`, never
   `CountJobs`, for the same reason.
+- **...and so does a rolled-back test that runs a statement over the whole
+  database**: the sweeper (`booking.Sweep`) or the T-7 job
+  (`payments.ChargeBalances`). A rollback hides the rows it writes, not the
+  locks it takes: inside the test's transaction the sweep row-locks the
+  payments chaos test's lapsed holds until the test ends, then the test claims
+  a room under its advisory lock, and the two deadlock (pass 7, P7-TESTS-1; it
+  surfaced as 40P01 in either package, once in five full parallel runs).
+  `httpx`'s Stripe chaos suite and `booking`'s sweep test do this. `payments`'
+  own rolled-back tests sweep and charge too and need not, because the only
+  committed rows those statements can reach are that package's chaos test's,
+  which never runs beside them.
+  **Take `Exclusive` before the test's transaction begins**, never partway: a
+  transaction that already holds a room's advisory lock and then waits for
+  `Exclusive` hangs against a holder waiting for that room, on two connections
+  Postgres cannot see as one cycle.
 - Each package books in **its own stretch of calendar**. A committed booking inside
   another package's window silently breaks that package.
 
