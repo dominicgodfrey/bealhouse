@@ -75,8 +75,6 @@ Email {email} or call {phone}. Once we have checked the request is yours, we wil
   },
 ]
 
-export const policySlugs = new Set(policySections.map((s) => s.slug))
-
 /** The tokens a policies section may use, for the console's hint. */
 export const tokenNames = [
   'shortestStay',
