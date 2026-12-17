@@ -100,7 +100,7 @@ func manageBooking(q *db.Queries, links *booking.Links) http.HandlerFunc {
 // queued job rather than here: this request cancels the stay and puts the room
 // back on sale, and a guest whose browser gave up waiting on Stripe must not be
 // left with a booking that is neither cancelled nor refunded.
-func cancelBooking(beginner payments.Beginner, q *db.Queries, links *booking.Links) http.HandlerFunc {
+func cancelBooking(beginner payments.Beginner, links *booking.Links) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		code := chi.URLParam(r, "code")
 		if !authorised(r, links, code) {

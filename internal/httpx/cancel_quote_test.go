@@ -51,7 +51,7 @@ func TestACancellationForAFigureThatHasChangedIsRefused(t *testing.T) {
 		t.Fatalf("queueing the goodwill refund: %v", err)
 	}
 
-	stale := cancelWith(t, cancelBooking(tx, q, links), made.Code, token,
+	stale := cancelWith(t, cancelBooking(tx, links), made.Code, token,
 		`{"refundCents":`+itoa(shown)+`}`)
 	if stale.Code != http.StatusConflict {
 		t.Errorf("cancelling against a figure that has moved answered %d, want 409: %s", stale.Code, stale.Body)
@@ -61,7 +61,7 @@ func TestACancellationForAFigureThatHasChangedIsRefused(t *testing.T) {
 	}
 
 	// With the figure as it now stands, it goes through and returns that.
-	fresh := cancelWith(t, cancelBooking(tx, q, links), made.Code, token,
+	fresh := cancelWith(t, cancelBooking(tx, links), made.Code, token,
 		`{"refundCents":`+itoa(shown-1000)+`}`)
 	if fresh.Code != http.StatusOK {
 		t.Fatalf("cancelling at the current figure answered %d: %s", fresh.Code, fresh.Body)

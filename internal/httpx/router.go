@@ -180,7 +180,7 @@ func NewRouter(d Deps) http.Handler {
 		// what stops a leaked one being used to hammer the processor.
 		cancel := databaseRequired
 		if d.Pool != nil {
-			cancel = cancelBooking(d.Pool, db.New(d.Pool), d.Links)
+			cancel = cancelBooking(d.Pool, d.Links)
 		}
 		api.With(sameSiteOnly, rateLimit(paying, d.BehindProxy)).Post("/bookings/{code}/cancel", cancel)
 

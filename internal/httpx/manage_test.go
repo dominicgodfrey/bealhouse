@@ -135,7 +135,7 @@ func TestManageAndCancelRefuseWithoutAValidLink(t *testing.T) {
 				t.Errorf("manage answered %d, want 403", read.Code)
 			}
 
-			wrote := call(t, cancelBooking(tx, q, links), http.MethodPost, made.Code, c.token)
+			wrote := call(t, cancelBooking(tx, links), http.MethodPost, made.Code, c.token)
 			if wrote.Code != http.StatusForbidden {
 				t.Errorf("cancel answered %d, want 403", wrote.Code)
 			}
@@ -200,7 +200,7 @@ func TestCancelThroughTheEndpointReleasesTheRoom(t *testing.T) {
 	ctx, tx, q, made, token := manageable(t)
 	links := booking.NewLinks(linkSecret)
 
-	rec := call(t, cancelBooking(tx, q, links), http.MethodPost, made.Code, token)
+	rec := call(t, cancelBooking(tx, links), http.MethodPost, made.Code, token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("answered %d, want 200: %s", rec.Code, rec.Body)
 	}
@@ -232,7 +232,7 @@ func TestCancelThroughTheEndpointReleasesTheRoom(t *testing.T) {
 	}
 
 	// A second attempt is a conflict, not another refund.
-	repeat := call(t, cancelBooking(tx, q, links), http.MethodPost, made.Code, token)
+	repeat := call(t, cancelBooking(tx, links), http.MethodPost, made.Code, token)
 	if repeat.Code != http.StatusConflict {
 		t.Errorf("cancelling twice answered %d, want 409", repeat.Code)
 	}
@@ -253,7 +253,7 @@ func TestACancelledBookingPromisesNoCharge(t *testing.T) {
 		t.Fatal("the confirmed booking has no charge date to begin with")
 	}
 
-	if rec := call(t, cancelBooking(tx, q, links), http.MethodPost, made.Code, token); rec.Code != http.StatusOK {
+	if rec := call(t, cancelBooking(tx, links), http.MethodPost, made.Code, token); rec.Code != http.StatusOK {
 		t.Fatalf("cancelling answered %d: %s", rec.Code, rec.Body)
 	}
 
