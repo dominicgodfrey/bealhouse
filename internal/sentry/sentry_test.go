@@ -335,3 +335,30 @@ func TestParseDSN(t *testing.T) {
 		})
 	}
 }
+
+// Every failing job logs the same message, and Sentry groups by message, so a
+// refund that has started failing used to land as one more event on the issue
+// an email failure opened weeks ago — no new issue, no alert (P7-OPS-8). The
+// job's kind now splits the group, and a record without one groups as before.
+func TestAJobsKindSplitsItsIssue(t *testing.T) {
+	srv, got := ingest(t, http.StatusOK)
+	_, log, _ := handler(t, srv.URL, Options{})
+
+	log.Error("job failed", "kind", "payment.refund", "err", "stripe said no")
+	refund := waitFor(t, got)
+	log.Error("job failed", "kind", "email.send", "err", "resend said no")
+	mail := waitFor(t, got)
+	log.Error("request failed", "err", "boom")
+	plain := waitFor(t, got)
+
+	fingerprint := func(c capture) []any { f, _ := c.event["fingerprint"].([]any); return f }
+	if f := fingerprint(refund); len(f) != 2 || f[0] != "{{ default }}" || f[1] != "payment.refund" {
+		t.Errorf("refund fingerprint = %v, want [{{ default }} payment.refund]", f)
+	}
+	if f := fingerprint(mail); len(f) != 2 || f[1] != "email.send" {
+		t.Errorf("email fingerprint = %v, want it keyed on email.send", f)
+	}
+	if f := fingerprint(plain); f != nil {
+		t.Errorf("a record with no kind carries fingerprint %v; it should group by message as before", f)
+	}
+}

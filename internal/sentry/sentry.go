@@ -257,6 +257,14 @@ func (h *Handler) build(r slog.Record) *event {
 		return true
 	})
 
+	// The one exception to grouping by message alone (P7-OPS-8). Every job
+	// that fails logs "job failed" with its kind, so by message a refund that
+	// has started failing is one more event on whatever issue an email failure
+	// opened weeks ago: no new issue, and no alert. The kind splits them.
+	if kind := e.Extra["kind"]; kind != "" {
+		e.Fingerprint = []string{"{{ default }}", kind}
+	}
+
 	// One frame, and it is the right one: slog.Record carries the PC of the call
 	// that produced it, so this names the line that reported the error rather
 	// than slog's own internals — which is what a stack captured from inside a
@@ -462,6 +470,9 @@ type event struct {
 	// is either "{}" or a format nobody chose, and the value of these in an
 	// issue is that a person reads them.
 	Extra map[string]string `json:"extra,omitempty"`
+
+	// Fingerprint overrides Sentry's grouping when set; see build.
+	Fingerprint []string `json:"fingerprint,omitempty"`
 }
 
 // newEventID is 16 random bytes as hex, which is what the ingest expects — a
