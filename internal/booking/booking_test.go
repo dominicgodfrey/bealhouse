@@ -351,6 +351,10 @@ func TestTurnoverBetweenTwoHoldsIsAllowed(t *testing.T) {
 // An abandoned checkout must not hold a room forever, and the booking behind it
 // should say what happened rather than sit pending.
 func TestSweptHoldFreesTheRoomAndExpiresTheBooking(t *testing.T) {
+	// Exclusive before the transaction: Sweep deletes every lapsed hold in the
+	// database, so inside this test's transaction it locks other packages'
+	// committed holds until the test ends (see TestStripeChaos in httpx).
+	testdb.Exclusive(t, testdb.Connect(t))
 	ctx, q, b := setup(t)
 
 	made := create(t, ctx, b, request())

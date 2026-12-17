@@ -216,6 +216,21 @@ them in parallel against one shared database, so:
   assertion about what was sent into a coin flip. Both packages empty the queue
   inside their own transaction *and* take `Exclusive`. Count by `kind`, never
   `CountJobs`, for the same reason.
+- **...and so does a rolled-back test that runs a statement over the whole
+  database**: the sweeper (`booking.Sweep`) or the T-7 job
+  (`payments.ChargeBalances`). A rollback hides the rows it writes, not the
+  locks it takes: inside the test's transaction the sweep row-locks the
+  payments chaos test's lapsed holds until the test ends, then the test claims
+  a room under its advisory lock, and the two deadlock (pass 7, P7-TESTS-1; it
+  surfaced as 40P01 in either package, once in five full parallel runs).
+  `httpx`'s Stripe chaos suite and `booking`'s sweep test do this. `payments`'
+  own rolled-back tests sweep and charge too and need not, because the only
+  committed rows those statements can reach are that package's chaos test's,
+  which never runs beside them.
+  **Take `Exclusive` before the test's transaction begins**, never partway: a
+  transaction that already holds a room's advisory lock and then waits for
+  `Exclusive` hangs against a holder waiting for that room, on two connections
+  Postgres cannot see as one cycle.
 - Each package books in **its own stretch of calendar**. A committed booking inside
   another package's window silently breaks that package.
 
