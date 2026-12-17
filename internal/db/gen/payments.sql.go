@@ -207,6 +207,15 @@ type GetBookingForPaymentRow struct {
 	GuestName             string
 }
 
+// What the payment path needs to know about a booking.
+//
+// The guest comes with it. Opening a payment names them to the processor for
+// its receipt, and confirming one queues the inn's own confirmation inside the
+// same transaction that recorded the money -- so a second lookup would be a
+// second thing that can fail after the money has moved.
+//
+// Still narrower than GetBookingByCode: no rooms, no nightly prices. Nothing on
+// this path renders a stay.
 func (q *Queries) GetBookingForPayment(ctx context.Context, code string) (GetBookingForPaymentRow, error) {
 	row := q.db.QueryRow(ctx, getBookingForPayment, code)
 	var i GetBookingForPaymentRow
@@ -365,22 +374,14 @@ WHERE code = $1
 FOR UPDATE
 `
 
-// What the payment path needs to know about a booking.
-//
-// The guest comes with it. Opening a payment names them to the processor for
-// its receipt, and confirming one queues the inn's own confirmation inside the
-// same transaction that recorded the money -- so a second lookup would be a
-// second thing that can fail after the money has moved.
-//
-// Still narrower than GetBookingByCode: no rooms, no nightly prices. Nothing on
-// this path renders a stay.
 // Take the booking's row lock for the rest of the transaction.
 //
-// For the writes that decide something from what they read: a cancellation
-// (and the refund it queues) and the owner's manual refund. Without it two at
-// once both read the stay as it was, and each queues a refund for money only
-// one of them can send. The next statement reads whatever the transaction that
-// held the lock committed.
+// For the writes that decide something from what they read: a payment, a
+// refused payment, a cancellation and the refund it queues, the owner's manual
+// refund, a refund that came back, the balance run's flag. Without it two at
+// once both read the stay as it was and act on it — two refunds for money only
+// one of them can send, a room re-claimed for a stay just cancelled. The next
+// statement reads whatever the transaction that held the lock committed.
 func (q *Queries) LockBooking(ctx context.Context, code string) (int64, error) {
 	row := q.db.QueryRow(ctx, lockBooking, code)
 	var id int64

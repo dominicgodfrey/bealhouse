@@ -10,6 +10,7 @@
 -- The conflict target repeats the partial index's predicate because that is
 -- what makes Postgres infer that index; a job with a NULL unique_key is never
 -- deduplicated and can be queued as many times as asked.
+--
 -- A NULL run_at means "as soon as possible", and resolves to the database's
 -- clock rather than the caller's. One clock has to own scheduling: the claim
 -- below compares against now(), and a caller stamping its own timestamp makes

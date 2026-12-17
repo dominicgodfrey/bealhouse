@@ -87,9 +87,9 @@ func confirmationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaym
 
 	nights := strconv.Itoa(civil.Nights(b.Checkin.Time, b.Checkout.Time))
 
-	// What the guest has now paid in total, read back after AddPaymentToBooking
-	// has already run in this transaction — so this charge is included without
-	// the caller having to add it on.
+	// What the guest has now paid in total. The row was read before this
+	// charge was added to it, so the charge is added on here; a phone booking
+	// passes nothing for it.
 	paidSoFar := b.AmountPaidCents + in.AmountCents
 
 	confirmation := email.BookingConfirmationData{
