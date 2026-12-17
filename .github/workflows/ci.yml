@@ -128,6 +128,30 @@ jobs:
           path: web/playwright-report/
           retention-days: 7
 
+  # Every request the server makes to Stripe, sent by the real adapter to
+  # stripe-mock, which validates it against Stripe's own OpenAPI spec. No keys
+  # and no account: a parameter it rejects is one the live API would reject.
+  # Pinned to a stripe-mock built on the same API major as stripe-go's pinned
+  # version (see internal/gateway/stripemock_test.go); `latest` validates a
+  # newer API and fails requests that are right for this one.
+  stripemock:
+    runs-on: ubuntu-latest
+
+    services:
+      stripemock:
+        image: stripe/stripe-mock:v0.205.0
+        ports: ["12111:12111"]
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Requests against Stripe's spec
+        run: go test -tags stripemock -count=1 -run StripeMock ./internal/gateway/
+
   # The concurrency suite, hard. Minutes rather than seconds, so it does not
   # gate every push: CLAUDE.md's rule is to run it whenever room_occupancy,
   # occupancy.Create or booking.Create is touched, and nightly catches the rest.
