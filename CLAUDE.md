@@ -277,6 +277,17 @@ console's gate is a sign-in rather than the SPA's index page.
 - **A booking code is `BH-` and six characters** over an alphabet with no I, O,
   0 or 1 (`internal/booking/code.go`) — not six characters flat, which is what
   the first version of the journey test asserted.
+- **`a11y.spec.ts` runs axe over every guest page and console screen**, at a
+  phone's width and a laptop's, and fails on what axe rates serious or
+  critical plus the three landmark rules listed in it; moderate and minor
+  findings are left to judgement. It reaches the console without a passkey by
+  writing a `user_sessions` row the way a sign-in does
+  (`e2e/support/owner.ts`) and deletes it afterwards. The server runs with
+  `BEHIND_PROXY=true` so each visitor can carry its own X-Forwarded-For: the
+  sweep is several hundred reads, which the rate limiter would otherwise
+  refuse halfway. The same file holds the keyboard and screen-reader checks
+  axe cannot make (focus after a confirmation or a move, the floating
+  calendar, the status after paying).
 
 ## Content is the owner's, not ours
 
