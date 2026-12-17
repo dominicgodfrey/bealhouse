@@ -7,6 +7,8 @@
 #     restore.sh drill  /var/backups/bealhouse/20260807T040000Z
 #     restore.sh restore /var/backups/bealhouse/20260807T040000Z --yes
 #
+# `restore` leaves the service stopped: see the end of that case.
+#
 # `verify` and `drill` are the ones to run regularly. `restore` is the one for
 # the bad morning, and it will not run without --yes.
 #
@@ -178,8 +180,13 @@ restore)
 	say "Checking the restored pair"
 	integrity "$DATABASE_URL" "$MEDIA_DIR"
 
-	say "Starting the service"
-	systemctl start bealhouse
+	# Left stopped on purpose (P7-OPS-9). The restored jobs table still lists
+	# work that ran after the set was taken, and the ledger has forgotten
+	# charges Stripe has not: started now, the noon charge would ask again for
+	# every balance taken since — and Stripe's idempotency key only stands in
+	# for a second charge for 24 hours. deploy/README.md lists what to put
+	# right against the Stripe dashboard first, and which binary to start.
+	say "Restored. The service is still STOPPED: reconcile against Stripe (deploy/README.md), then 'systemctl start bealhouse'"
 	;;
 
 *)

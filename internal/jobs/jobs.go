@@ -61,6 +61,24 @@ const (
 // wait five minutes.
 var jobDeadline = Lease
 
+// shutdownGrace is how long a job already running when the server is told to
+// stop may go on to finish (P7-OPS-2).
+//
+// A deploy is a restart, and the signal used to cancel the job's context at
+// once: a charge or an email cut off mid-call, retried later under its
+// idempotency key, which was safe — but the row's own bookkeeping ran on that
+// same cancelled context, failed, and left the job sitting out its whole
+// lease, with two errors in Sentry for every deploy that caught one. Most jobs
+// here take milliseconds; this is the allowance for the one that is waiting on
+// Stripe or Resend when the signal lands. Well inside the unit's
+// TimeoutStopSec, and it runs alongside the HTTP server's own drain rather
+// than after it. A variable so the test need not wait ten seconds.
+var shutdownGrace = 10 * time.Second
+
+// bookkeepingTimeout bounds recording a job's outcome once shutdown has begun,
+// so a database that has stopped answering cannot hold the process open.
+const bookkeepingTimeout = 5 * time.Second
+
 // Handler does one job's work.
 //
 // It must be safe to run twice: leases lapse, processes die between finishing
@@ -148,7 +166,16 @@ func (r *Runner) drain(ctx context.Context) {
 //
 // Exported so tests can drive the runner a step at a time rather than waiting
 // on a ticker.
+//
+// ctx is the server's: once it is cancelled nothing new is claimed, and a job
+// already claimed gets shutdownGrace to finish before its own context is
+// cancelled. Recording the outcome happens either way, on a context shutdown
+// does not cancel, so a job interrupted at a deploy is rescheduled on the
+// ordinary backoff rather than left holding its lease.
 func (r *Runner) Once(ctx context.Context) (bool, error) {
+	if ctx.Err() != nil {
+		return false, nil
+	}
 	job, err := r.q.ClaimJob(ctx, int32(Lease.Seconds()))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -157,7 +184,26 @@ func (r *Runner) Once(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("jobs: claiming: %w", err)
 	}
 
+	work, finished := graceful(ctx)
+	defer finished()
+	ctx = work
+
 	reg, ok := r.kinds[job.Kind]
+	if !ok && job.UniqueKey != nil && *job.UniqueKey == job.Kind {
+		// The periodic row of a kind this binary no longer runs (P7-OPS-3).
+		// Only ensurePeriodic keys a row on its bare kind, a periodic row has
+		// no payload, and any binary that does run the kind writes it again
+		// when it starts — so it is dropped, where failing it would log an
+		// error every hour for as long as the row lives. A rollback to a binary
+		// that still had the job is how one comes back after its migration.
+		slog.Warn("dropping a periodic job no handler runs", "kind", job.Kind, "id", job.ID)
+		ctx, cancel := bookkeeping(ctx)
+		defer cancel()
+		if err := r.q.DeleteJob(ctx, job.ID); err != nil {
+			return true, fmt.Errorf("jobs: dropping %s: %w", job.Kind, err)
+		}
+		return true, nil
+	}
 	if !ok {
 		// Not an error worth retrying quickly: nothing will change until
 		// somebody deploys a handler. Push it out and say so in the row, so it
@@ -167,8 +213,15 @@ func (r *Runner) Once(ctx context.Context) (bool, error) {
 	}
 
 	if err := run(ctx, reg.fn, job.Payload); err != nil {
-		slog.Error("job failed",
-			"kind", job.Kind, "id", job.ID, "attempts", job.Attempts, "err", err)
+		if errors.Is(context.Cause(ctx), errShutdown) {
+			// Not a fault: the deploy that is stopping this process will start
+			// one that runs it again in a few seconds.
+			slog.Warn("job interrupted by shutdown; it will be retried",
+				"kind", job.Kind, "id", job.ID, "attempts", job.Attempts)
+		} else {
+			slog.Error("job failed",
+				"kind", job.Kind, "id", job.ID, "attempts", job.Attempts, "err", err)
+		}
 
 		// A periodic job is never retried later than its own next run would
 		// have been. Backing the balance charge off by the full hour cap would
@@ -179,6 +232,9 @@ func (r *Runner) Once(ctx context.Context) (bool, error) {
 		}
 		return true, r.fail(ctx, job.ID, delay, err.Error())
 	}
+
+	ctx, cancel := bookkeeping(ctx)
+	defer cancel()
 
 	if reg.repeat > 0 {
 		// Periodic work: put it back rather than deleting it, and clear the
@@ -197,6 +253,37 @@ func (r *Runner) Once(ctx context.Context) (bool, error) {
 		return true, fmt.Errorf("jobs: deleting %s: %w", job.Kind, err)
 	}
 	return true, nil
+}
+
+// errShutdown is the cause a job's context carries when shutdownGrace ran out.
+var errShutdown = errors.New("jobs: the server is shutting down")
+
+// graceful returns the context a claimed job runs under: cancelled not when
+// the server's context is, but shutdownGrace after it, with errShutdown as the
+// cause. Call finished once the job is done with it. The handler's own
+// deadline still comes from run, on top of this.
+func graceful(server context.Context) (context.Context, func()) {
+	work, cancel := context.WithCancelCause(context.WithoutCancel(server))
+	allowance := shutdownGrace
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-done:
+			return
+		case <-server.Done():
+		}
+		grace := time.NewTimer(allowance)
+		defer grace.Stop()
+		select {
+		case <-done:
+		case <-grace.C:
+			cancel(errShutdown)
+		}
+	}()
+	return work, func() {
+		close(done)
+		cancel(nil)
+	}
 }
 
 // run calls a handler and turns a panic into an ordinary job failure.
@@ -220,6 +307,8 @@ func run(ctx context.Context, fn Handler, payload []byte) (err error) {
 }
 
 func (r *Runner) fail(ctx context.Context, id int64, delay time.Duration, reason string) error {
+	ctx, cancel := bookkeeping(ctx)
+	defer cancel()
 	if err := r.q.RescheduleJob(ctx, db.RescheduleJobParams{
 		ID:           id,
 		DelaySeconds: int32(delay.Seconds()),
@@ -228,6 +317,14 @@ func (r *Runner) fail(ctx context.Context, id int64, delay time.Duration, reason
 		return fmt.Errorf("jobs: rescheduling after failure: %w", err)
 	}
 	return nil
+}
+
+// bookkeeping is the context a job's outcome is written under: one a shutdown
+// or the job's own cut-off has not cancelled, since an outcome that cannot be
+// recorded leaves the job holding its lease, and bounded, so a database that
+// has stopped answering cannot hold the runner forever.
+func bookkeeping(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), bookkeepingTimeout)
 }
 
 // ensurePeriodic makes sure every periodic kind has its one row.

@@ -1,10 +1,12 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -498,5 +500,166 @@ func TestAJobThatNeverFinishesIsCutOffAndRetried(t *testing.T) {
 	}
 	if !runAt.After(time.Now()) {
 		t.Error("a job cut off at its deadline is runnable again immediately; it should back off")
+	}
+}
+
+// A deploy restarts the server, and a job already running when the signal
+// lands is allowed to finish rather than being cut off mid-call (P7-OPS-2).
+//
+// Cut off, the work was safe — a charge or a send retried under its
+// idempotency key — but the row could not be updated with a cancelled context,
+// so it sat out its whole five-minute lease, and every deploy that caught a
+// job logged two errors to Sentry for something that was not a fault.
+func TestAJobRunningAtShutdownIsAllowedToFinish(t *testing.T) {
+	ctx, q, _ := setup(t)
+
+	shutdown, stop := context.WithCancel(ctx)
+	defer stop()
+
+	r := New(q)
+	r.Handle("test.slow", func(jobCtx context.Context, _ []byte) error {
+		stop() // the signal arrives while the job is in flight
+		time.Sleep(50 * time.Millisecond)
+		return jobCtx.Err()
+	})
+
+	if _, err := Enqueue(ctx, q, Job{Kind: "test.slow"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	ran, err := r.Once(shutdown)
+	if err != nil || !ran {
+		t.Fatalf("ran=%v err=%v; a job finishing during shutdown should be recorded", ran, err)
+	}
+	if n, err := q.CountJobs(ctx); err != nil || n != 0 {
+		t.Errorf("%d jobs left (err %v); the job finished, so its row should be gone", n, err)
+	}
+
+	// And nothing new is claimed once the signal has arrived.
+	if _, err := Enqueue(ctx, q, Job{Kind: "test.slow"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	if ran, _ := r.Once(shutdown); ran {
+		t.Error("a job was claimed after shutdown began")
+	}
+}
+
+// One that outlasts the grace is cut off the way a deadline cuts it off: it
+// fails, says why, and is rescheduled on the usual backoff — not left holding
+// its lease, which is what a cancelled context used to do to the bookkeeping.
+func TestAJobOutlastingTheShutdownGraceIsRescheduled(t *testing.T) {
+	ctx, q, tx := setup(t)
+
+	old := shutdownGrace
+	shutdownGrace = 50 * time.Millisecond
+	defer func() { shutdownGrace = old }()
+
+	shutdown, stop := context.WithCancel(ctx)
+	defer stop()
+
+	// The shape an HTTP client reports it in: the context's cause, wrapped.
+	r := New(q)
+	r.Handle("test.stuck", func(jobCtx context.Context, _ []byte) error {
+		stop()
+		<-jobCtx.Done()
+		return fmt.Errorf("posting: %w", context.Cause(jobCtx))
+	})
+
+	if _, err := Enqueue(ctx, q, Job{Kind: "test.stuck"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	var logs bytes.Buffer
+	logger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(logger)
+
+	start := time.Now()
+	if ran, err := r.Once(shutdown); err != nil || !ran {
+		t.Fatalf("ran=%v err=%v; the failure should have been recorded", ran, err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("shutdown waited %v on a job that never finishes", took)
+	}
+
+	var lastError string
+	var runAt time.Time
+	if err := tx.QueryRow(ctx,
+		"SELECT last_error, run_at FROM jobs WHERE kind = 'test.stuck'",
+	).Scan(&lastError, &runAt); err != nil {
+		t.Fatalf("reading the job back: %v", err)
+	}
+	if !strings.Contains(lastError, "shutting down") {
+		t.Errorf("last_error = %q; want the interruption", lastError)
+	}
+	// A deploy is not a fault, and Sentry's floor is error.
+	if strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "level=WARN") {
+		t.Errorf("an interruption at shutdown should be one warning, not an error:\n%s", logs.String())
+	}
+	if !runAt.After(time.Now()) {
+		t.Error("an interrupted job is runnable again immediately; it should back off")
+	}
+	if wait := time.Until(runAt); wait > Lease-time.Minute {
+		t.Errorf("an interrupted job waits %v; it should back off, not sit out its lease", wait)
+	}
+}
+
+// A periodic row whose kind no handler runs any more is dropped rather than
+// failed every hour for ever (P7-OPS-3, the audit's OPS-11).
+//
+// It is how a withdrawn periodic job outlives its migration: roll back to a
+// binary that still had it, and its ensurePeriodic writes the row again; deploy
+// forward, and the new binary logged "no handler registered" at error level —
+// one Sentry event an hour, for good. A periodic row carries no payload and is
+// recreated by any binary that does run it the moment that binary starts, so
+// dropping it loses nothing.
+func TestAnOrphanedPeriodicJobIsDropped(t *testing.T) {
+	ctx, q, tx := setup(t)
+
+	if _, err := Enqueue(ctx, q, Job{Kind: "balance.warn", UniqueKey: "balance.warn"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	r := New(q)
+	if ran, err := r.Once(ctx); err != nil || !ran {
+		t.Fatalf("ran=%v err=%v", ran, err)
+	}
+
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE kind = 'balance.warn'").Scan(&n); err != nil {
+		t.Fatalf("counting: %v", err)
+	}
+	if n != 0 {
+		t.Error("the orphaned periodic row is still queued")
+	}
+}
+
+// ...and only that shape. A one-shot job of a kind this binary does not know
+// may be work a newer binary queued before a rollback — a refund, a letter —
+// and is kept, backed off, for the binary that can run it.
+func TestAnUnknownOneShotJobIsKept(t *testing.T) {
+	ctx, q, tx := setup(t)
+
+	for _, j := range []Job{
+		{Kind: "test.future", Payload: map[string]string{"code": "BH-ABC234"}},
+		{Kind: "test.future", UniqueKey: "test.future:BH-ABC234"},
+	} {
+		if _, err := Enqueue(ctx, q, j); err != nil {
+			t.Fatalf("enqueue: %v", err)
+		}
+	}
+	r := New(q)
+	for range 2 {
+		if ran, err := r.Once(ctx); err != nil || !ran {
+			t.Fatalf("ran=%v err=%v", ran, err)
+		}
+	}
+
+	var n int
+	if err := tx.QueryRow(ctx,
+		"SELECT count(*) FROM jobs WHERE kind = 'test.future' AND run_at > now() + interval '30 minutes'",
+	).Scan(&n); err != nil {
+		t.Fatalf("counting: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("%d of 2 unknown one-shot jobs kept and backed off", n)
 	}
 }

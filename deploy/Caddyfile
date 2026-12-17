@@ -21,6 +21,25 @@
 	email {$BEAL_ADMIN_EMAIL}
 }
 
+# How both reverse_proxy blocks below reach the binary.
+(upstream) {
+	# Caddy *appends* to X-Forwarded-For rather than replacing it, which is
+	# why clientIP reads the last hop. The pairing that makes that safe is
+	# BEHIND_PROXY=true in the unit's environment file: without it the app
+	# ignores the header entirely and every guest shares one rate-limit
+	# bucket; with it and no proxy, anyone invents an address and walks
+	# around the booking limit. Both halves or neither.
+	header_up X-Forwarded-Proto {scheme}
+
+	# The app's own handler timeout is 20s and its WriteTimeout is longer,
+	# so this only has to be longer still — it exists to stop a hung backend
+	# holding a connection, not to second-guess the handler.
+	transport http {
+		read_timeout 60s
+		write_timeout 60s
+	}
+}
+
 www.{$BEAL_DOMAIN} {
 	# One canonical origin. The server-rendered canonical links all point at
 	# the apex (they are built from SITE_URL), so www has to actually go there
@@ -38,22 +57,24 @@ www.{$BEAL_DOMAIN} {
 		max_size 30MB
 	}
 
+	# A restart — every deploy, and systemd bringing a crashed binary back —
+	# leaves nothing on :8080 for a few seconds, and each request in that gap
+	# got a bare 502 (P7-OPS-11). A read now waits for the binary to come back
+	# instead: lb_try_duration retries a request whose connection was refused.
+	#
+	# Reads only, on purpose. Caddy retries *any* method when the dial fails,
+	# and on Caddy 2.6 (the box's) the retried request goes out with a body the
+	# first attempt has already closed: a POST arrives as its headers and no
+	# body, the guest sees a 502 anyway, and a handler that does not read its
+	# body would act on it. So writes keep today's behaviour — refused at
+	# once, never reaching the app — and the guest's own retry is the retry.
+	@reads method GET HEAD
+	reverse_proxy @reads 127.0.0.1:8080 {
+		import upstream
+		lb_try_duration 15s
+	}
 	reverse_proxy 127.0.0.1:8080 {
-		# Caddy *appends* to X-Forwarded-For rather than replacing it, which is
-		# why clientIP reads the last hop. The pairing that makes that safe is
-		# BEHIND_PROXY=true in the unit's environment file: without it the app
-		# ignores the header entirely and every guest shares one rate-limit
-		# bucket; with it and no proxy, anyone invents an address and walks
-		# around the booking limit. Both halves or neither.
-		header_up X-Forwarded-Proto {scheme}
-
-		# The app's own handler timeout is 20s and its WriteTimeout is longer,
-		# so this only has to be longer still — it exists to stop a hung backend
-		# holding a connection, not to second-guess the handler.
-		transport http {
-			read_timeout 60s
-			write_timeout 60s
-		}
+		import upstream
 	}
 
 	# No security headers here on purpose.

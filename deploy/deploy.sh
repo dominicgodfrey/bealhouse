@@ -86,7 +86,16 @@ remote "sudo install -m 0755 -o root -g root /tmp/bealhouse.new ${REMOTE_BIN}.ne
 
 # goose's status names each migration not yet applied as "Pending". Read with
 # the new binary, because only it knows the new migrations exist.
-pending="$(remote "$as_service migrate status" 2>&1 | grep -c ' Pending ' || true)"
+#
+# A status that could not be read stops the deploy (P7-OPS-5). Piped straight
+# into grep -c, a failure — the database refusing, the new binary not starting
+# — counted as "0 pending", skipped the backup, and went on to migrate.
+if ! status="$(remote "$as_service migrate status" 2>&1)"; then
+	printf '%s\n' "$status" >&2
+	echo "Could not read the migration status with the new binary; nothing has changed." >&2
+	exit 1
+fi
+pending="$(printf '%s\n' "$status" | grep -c ' Pending ' || true)"
 if [ "$pending" -gt 0 ]; then
 	say "$pending migration(s) pending; taking a backup first"
 	# The nightly unit, run now and waited for. A failed backup stops the
@@ -97,6 +106,10 @@ else
 fi
 
 say "Migrating with the new binary, before installing it"
+# A migration that cannot get its lock within five seconds (the nightly dump
+# holds one on every table from 04:00) fails here rather than stalling the
+# site behind it; that migration is rolled back whole and the old binary is
+# still serving. Run the deploy again once the lock is gone.
 remote "$as_service migrate up"
 
 say "Installing and restarting"

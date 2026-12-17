@@ -71,6 +71,8 @@ func productionConfig() Config {
 		StripeSecretKey:      "sk_live_abc",
 		StripePublishableKey: "pk_live_abc",
 		StripeWebhookSecret:  "whsec_abc",
+		DatabaseURL:          "postgres://inn@localhost/bealhouse",
+		OwnerEmail:           "owner@example.com",
 	}
 }
 
@@ -170,5 +172,58 @@ func TestDevIsNotChecked(t *testing.T) {
 	warnings, err := Config{Env: "dev", StripeFake: true, StripeSecretKey: "sk_test_x"}.Check()
 	if err != nil || len(warnings) != 0 {
 		t.Errorf("dev: warnings %q, err %v; want neither", warnings, err)
+	}
+}
+
+// Half a Stripe account boots today and fails in front of a guest (P7-OPS-7):
+// a secret key with no webhook secret quietly turns payments off, and one
+// with no publishable key creates intents a card form can never load. All
+// three or none — none is the staging site before its account exists.
+func TestProductionRefusesHalfAStripeAccount(t *testing.T) {
+	for name, drop := range map[string]func(*Config){
+		"no webhook secret":  func(c *Config) { c.StripeWebhookSecret = "" },
+		"no publishable key": func(c *Config) { c.StripePublishableKey = "" },
+		"no secret key":      func(c *Config) { c.StripeSecretKey = "" },
+		"only a webhook":     func(c *Config) { c.StripeSecretKey, c.StripePublishableKey = "", "" },
+		"only a publishable": func(c *Config) { c.StripeSecretKey, c.StripeWebhookSecret = "", "" },
+		"only a secret key":  func(c *Config) { c.StripeWebhookSecret, c.StripePublishableKey = "", "" },
+	} {
+		c := productionConfig()
+		drop(&c)
+		if _, err := c.Check(); err == nil || !strings.Contains(err.Error(), "STRIPE_") {
+			t.Errorf("%s: err = %v, want a refusal naming what is missing", name, err)
+		}
+	}
+
+	c := productionConfig()
+	c.StripeSecretKey, c.StripePublishableKey, c.StripeWebhookSecret = "", "", ""
+	if _, err := c.Check(); err != nil {
+		t.Errorf("no Stripe at all was refused: %v", err)
+	}
+}
+
+// Without a database the binary serves a site whose every booking route
+// answers 503. On a laptop that is the point; in production it is a missing
+// line in the env file.
+func TestProductionRefusesNoDatabase(t *testing.T) {
+	c := productionConfig()
+	c.DatabaseURL = ""
+	if _, err := c.Check(); err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Errorf("err = %v, want a refusal naming DATABASE_URL", err)
+	}
+}
+
+// OWNER_EMAIL is where a refused balance and a failed refund are reported.
+// Allowed to be empty, and said at error level every start so it reaches
+// Sentry: an inn that is not hearing about money going wrong cannot notice.
+func TestProductionWarnsWithNoOwnerEmail(t *testing.T) {
+	c := productionConfig()
+	c.OwnerEmail = ""
+	warnings, err := c.Check()
+	if err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "OWNER_EMAIL") {
+		t.Errorf("warnings = %q, want one naming OWNER_EMAIL", warnings)
 	}
 }
