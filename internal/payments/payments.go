@@ -387,14 +387,20 @@ func RecordCharge(ctx context.Context, beginner Beginner, in Charge) (Result, er
 		}, nil
 	}
 
+	// A cancelled booking cannot be revived by a late payment: the room has
+	// already gone back on sale and somebody may be standing in it. Decided
+	// before the room is touched, so this money goes straight back without
+	// first re-claiming a room it would only give up again — which queued it
+	// behind anybody booking that room at that moment (P6-MONEY-1).
+	if found.Status == booking.StatusCancelled {
+		return refundDue(ctx, tx, q, found, in.StripeID, in.AmountCents)
+	}
+
 	secured, err := secureRoom(ctx, tx, q, found)
 	if err != nil {
 		return Result{}, err
 	}
-
-	// A cancelled booking cannot be revived by a late payment either: the room
-	// has already gone back on sale and somebody may be standing in it.
-	if !secured || found.Status == booking.StatusCancelled {
+	if !secured {
 		return refundDue(ctx, tx, q, found, in.StripeID, in.AmountCents)
 	}
 
