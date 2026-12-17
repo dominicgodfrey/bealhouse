@@ -602,3 +602,64 @@ func TestAJobOutlastingTheShutdownGraceIsRescheduled(t *testing.T) {
 		t.Errorf("an interrupted job waits %v; it should back off, not sit out its lease", wait)
 	}
 }
+
+// A periodic row whose kind no handler runs any more is dropped rather than
+// failed every hour for ever (P7-OPS-3, the audit's OPS-11).
+//
+// It is how a withdrawn periodic job outlives its migration: roll back to a
+// binary that still had it, and its ensurePeriodic writes the row again; deploy
+// forward, and the new binary logged "no handler registered" at error level —
+// one Sentry event an hour, for good. A periodic row carries no payload and is
+// recreated by any binary that does run it the moment that binary starts, so
+// dropping it loses nothing.
+func TestAnOrphanedPeriodicJobIsDropped(t *testing.T) {
+	ctx, q, tx := setup(t)
+
+	if _, err := Enqueue(ctx, q, Job{Kind: "balance.warn", UniqueKey: "balance.warn"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	r := New(q)
+	if ran, err := r.Once(ctx); err != nil || !ran {
+		t.Fatalf("ran=%v err=%v", ran, err)
+	}
+
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE kind = 'balance.warn'").Scan(&n); err != nil {
+		t.Fatalf("counting: %v", err)
+	}
+	if n != 0 {
+		t.Error("the orphaned periodic row is still queued")
+	}
+}
+
+// ...and only that shape. A one-shot job of a kind this binary does not know
+// may be work a newer binary queued before a rollback — a refund, a letter —
+// and is kept, backed off, for the binary that can run it.
+func TestAnUnknownOneShotJobIsKept(t *testing.T) {
+	ctx, q, tx := setup(t)
+
+	for _, j := range []Job{
+		{Kind: "test.future", Payload: map[string]string{"code": "BH-ABC234"}},
+		{Kind: "test.future", UniqueKey: "test.future:BH-ABC234"},
+	} {
+		if _, err := Enqueue(ctx, q, j); err != nil {
+			t.Fatalf("enqueue: %v", err)
+		}
+	}
+	r := New(q)
+	for range 2 {
+		if ran, err := r.Once(ctx); err != nil || !ran {
+			t.Fatalf("ran=%v err=%v", ran, err)
+		}
+	}
+
+	var n int
+	if err := tx.QueryRow(ctx,
+		"SELECT count(*) FROM jobs WHERE kind = 'test.future' AND run_at > now() + interval '30 minutes'",
+	).Scan(&n); err != nil {
+		t.Fatalf("counting: %v", err)
+	}
+	if n != 2 {
+		t.Errorf("%d of 2 unknown one-shot jobs kept and backed off", n)
+	}
+}

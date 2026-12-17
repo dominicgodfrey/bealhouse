@@ -189,6 +189,21 @@ func (r *Runner) Once(ctx context.Context) (bool, error) {
 	ctx = work
 
 	reg, ok := r.kinds[job.Kind]
+	if !ok && job.UniqueKey != nil && *job.UniqueKey == job.Kind {
+		// The periodic row of a kind this binary no longer runs (P7-OPS-3).
+		// Only ensurePeriodic keys a row on its bare kind, a periodic row has
+		// no payload, and any binary that does run the kind writes it again
+		// when it starts — so it is dropped, where failing it would log an
+		// error every hour for as long as the row lives. A rollback to a binary
+		// that still had the job is how one comes back after its migration.
+		slog.Warn("dropping a periodic job no handler runs", "kind", job.Kind, "id", job.ID)
+		ctx, cancel := bookkeeping(ctx)
+		defer cancel()
+		if err := r.q.DeleteJob(ctx, job.ID); err != nil {
+			return true, fmt.Errorf("jobs: dropping %s: %w", job.Kind, err)
+		}
+		return true, nil
+	}
 	if !ok {
 		// Not an error worth retrying quickly: nothing will change until
 		// somebody deploys a handler. Push it out and say so in the row, so it
