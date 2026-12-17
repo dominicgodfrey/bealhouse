@@ -1,10 +1,12 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -498,5 +500,105 @@ func TestAJobThatNeverFinishesIsCutOffAndRetried(t *testing.T) {
 	}
 	if !runAt.After(time.Now()) {
 		t.Error("a job cut off at its deadline is runnable again immediately; it should back off")
+	}
+}
+
+// A deploy restarts the server, and a job already running when the signal
+// lands is allowed to finish rather than being cut off mid-call (P7-OPS-2).
+//
+// Cut off, the work was safe — a charge or a send retried under its
+// idempotency key — but the row could not be updated with a cancelled context,
+// so it sat out its whole five-minute lease, and every deploy that caught a
+// job logged two errors to Sentry for something that was not a fault.
+func TestAJobRunningAtShutdownIsAllowedToFinish(t *testing.T) {
+	ctx, q, _ := setup(t)
+
+	shutdown, stop := context.WithCancel(ctx)
+	defer stop()
+
+	r := New(q)
+	r.Handle("test.slow", func(jobCtx context.Context, _ []byte) error {
+		stop() // the signal arrives while the job is in flight
+		time.Sleep(50 * time.Millisecond)
+		return jobCtx.Err()
+	})
+
+	if _, err := Enqueue(ctx, q, Job{Kind: "test.slow"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	ran, err := r.Once(shutdown)
+	if err != nil || !ran {
+		t.Fatalf("ran=%v err=%v; a job finishing during shutdown should be recorded", ran, err)
+	}
+	if n, err := q.CountJobs(ctx); err != nil || n != 0 {
+		t.Errorf("%d jobs left (err %v); the job finished, so its row should be gone", n, err)
+	}
+
+	// And nothing new is claimed once the signal has arrived.
+	if _, err := Enqueue(ctx, q, Job{Kind: "test.slow"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	if ran, _ := r.Once(shutdown); ran {
+		t.Error("a job was claimed after shutdown began")
+	}
+}
+
+// One that outlasts the grace is cut off the way a deadline cuts it off: it
+// fails, says why, and is rescheduled on the usual backoff — not left holding
+// its lease, which is what a cancelled context used to do to the bookkeeping.
+func TestAJobOutlastingTheShutdownGraceIsRescheduled(t *testing.T) {
+	ctx, q, tx := setup(t)
+
+	old := shutdownGrace
+	shutdownGrace = 50 * time.Millisecond
+	defer func() { shutdownGrace = old }()
+
+	shutdown, stop := context.WithCancel(ctx)
+	defer stop()
+
+	// The shape an HTTP client reports it in: the context's cause, wrapped.
+	r := New(q)
+	r.Handle("test.stuck", func(jobCtx context.Context, _ []byte) error {
+		stop()
+		<-jobCtx.Done()
+		return fmt.Errorf("posting: %w", context.Cause(jobCtx))
+	})
+
+	if _, err := Enqueue(ctx, q, Job{Kind: "test.stuck"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	var logs bytes.Buffer
+	logger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(logger)
+
+	start := time.Now()
+	if ran, err := r.Once(shutdown); err != nil || !ran {
+		t.Fatalf("ran=%v err=%v; the failure should have been recorded", ran, err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("shutdown waited %v on a job that never finishes", took)
+	}
+
+	var lastError string
+	var runAt time.Time
+	if err := tx.QueryRow(ctx,
+		"SELECT last_error, run_at FROM jobs WHERE kind = 'test.stuck'",
+	).Scan(&lastError, &runAt); err != nil {
+		t.Fatalf("reading the job back: %v", err)
+	}
+	if !strings.Contains(lastError, "shutting down") {
+		t.Errorf("last_error = %q; want the interruption", lastError)
+	}
+	// A deploy is not a fault, and Sentry's floor is error.
+	if strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "level=WARN") {
+		t.Errorf("an interruption at shutdown should be one warning, not an error:\n%s", logs.String())
+	}
+	if !runAt.After(time.Now()) {
+		t.Error("an interrupted job is runnable again immediately; it should back off")
+	}
+	if wait := time.Until(runAt); wait > Lease-time.Minute {
+		t.Errorf("an interrupted job waits %v; it should back off, not sit out its lease", wait)
 	}
 }

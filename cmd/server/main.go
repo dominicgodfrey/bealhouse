@@ -214,6 +214,14 @@ func run(cfg config.Config) error {
 	// Background work. Without the sweep an abandoned checkout holds its room
 	// forever, which is worse than the double-booking the hold exists to
 	// prevent.
+	//
+	// runnerDone closes when the runner has stopped, which shutdown waits for
+	// before the pool is closed: a job already running when the signal lands
+	// is given time to finish and record that it did (P7-OPS-2).
+	runnerDone := make(chan struct{})
+	if pool == nil {
+		close(runnerDone)
+	}
 	if pool != nil {
 		q := db.New(pool)
 
@@ -259,7 +267,10 @@ func run(cfg config.Config) error {
 		// service says is gone, which is the one piece of state it owns.
 		runner.Handle(push.JobKind, push.Handler(q, notifier))
 
-		go runner.Run(ctx)
+		go func() {
+			defer close(runnerDone)
+			runner.Run(ctx)
+		}()
 	}
 
 	// Behind a proxy the forwarded headers are believed, which is only safe if
@@ -318,9 +329,14 @@ func run(cfg config.Config) error {
 		slog.Info("shutting down")
 	}
 
+	// The HTTP server drains its requests while the runner finishes its job;
+	// both were told at the same moment, and the pool closes (deferred above)
+	// only once neither is using it.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	err = srv.Shutdown(shutdownCtx)
+	<-runnerDone
+	return err
 }
 
 // listensEverywhere reports whether an address binds every interface: no host
