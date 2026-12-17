@@ -105,7 +105,10 @@ export function Held() {
 
         {held.status === 'confirmed' && !awaitingWebhook && (
           <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
-            Your stay is confirmed. A confirmation email is on its way.
+            {/* Where to go next time: this page has no cancel button, and
+                nothing here said where one is (WALK-3). */}
+            Your stay is confirmed. A confirmation email is on its way, with a link to view or
+            cancel your booking later.
           </p>
         )}
 

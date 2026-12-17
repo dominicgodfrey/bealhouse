@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { Field as SharedField } from '../components/Field'
-import { buttonPrimary, fieldInput, inlineLink, quietLink, reference } from '../components/ui'
+import { buttonPrimary, fieldInput, inlineLink, reference } from '../components/ui'
 import { ApiError, createBooking, fetchRoom, type RoomDetail } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
@@ -129,9 +129,10 @@ function ConfirmForm({
           {room.name} cannot be booked for {formatLong(stay.checkin)} to{' '}
           {formatLong(stay.checkout)}.
         </p>
+        {/* A button: it is the one way on from here (WALK-3). */}
         <Link
           to={`/search?${staySearch(stay)}`}
-          className={`self-start ${quietLink}`}
+          className={`self-start ${buttonPrimary}`}
         >
           See what else is free
         </Link>
