@@ -16,7 +16,7 @@ import { stayFor, staySearch } from './support/window'
  * too. `page.goto` then reading the DOM would be reading what React did to it.
  */
 
-test('every marketing page describes itself, and only itself', async ({ request }) => {
+test('every marketing page describes itself, and only itself', async ({ request, baseURL }) => {
   const seen = new Map<string, string>()
 
   for (const path of ['/', '/rooms', '/restaurant', '/events', '/about', '/local-area']) {
@@ -44,7 +44,9 @@ test('every marketing page describes itself, and only itself', async ({ request 
 
     const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1]
     expect(canonical, `${path} has no canonical`).toBeTruthy()
-    expect(canonical).toContain('127.0.0.1:8099')
+    // The server's SITE_URL, which playwright.config.ts sets to the address
+    // the suite visits, whatever port that is.
+    expect(canonical).toContain(new URL(baseURL!).host)
   }
 })
 
