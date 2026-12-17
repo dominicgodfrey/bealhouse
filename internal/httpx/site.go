@@ -3,7 +3,6 @@ package httpx
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -258,8 +257,8 @@ func policyTermsFor(ctx context.Context, q *db.Queries) (policyTerms, error) {
 		MinStayNights:    int(s.DefaultMinStay),
 		MaxStayNights:    int(s.MaxStayNights),
 		MaxAdvanceMonths: int(s.MaxAdvanceMonths),
-		CheckinTime:      hhmm(s.CheckinTime.Microseconds),
-		CheckoutTime:     hhmm(s.CheckoutTime.Microseconds),
+		CheckinTime:      console.HHMM(s.CheckinTime.Microseconds),
+		CheckoutTime:     console.HHMM(s.CheckoutTime.Microseconds),
 		HoldMinutes:      int(s.HoldTtlMinutes),
 
 		TaxRatePercent:          pricing.Rate(s.TaxRateScaled).Percent(),
@@ -271,13 +270,6 @@ func policyTermsFor(ctx context.Context, q *db.Queries) (policyTerms, error) {
 		ShortNoticeDays:          pricing.ShortNoticeDays,
 		FreeCancellationLeadDays: pricing.BalanceLeadDays,
 	}, nil
-}
-
-// hhmm renders a time-of-day column as "15:00". The console has its own copy
-// for its form fields; this one is for the policies payload.
-func hhmm(micros int64) string {
-	d := time.Duration(micros) * time.Microsecond
-	return fmt.Sprintf("%02d:%02d", int(d.Hours()), int(d.Minutes())%60)
 }
 
 // maxInquiryBody bounds the two public forms.

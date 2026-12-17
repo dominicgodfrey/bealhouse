@@ -277,8 +277,8 @@ func (o *Ops) Settings(ctx context.Context) (Settings, error) {
 		RefundProcessingRateScaled: row.RefundProcessingRateScaled,
 		HoldTTLMinutes:             int(row.HoldTtlMinutes),
 		PaymentGraceMinutes:        int(row.PaymentGraceMinutes),
-		CheckinTime:                hhmm(row.CheckinTime.Microseconds),
-		CheckoutTime:               hhmm(row.CheckoutTime.Microseconds),
+		CheckinTime:                HHMM(row.CheckinTime.Microseconds),
+		CheckoutTime:               HHMM(row.CheckoutTime.Microseconds),
 		AccessibilityNotice:        row.AccessibilityNotice,
 	}, nil
 }
@@ -371,9 +371,11 @@ func (o *Ops) SaveSettings(ctx context.Context, in Settings) error {
 	return nil
 }
 
-// hhmm renders a time-of-day column for a form field, as distinct from clock(),
-// which renders it for a person to read.
-func hhmm(micros int64) string {
+// HHMM renders a time-of-day column as "15:00", the shape a form field and
+// the policies payload take, as distinct from clock(), which renders it for a
+// person to read. Exported for the policies payload, which reads the same
+// settings columns, so the two cannot write a time differently.
+func HHMM(micros int64) string {
 	d := time.Duration(micros) * time.Microsecond
 	return fmt.Sprintf("%02d:%02d", int(d.Hours()), int(d.Minutes())%60)
 }
