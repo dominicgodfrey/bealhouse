@@ -152,10 +152,18 @@ type Copy struct {
 	Body    string `json:"body"`
 
 	// Edited is false when nothing has been saved for this message and the
-	// shipped copy — a placeholder line saying what the message is for — is
-	// what guests are currently receiving. The console needs to say that out
+	// shipped copy — a starting draft written to be edited — is what guests
+	// are currently receiving. The console needs to say that out
 	// loud rather than presenting a placeholder as though it were finished.
 	Edited bool `json:"edited"`
+
+	// SampleSubject is the subject line as a guest reads it, rendered against
+	// the sample booking the editor previews with. The console's list shows
+	// this rather than Subject, which is template source: an owner who is not
+	// technical was shown "Your booking at The Beal House{{if .Data}}:
+	// {{.Data.Code}}{{end}}" as a summary of each message (WALK-8). Empty if
+	// the copy will not render, and the list then falls back to Subject.
+	SampleSubject string `json:"sampleSubject,omitempty"`
 
 	// Fields is what this message can say about the booking, and it is the
 	// whole of it: a name that is not in here renders as nothing, silently.
@@ -265,6 +273,9 @@ func (r *Renderer) Current(ctx context.Context) ([]Copy, error) {
 			default:
 				c.Subject, c.Body, c.Edited = row.Subject, row.Body, true
 			}
+		}
+		if msg, err := r.Preview(name, c.Subject, c.Body); err == nil {
+			c.SampleSubject = msg.Subject
 		}
 		out = append(out, c)
 	}

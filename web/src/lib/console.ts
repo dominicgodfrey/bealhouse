@@ -600,6 +600,8 @@ export type EmailCopy = {
   subject: string
   body: string
   edited: boolean
+  /** The subject as a guest reads it, for the sample booking. */
+  sampleSubject?: string
   /**
    * What this message can say about the booking, and the whole of it — a name
    * not in here renders as nothing, silently. Derived on the server from the
