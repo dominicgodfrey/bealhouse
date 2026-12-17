@@ -98,6 +98,26 @@ export function Manage() {
             checkin={booking.checkin}
             payment={live ? booking : undefined}
           />
+
+          {/* A stay cancelled before this visit, reached again from the
+              cancellation email: the note above said "any refund due" and no
+              figure, which is the one thing the guest came back to check
+              (WALK-4). The same figures the cancel panel showed. */}
+          {booking.status === 'cancelled' && !cancelled && refund.paidCents > 0 && (
+            <div className="mt-2 flex flex-col gap-2 rounded-lg bg-white/60 p-3 text-sm tabular-nums">
+              <dl className="flex flex-col gap-1">
+                <Row label="Paid" value={formatCents(refund.paidCents)} />
+                <Row
+                  label="Refunded to your card"
+                  value={formatCents(refund.alreadyRefundedCents)}
+                  strong
+                />
+              </dl>
+              {refund.alreadyRefundedCents > 0 && (
+                <p className="text-neutral-600">{refundTiming}</p>
+              )}
+            </div>
+          )}
         </section>
 
         {/*
@@ -275,7 +295,7 @@ function Cancelled({ refund }: { refund: RefundPreview }) {
     >
       Your booking is cancelled.{' '}
       {refund.refundCents > 0
-        ? `${formatCents(refund.refundCents)} is on its way back to the card you paid with; it usually takes a few days to appear.`
+        ? `${formatCents(refund.refundCents)} is on its way back to the card you paid with. ${refundTiming}`
         : refund.paidCents === 0
           ? 'Nothing had been paid, so there is nothing to refund.'
           : 'Nothing is being refunded, in line with the cancellation terms you booked with.'}{' '}
@@ -283,6 +303,13 @@ function Cancelled({ refund }: { refund: RefundPreview }) {
     </p>
   )
 }
+
+/**
+ * How long a refund takes to show, in the cancellation email's own words: the
+ * page said "a few days" and the email "5 to 10 business days", and a guest
+ * with both in front of them is left wondering which to believe.
+ */
+const refundTiming = 'Banks usually take 5 to 10 business days to show it.'
 
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
