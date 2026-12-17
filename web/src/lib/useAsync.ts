@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 
-// A minimal replacement for a data-fetching library, which this stage of the
-// booking flow does not yet earn: four screens, each loading one thing.
-//
-// TanStack Query is in the architecture for when caching, retries and
-// background refresh start paying for themselves — the admin console's calendar
-// especially. Reaching for it now would be a dependency carrying a hook.
+// A minimal replacement for a data-fetching library. Every screen, the
+// console's included, loads what it shows through this and reloads after a
+// save; ARCHITECTURE.md's Stack section records that TanStack Query was
+// planned and not needed. Reaching for it would be a dependency carrying a
+// hook, until caching, retries or background refresh start paying for
+// themselves.
 
 export type Async<T> = {
   data: T | null

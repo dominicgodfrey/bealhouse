@@ -102,7 +102,7 @@ func signedIn(t *testing.T, pool *pgxpool.Pool, q *db.Queries) string {
 func adminRequest(t *testing.T, h http.Handler, method, path, token string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	var body *strings.Reader = strings.NewReader("")
+	body := strings.NewReader("")
 	req := httptest.NewRequest(method, path, body)
 	req.RemoteAddr = "203.0.113.9:44444"
 	if method != http.MethodGet && method != http.MethodDelete {

@@ -16,7 +16,7 @@
 const WINDOW_START_DAYS = 600
 
 /** How many days of that window this suite may claim. See dayFor. */
-export const WINDOW_DAYS = 60
+const WINDOW_DAYS = 60
 
 /**
  * A stay this test can have to itself.

@@ -196,7 +196,9 @@ func TestBucketRefillsOverTime(t *testing.T) {
 	l := newLimiter(time.Second, 2)
 	now := time.Now()
 
-	if !l.allow("guest", now) || !l.allow("guest", now) {
+	// Two calls, not one condition: each takes a token, and the burst is two.
+	first, second := l.allow("guest", now), l.allow("guest", now)
+	if !first || !second {
 		t.Fatal("the burst itself was refused")
 	}
 	if l.allow("guest", now) {
