@@ -204,6 +204,17 @@ every room is the one multi-room claim):
 go test ./internal/occupancy/ ./internal/booking/ ./internal/console/ -count=100 -timeout 20m
 ```
 
+**A server on the test database fails the suite** *(pass 7, P7-TESTS-2)*.
+Its job runner works the same tables the packages commit rows to: it sweeps
+their holds, takes the T-7 charge on their stays and claims the jobs they
+queue, and what fails then is an assertion nowhere near the cause. So
+`testdb.Connect` tags the tests' connections `bealhouse-test` and refuses to
+start while any other session on the database has run one of sqlc's
+statements (everything the binary sends is, nothing typed in psql is). A
+`go run ./cmd/server` or the browser suite's server left up on the same
+database is the usual one: stop it, or point `TEST_DATABASE_URL` at a
+database of the tests' own.
+
 **Two rules keep the packages from tripping over each other.** `go test ./...` runs
 them in parallel against one shared database, so:
 
