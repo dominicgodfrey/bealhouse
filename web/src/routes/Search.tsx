@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
+import { inlineLink } from '../components/ui'
 import { RoomCard } from '../components/RoomCard'
 import { SearchForm } from '../components/SearchForm'
 import { searchRooms } from '../lib/api'
+import { inn } from '../lib/contact'
 import { formatLong } from '../lib/dates'
 import { parseStay } from '../lib/stay'
 import { useAsync } from '../lib/useAsync'
@@ -81,9 +83,21 @@ function Results({
         </p>
       </div>
 
+      {/* Where to look next, and what to do about a party no one room takes.
+          "Fewer guests" told a family of four to leave somebody at home; the
+          way the inn takes them is two rooms, booked one after the other
+          (WALK-10). */}
       {rooms.length === 0 && (
         <p className="text-neutral-600">
-          Try different dates, or fewer guests. Every room here sleeps at least two.
+          Try other dates: the calendar under the dates above greys out the nights with nothing
+          free for{' '}
+          {stay.guests} {stay.guests === 1 ? 'guest' : 'guests'}.
+          {stay.guests > 2 && ' A larger party can also book two rooms, one after the other.'}{' '}
+          Or call us on{' '}
+          <a href={inn.phoneHref} className={inlineLink}>
+            {inn.phone}
+          </a>{' '}
+          and we will see what we can do.
         </p>
       )}
 

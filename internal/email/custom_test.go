@@ -278,3 +278,30 @@ func TestEveryMessageListsItsFields(t *testing.T) {
 		}
 	}
 }
+
+// The console lists each message by its subject, and the owner reading that
+// list is not reading template source: each entry carries the subject as it
+// comes out for the sample booking, with no template actions left in it
+// (WALK-8). The owner's own subject is the one rendered once they have one.
+func TestCurrentCarriesEachSubjectAsAGuestReadsIt(t *testing.T) {
+	r := editedRenderer(t, fakeStore{
+		CheckoutReminder: {Subject: "Safe travels{{if .Data}}, {{.Data.GuestName}}{{end}}", Body: "<p>Goodbye.</p>"},
+	})
+
+	copies, err := r.Current(context.Background())
+	if err != nil {
+		t.Fatalf("listing the copy: %v", err)
+	}
+	for _, c := range copies {
+		if c.SampleSubject == "" {
+			t.Errorf("%s: no sample subject", c.Name)
+			continue
+		}
+		if strings.Contains(c.SampleSubject, "{{") || strings.Contains(c.SampleSubject, "}}") {
+			t.Errorf("%s: sample subject %q still has template actions in it", c.Name, c.SampleSubject)
+		}
+		if c.Name == CheckoutReminder && c.SampleSubject != "Safe travels, Sample Guest" {
+			t.Errorf("edited subject came out as %q, want the owner's words for the sample guest", c.SampleSubject)
+		}
+	}
+}

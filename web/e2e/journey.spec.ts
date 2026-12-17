@@ -78,9 +78,9 @@ test('a guest searches, holds a room, pays, and the booking is confirmed', async
   // The hold is a room_occupancy row with an expiry, and the page says how long
   // is left on it. Not a decoration: it is the only thing telling a guest the
   // room is not theirs indefinitely.
-  await expect(page.getByText(/Held for/)).toBeVisible()
+  await expect(page.getByText(/holding this room for you for/)).toBeVisible()
 
-  await page.getByRole('link', { name: 'Pay and confirm' }).click()
+  await page.getByRole('link', { name: /^Pay .*and confirm$/ }).click()
   await expect(page).toHaveURL(new RegExp(`/bookings/${code}/pay$`))
 
   await page.getByRole('button', { name: 'Pretend the card was accepted' }).click()

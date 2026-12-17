@@ -55,6 +55,10 @@ export type RoomDetail = Room & {
   checkout?: string
   nights?: number
   guests?: number
+  /** What booking now takes at the pay page: the deposit, or all of a short-notice stay. */
+  chargeNowCents?: number
+  /** When the rest comes off the card; absent when nothing is left for later. */
+  balanceChargeOn?: string
 }
 
 /** An unbroken run of sellable nights in one room. */

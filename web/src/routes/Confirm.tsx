@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { Field as SharedField } from '../components/Field'
-import { buttonPrimary, fieldInput, inlineLink, quietLink, reference } from '../components/ui'
+import { buttonPrimary, fieldInput, inlineLink, reference } from '../components/ui'
 import { ApiError, createBooking, fetchRoom, type RoomDetail } from '../lib/api'
 import { rememberPayToken } from '../lib/payToken'
 import { formatLong } from '../lib/dates'
@@ -130,9 +130,10 @@ function ConfirmForm({
           {room.name} cannot be booked for {formatLong(stay.checkin)} to{' '}
           {formatLong(stay.checkout)}.
         </p>
+        {/* A button: it is the one way on from here (WALK-3). */}
         <Link
           to={`/search?${staySearch(stay)}`}
-          className={`self-start ${quietLink}`}
+          className={`self-start ${buttonPrimary}`}
         >
           See what else is free
         </Link>
@@ -193,10 +194,23 @@ function ConfirmForm({
             </p>
           </div>
 
+          {/* What is taken today and when the rest follows, before the box
+              that agrees to the deposit terms rather than only after the
+              room is held (WALK-1). The same panel the hold page shows. */}
           <PriceBreakdown
             quote={room.quote}
             nightlyCents={room.nightlyCents}
             checkin={stay.checkin}
+            payment={
+              room.chargeNowCents
+                ? {
+                    status: 'pending',
+                    chargeNowCents: room.chargeNowCents,
+                    balanceChargeOn: room.balanceChargeOn,
+                    paidCents: 0,
+                  }
+                : undefined
+            }
           />
         </section>
 

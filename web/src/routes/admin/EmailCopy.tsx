@@ -53,9 +53,12 @@ export function EmailCopy() {
 
       {unwritten > 0 && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {/* "Placeholders" was untrue: every message ships as a finished
+              letter, written as a starting point. What the owner needs to know
+              is that guests are reading words nobody here has checked (WALK-8). */}
           {unwritten === 1
-            ? 'One message has not been written yet and is going out as a placeholder.'
-            : `${unwritten} messages have not been written yet and are going out as placeholders.`}
+            ? 'One message still goes out in the wording the site came with. Read it and change anything that does not sound like you.'
+            : `${unwritten} messages still go out in the wording the site came with. Read each one and change anything that does not sound like you.`}
         </p>
       )}
 
@@ -102,11 +105,12 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
           <span className="font-medium">{titles[copy.name] ?? copy.name}</span>
           {!copy.edited && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-amber-900">
-              Not written yet
+              Original wording
             </span>
           )}
         </div>
-        <p className="text-sm text-neutral-600">{copy.subject}</p>
+        {/* As a guest reads it, not the template source with its {{…}}. */}
+        <p className="text-sm text-neutral-600">{copy.sampleSubject || copy.subject}</p>
         <Button onClick={() => setOpen(true)}>Edit</Button>
       </Card>
     )

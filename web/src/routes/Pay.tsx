@@ -5,7 +5,7 @@ import { loadStripe } from '@stripe/stripe-js/pure'
 // function and not the types.
 import type { Stripe } from '@stripe/stripe-js'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
 import { buttonPrimary, quietLink, reference } from '../components/ui'
@@ -93,23 +93,26 @@ export function Pay() {
   )
 
   if (page.loading) return <Layout title="Payment"><Loading what="the payment form" /></Layout>
+  // A 409 is a booking that exists and cannot be paid now: already paid,
+  // cancelled, or a hold that has run out. It is mostly met by pressing back
+  // from the bank, reloading after paying, or an old emailed pay link. The
+  // booking's own page says which in the guest's terms, so they go straight
+  // there. Before, it was a red error: "already been paid", good news, read as
+  // a failure, and a cancelled stay was told its hold "may have run out"
+  // (WALK-11).
+  if (page.error instanceof ApiError && page.error.status === 409) {
+    return <Navigate to={`/bookings/${code}`} replace />
+  }
   if (page.error) {
-    // A 409 is a booking that exists and cannot be paid now — already paid,
-    // or a hold that has run out — which is mostly met by pressing back from
-    // the bank, or reloading after paying. A 403 is a payment link that has
-    // expired, or this page opened in a browser that did not make the hold.
-    // The booking's own page says where the stay stands, so the guest is not
-    // left on a sentence with nowhere to go.
-    const known =
-      page.error instanceof ApiError && (page.error.status === 409 || page.error.status === 403)
+    // A 403 is a payment link that has expired, or this page opened in a
+    // browser that did not make the hold. The booking's own page says where the
+    // stay stands, so the guest is not left on a sentence with nowhere to go.
+    const known = page.error instanceof ApiError && page.error.status === 403
     return (
       <Layout title="Payment">
         <ErrorPage heading="Payment" error={page.error}>
           {known ? (
-            <Link
-              to={`/bookings/${code}`}
-              className={`self-start ${quietLink}`}
-            >
+            <Link to={`/bookings/${code}`} className={`self-start ${quietLink}`}>
               See your booking
             </Link>
           ) : (
@@ -198,7 +201,8 @@ function HeldUntil({ booking }: { booking: Booking }) {
   if (!expires || new Date(expires).getTime() <= serverNow()) {
     return (
       <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        This hold has run out. Reload to see whether the room is still free.
+        Your hold has run out and the room is back on sale. If nobody else has taken it, you can
+        still pay for it here.
       </p>
     )
   }

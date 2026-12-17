@@ -14,6 +14,7 @@ import (
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/occupancy"
+	"bealhouse/internal/pricing"
 	"bealhouse/internal/testdb"
 )
 
@@ -459,5 +460,61 @@ func TestEmptyListsSerialiseAsLists(t *testing.T) {
 	}
 	if bytes.Contains(encoded, []byte(`null`)) {
 		t.Errorf("a null reached the wire: %s", encoded)
+	}
+}
+
+// The room page carries what booking it would take at the pay page and when
+// the rest would follow, the figures the hold page shows once it is booked, so
+// the confirm page can show them before the guest agrees to the deposit
+// terms (WALK-1). A dateless page and a stay inside the short-notice window
+// are the two other cases.
+func TestTheRoomPageSaysWhatIsChargedAtBooking(t *testing.T) {
+	ctx, q := setup(t)
+
+	for _, tc := range []struct {
+		name        string
+		in, out     int
+		shortNotice bool
+	}{
+		{"weeks ahead", 30, 33, false},
+		{"inside the short-notice window", 2, 5, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := Request{Checkin: day(tc.in), Checkout: day(tc.out), Guests: 1}
+			res := search(t, ctx, q, req)
+			if len(res.Rooms) == 0 {
+				t.Skip("nothing on sale for these dates")
+			}
+			offered := res.Rooms[0]
+
+			detail, err := Lookup(ctx, q, offered.Slug, &req)
+			if err != nil {
+				t.Fatalf("lookup: %v", err)
+			}
+			if !detail.Available {
+				t.Fatalf("%s is in the results and not available on its own page", offered.Slug)
+			}
+
+			if tc.shortNotice {
+				if detail.ChargeNowCents != detail.Quote.TotalCents || detail.BalanceChargeOn != "" {
+					t.Errorf("short notice: charge now %d, balance on %q; want the total %d and no date",
+						detail.ChargeNowCents, detail.BalanceChargeOn, detail.Quote.TotalCents)
+				}
+				return
+			}
+			want := civil.AddDays(day(tc.in), -pricing.BalanceLeadDays).Format(time.DateOnly)
+			if detail.ChargeNowCents != detail.Quote.DepositCents || detail.BalanceChargeOn != want {
+				t.Errorf("charge now %d, balance on %q; want the deposit %d and %s",
+					detail.ChargeNowCents, detail.BalanceChargeOn, detail.Quote.DepositCents, want)
+			}
+		})
+	}
+
+	dateless, err := Lookup(ctx, q, "flume", nil)
+	if err != nil {
+		t.Fatalf("dateless lookup: %v", err)
+	}
+	if dateless.ChargeNowCents != 0 || dateless.BalanceChargeOn != "" {
+		t.Errorf("a room page without dates says %d now, balance on %q", dateless.ChargeNowCents, dateless.BalanceChargeOn)
 	}
 }

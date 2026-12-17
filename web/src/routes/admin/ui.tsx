@@ -129,6 +129,18 @@ export function Button({
 }
 
 /**
+ * A Button that leaves the console: a mailto: or tel: address, which the
+ * phone hands to its own mail or telephone app.
+ */
+export function ButtonAnchor({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} className={`inline-block text-center ${buttonShape} ${buttonStyles.plain}`}>
+      {children}
+    </a>
+  )
+}
+
+/**
  * A link that looks like a Button, for the buttons that go somewhere.
  *
  * These used to be a <Button> inside a <Link>, which is a button inside a link:

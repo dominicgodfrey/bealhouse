@@ -175,7 +175,10 @@ export function NewBooking() {
         <Field label="Name">
           <Input value={form.name} onChange={(e) => set('name', e.target.value)} />
         </Field>
-        <Field label="Email" hint="Used to recognise them next time, and for the manage link if you send one.">
+        {/* Their confirmation goes here as soon as this is booked, with the
+            link to view or cancel it. "If you send one" read as though that
+            were a further step for the owner to take (WALK-6). */}
+        <Field label="Email" hint="Their confirmation goes here straight away, with the link to view or cancel. It is also how they are recognised next time.">
           <Input
             type="email"
             value={form.email}

@@ -18,6 +18,7 @@ import { Photos } from './Photos'
 import {
   Aside,
   Button,
+  ButtonAnchor,
   Card,
   Choices,
   ConfirmButton,
@@ -286,7 +287,11 @@ function InquiryCard({ inquiry, onChanged }: { inquiry: Inquiry; onChanged: () =
 
       {inquiry.message && <p className="text-sm whitespace-pre-wrap">{inquiry.message}</p>}
 
+      {/* Answering is the reason this card is open, and the only way to do it
+          was to notice that the address above is a link (WALK-7). The reply
+          is written in the owner's own mail app, which keeps the thread. */}
       <div className="flex flex-wrap gap-2">
+        <ButtonAnchor href={replyHref(inquiry)}>Reply by email</ButtonAnchor>
         {inquiry.status !== 'contacted' && (
           <Button onClick={() => move('contacted')}>Mark answered</Button>
         )}
@@ -297,6 +302,15 @@ function InquiryCard({ inquiry, onChanged }: { inquiry: Inquiry; onChanged: () =
       </div>
     </Card>
   )
+}
+
+/** A reply addressed and titled, for the phone's mail app to open. */
+function replyHref(inquiry: { email: string; kind: string }): string {
+  const subject =
+    inquiry.kind === 'contact'
+      ? 'Your message to The Beal House'
+      : 'Your event inquiry to The Beal House'
+  return `mailto:${inquiry.email}?subject=${encodeURIComponent(subject)}`
 }
 
 const inquiryWords: Record<InquiryStatus, string> = {

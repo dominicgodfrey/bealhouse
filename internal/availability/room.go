@@ -10,6 +10,7 @@ import (
 
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
+	"bealhouse/internal/pricing"
 )
 
 // ErrRoomNotFound is an unknown slug.
@@ -40,6 +41,16 @@ type Detail struct {
 	Checkout  string `json:"checkout,omitempty"`
 	Nights    int    `json:"nights,omitempty"`
 	Guests    int    `json:"guests,omitempty"`
+
+	// ChargeNowCents is what booking this stay today takes at the pay page:
+	// the deposit, or the whole total inside the short-notice window
+	// (decision #7). BalanceChargeOn is the day the rest comes off the card,
+	// empty when nothing is left for later. Both are what booking.Create then
+	// reports on the hold, so the confirm page can say before the guest agrees
+	// to the deposit terms what the hold page says after (WALK-1). Set only
+	// on a room that is available for the dates.
+	ChargeNowCents  int64  `json:"chargeNowCents,omitempty"`
+	BalanceChargeOn string `json:"balanceChargeOn,omitempty"`
 }
 
 // Lookup builds a room page. Pass a nil request for the dateless version.
@@ -114,6 +125,12 @@ func Lookup(ctx context.Context, q *db.Queries, slug string, req *Request) (Deta
 		offered.Photos = detail.Room.Photos
 		detail.Room = offered
 		detail.Available = true
+
+		shortNotice := pricing.IsShortNotice(civil.Today(), req.Checkin)
+		detail.ChargeNowCents = offered.Quote.ChargeAtBooking(shortNotice)
+		if !shortNotice {
+			detail.BalanceChargeOn = pricing.BalanceChargeDate(req.Checkin).Format(time.DateOnly)
+		}
 		break
 	}
 
