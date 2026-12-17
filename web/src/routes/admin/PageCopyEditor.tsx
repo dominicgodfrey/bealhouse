@@ -9,6 +9,7 @@ import {
   type Attraction,
   type PageCopy,
 } from '../../lib/console'
+import { useFollowMove } from '../../lib/focus'
 import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole } from './Console'
@@ -79,6 +80,9 @@ export function PageCopyEditor() {
   )
 }
 
+const placeUp = 'Move this place up'
+const placeDown = 'Move this place down'
+
 /**
  * The local-area page's nearby list.
  *
@@ -94,6 +98,7 @@ function Nearby() {
   const saving = useSaving(refresh)
 
   const list = draft ?? loaded.data ?? []
+  const { root, moved } = useFollowMove()
 
   function set(index: number, next: Attraction) {
     setDraft(list.map((a, i) => (i === index ? next : a)))
@@ -105,6 +110,7 @@ function Nearby() {
     if (to < 0 || to >= list.length) return
     const next = [...list]
     ;[next[from], next[to]] = [next[to], next[from]]
+    moved(by < 0 ? placeUp : placeDown, to)
     setDraft(next)
     saving.clear()
   }
@@ -121,65 +127,68 @@ function Nearby() {
 
       {loaded.loading && <Loading what="the list" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
-      {list.map((place, i) => (
-        // Two rows now rather than one: the name, the distance and the link
-        // still sit on one line, and the sentence about the place gets the full
-        // width under them. It is the only field here long enough to need it.
-        // Every box is labelled, and the order and remove buttons sit under
-        // the entry: on a phone they used to land between the link and the
-        // description, as if they belonged to one of them.
-        <div key={i} className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3">
-          <div className="grid gap-2 sm:grid-cols-[1fr_12rem_1fr]">
-            <Field label="Name">
-              <Input
-                value={place.name}
-                placeholder="Franconia Notch State Park"
-                onChange={(e) => set(i, { ...place, name: e.target.value })}
-              />
-            </Field>
-            <Field label="How far">
-              <Input
-                value={place.distance}
-                placeholder="15 minutes away"
-                onChange={(e) => set(i, { ...place, distance: e.target.value })}
-              />
-            </Field>
-            <Field label="Website (optional)">
-              <Input
-                value={place.url}
-                placeholder="https://…"
-                onChange={(e) => set(i, { ...place, url: e.target.value })}
-              />
-            </Field>
-          </div>
+      {/* contents: the box is only there to find the buttons in. */}
+      <div ref={root} className="contents">
+        {list.map((place, i) => (
+          // Two rows now rather than one: the name, the distance and the link
+          // still sit on one line, and the sentence about the place gets the full
+          // width under them. It is the only field here long enough to need it.
+          // Every box is labelled, and the order and remove buttons sit under
+          // the entry: on a phone they used to land between the link and the
+          // description, as if they belonged to one of them.
+          <div key={i} className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3">
+            <div className="grid gap-2 sm:grid-cols-[1fr_12rem_1fr]">
+              <Field label="Name">
+                <Input
+                  value={place.name}
+                  placeholder="Franconia Notch State Park"
+                  onChange={(e) => set(i, { ...place, name: e.target.value })}
+                />
+              </Field>
+              <Field label="How far">
+                <Input
+                  value={place.distance}
+                  placeholder="15 minutes away"
+                  onChange={(e) => set(i, { ...place, distance: e.target.value })}
+                />
+              </Field>
+              <Field label="Website (optional)">
+                <Input
+                  value={place.url}
+                  placeholder="https://…"
+                  onChange={(e) => set(i, { ...place, url: e.target.value })}
+                />
+              </Field>
+            </div>
 
-          <Field label="About it (optional)">
-            <Textarea
-              rows={2}
-              value={place.description}
-              placeholder="What this place is, in a sentence or two."
-              onChange={(e) => set(i, { ...place, description: e.target.value })}
-            />
-          </Field>
+            <Field label="About it (optional)">
+              <Textarea
+                rows={2}
+                value={place.description}
+                placeholder="What this place is, in a sentence or two."
+                onChange={(e) => set(i, { ...place, description: e.target.value })}
+              />
+            </Field>
 
-          <div className="flex flex-wrap gap-2">
-            <Button label="Move this place up" onClick={() => move(i, -1)}>
-              ↑
-            </Button>
-            <Button label="Move this place down" onClick={() => move(i, 1)}>
-              ↓
-            </Button>
-            <Button
-              onClick={() => {
-                setDraft(list.filter((_, j) => j !== i))
-                saving.clear()
-              }}
-            >
-              Remove this place
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button label={placeUp} onClick={() => move(i, -1)}>
+                ↑
+              </Button>
+              <Button label={placeDown} onClick={() => move(i, 1)}>
+                ↓
+              </Button>
+              <Button
+                onClick={() => {
+                  setDraft(list.filter((_, j) => j !== i))
+                  saving.clear()
+                }}
+              >
+                Remove this place
+              </Button>
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
 
       <div className="flex flex-wrap gap-2">
         <Button

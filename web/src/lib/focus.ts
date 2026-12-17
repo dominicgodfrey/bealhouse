@@ -34,3 +34,36 @@ export function useConfirmFocus(asking: boolean) {
     },
   }
 }
+
+/**
+ * Where focus goes when an up or down button moves an entry in a list: with
+ * the entry, onto the same button in its new place (A11Y-2).
+ *
+ * Without it the focus stayed in the old place, on whichever entry had moved
+ * into it, so pressing again moved that one instead; or, where the entries
+ * are drawn afresh, it fell to the page. `root` goes on an element holding the
+ * list, and `moved(label, to)` is called by the button's handler, with its
+ * aria-label and the index the entry is moving to.
+ */
+export function useFollowMove() {
+  const root = useRef<HTMLDivElement>(null)
+  const pending = useRef<{ label: string; to: number } | null>(null)
+
+  // After every render, so it runs after the one that drew the new order.
+  useEffect(() => {
+    const move = pending.current
+    if (!move) return
+    pending.current = null
+    const buttons = root.current?.querySelectorAll<HTMLButtonElement>(
+      `button[aria-label="${move.label}"]`,
+    )
+    buttons?.[move.to]?.focus()
+  })
+
+  return {
+    root,
+    moved: (label: string, to: number) => {
+      pending.current = { label, to }
+    },
+  }
+}

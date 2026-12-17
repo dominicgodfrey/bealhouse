@@ -325,3 +325,44 @@ test('tabbing out of the floating calendar closes it', async ({ browser, baseURL
     await page.context().close()
   }
 })
+
+/**
+ * The console's up and down buttons move an entry and should go with it, so
+ * pressing one again moves it again. They stayed where they were, on whatever
+ * entry had arrived there, or fell to the page (A11Y-2).
+ *
+ * Nothing here is saved: both lists are drafts until their own button.
+ */
+test('a moved entry keeps the focus on its move button', async ({ browser, baseURL }) => {
+  const lists: [string, string, string][] = [
+    // [screen, add, move down]
+    ['/admin/menu', 'Add a course', 'Move this course down'],
+    ['/admin/pages', 'Add a place', 'Move this place down'],
+  ]
+  for (const [path, add, down] of lists) {
+    const page = await visit(browser, baseURL!, WIDTHS[1], { console: true })
+    await page.goto(path)
+    await settle(page)
+
+    // At least two entries, whatever the database already has.
+    const downs = page.getByRole('button', { name: down, exact: true })
+    while ((await downs.count()) < 2) await page.getByRole('button', { name: add }).click()
+
+    await downs.nth(0).focus()
+    await page.keyboard.press('Enter')
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            (label) =>
+              Array.from(document.querySelectorAll(`button[aria-label="${label}"]`)).indexOf(
+                document.activeElement as Element,
+              ),
+            down,
+          ),
+        path,
+      )
+      .toBe(1)
+    await page.context().close()
+  }
+})
