@@ -312,6 +312,12 @@ func run(cfg config.Config) error {
 		ReadTimeout:  60 * time.Second,
 		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  60 * time.Second,
+
+		// net/http's own complaints — a superfluous WriteHeader, a refused
+		// accept — went to the standard logger: plain text in a journal of
+		// JSON lines. Through slog they are one more structured line, at warn,
+		// because none of them is a fault anybody is paged for.
+		ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelWarn),
 	}
 
 	errc := make(chan error, 1)
