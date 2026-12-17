@@ -60,11 +60,18 @@ const (
 	chaosOwner        = "owner@chaos.example"
 )
 
+// chaosDB is where a run's rows live: its own transaction here, the scratch
+// database's pool in the live test-mode run (stripe_live_test.go).
+type chaosDB interface {
+	db.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // chaosRun is one run of one path in one order.
 type chaosRun struct {
 	t   *testing.T
 	ctx context.Context
-	tx  pgx.Tx
+	tx  chaosDB
 	q   *db.Queries
 	sim *pocket
 
@@ -76,6 +83,10 @@ type chaosRun struct {
 	delivered []pEvent
 	backlog   []pEvent       // refused deliveries Stripe will try again
 	ignored   map[string]int // event type → deliveries answered "ignored"
+
+	// held is what Stripe holds for a booking: the pocket's books here,
+	// Stripe's own in the live run.
+	held func(code string) heldMoney
 }
 
 func (c *chaosRun) handler() http.HandlerFunc {
@@ -473,7 +484,7 @@ func (c *chaosRun) check(code string, want expect) {
 	// succeeded row here at the amount received, and nothing else is; every
 	// refund that is on its way or arrived is a succeeded refund row; every
 	// one that came back is a failed one.
-	held := c.sim.held(code)
+	held := c.held(code)
 	ledger := map[string]int64{}
 	refunds := map[string]int64{}
 	failed := map[string]int64{}
@@ -631,6 +642,7 @@ func runPath(t *testing.T, pool interface {
 		t: t, ctx: ctx, tx: tx, q: db.New(tx), sim: newPocket(t),
 		run: run, twice: twice, ignored: map[string]int{},
 	}
+	c.held = c.sim.held
 	want := p.script(c)
 	c.flush()
 	c.drain()

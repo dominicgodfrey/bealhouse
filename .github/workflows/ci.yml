@@ -152,6 +152,11 @@ jobs:
       - name: Requests against Stripe's spec
         run: go test -tags stripemock -count=1 -run StripeMock ./internal/gateway/
 
+      # The live test-mode harness only runs on a laptop with Stripe test keys
+      # (scripts/stripe-test-mode.sh). Compiling it here keeps it from rotting.
+      - name: The live harness still builds
+        run: go vet -tags stripelive ./internal/httpx/
+
   # The concurrency suite, hard. Minutes rather than seconds, so it does not
   # gate every push: CLAUDE.md's rule is to run it whenever room_occupancy,
   # occupancy.Create or booking.Create is touched, and nightly catches the rest.

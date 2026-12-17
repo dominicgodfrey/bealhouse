@@ -225,7 +225,7 @@ them in parallel against one shared database, so:
   | availability — calendar tests | today+120 to +150 |
   | booking | today+200 |
   | payments | today+300 |
-  | httpx — webhook and manage tests | today+400 |
+  | httpx — webhook and manage tests | today+400 (Stripe chaos suite: +410 to +412) |
   | console | today+500 |
   | **Playwright** (`web/e2e/`) | today+600, sixty days of it |
 
@@ -246,6 +246,22 @@ them in parallel against one shared database, so:
   it, and the availability search tests then fail with a room mysteriously
   missing. If those tests fail that way and pass in isolation, look for a stray
   `pending` booking before suspecting the code.
+
+### Money against Stripe — three layers
+
+- **`internal/httpx/stripe_chaos_test.go`**, in the ordinary run. Every money
+  path, against an in-test Stripe account whose events are built from
+  stripe-mock's fixtures for our API version (`testdata/stripe/`), delivered
+  through the real webhook handler in every order, twice, and late. A new money
+  path gets a script in `stripe_chaos_paths_test.go`; a new event the handler
+  acts on gets emitted by the pocket account (`stripe_pocket_test.go`).
+- **`-tags stripemock`** (`internal/gateway/stripemock_test.go`, its own CI job):
+  every request the real gateway sends, against stripe-mock pinned to the
+  release whose spec matches `stripe.APIVersion`. Move that pin with the SDK.
+- **`-tags stripelive`** (`internal/httpx/stripe_live_test.go`, never in CI):
+  the same paths against Stripe's real test mode, run from a laptop with
+  `scripts/stripe-test-mode.sh`; deploy/README.md has the steps. Test keys
+  only, and a scratch database it builds itself.
 
 ### The browser suite — `web/e2e/`
 
