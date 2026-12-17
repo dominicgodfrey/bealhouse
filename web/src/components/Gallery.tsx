@@ -69,8 +69,13 @@ export function Gallery({
         src={main.src}
         alt={main.alt}
         sources={main}
+        // A room's page preloads this from the head at the same sizes
+        // (galleryOneSizes in internal/httpx/meta.go): change both together.
         sizes="(min-width: 1024px) 1024px, 100vw"
         loading={eager ? 'eager' : 'lazy'}
+        // An eager gallery is the top of its page, and on a room's page its
+        // picture is the largest thing painted: asked for first (A11Y-7).
+        fetchPriority={eager ? 'high' : undefined}
         className={`${aspect} w-full rounded-lg object-cover`}
       />
     )
@@ -99,8 +104,11 @@ export function Gallery({
           sources={main}
           // The main image is most of the width on a phone and about two thirds
           // of a wide layout once the rail is beside it.
+          // Preloaded on a room's page at these sizes (galleryManySizes in
+          // internal/httpx/meta.go): change both together.
           sizes="(min-width: 640px) 66vw, 100vw"
           loading={eager ? 'eager' : 'lazy'}
+          fetchPriority={eager ? 'high' : undefined}
           className="aspect-[4/3] w-full rounded-lg object-cover"
         />
       </div>

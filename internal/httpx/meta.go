@@ -13,6 +13,7 @@ import (
 
 	"bealhouse/internal/console"
 	db "bealhouse/internal/db/gen"
+	"bealhouse/internal/media"
 )
 
 // Per-route <head>, written by the server (decision #3).
@@ -181,8 +182,9 @@ type headMeta struct {
 	NoIndex bool
 
 	// Preload is the image the page paints first, fetched from the head rather
-	// than after the bundle has run and asked the API for it. The home page's
-	// backdrop only: it fills the screen and is what the page is for.
+	// than after the bundle has run and asked the API for it: the home page's
+	// backdrop, which fills the screen and is what the page is for, and the
+	// first room's photograph on /rooms and on a room's own page (A11Y-7).
 	Preload *imagePreload
 
 	// LD is the JSON-LD blocks, already marshalled. json.Marshal escapes <, >
@@ -424,6 +426,9 @@ func (s *siteMeta) rooms(ctx context.Context, meta headMeta) headMeta {
 	}
 	meta.Image = s.leadPhoto(cards)
 	meta.Doc.section("", roomItems(cards))
+	if len(cards) > 0 {
+		meta.Preload = roomPhotoPreload(cards[0].Photos, roomCardSizes)
+	}
 
 	items := make([]any, 0, len(cards))
 	for i, card := range cards {
@@ -504,6 +509,11 @@ func (s *siteMeta) room(ctx context.Context, meta headMeta, slug string) headMet
 		if len(card.Photos) > 0 {
 			meta.Image = s.absolute(card.Photos[0].URL)
 		}
+		sizes := galleryManySizes
+		if len(card.Photos) == 1 {
+			sizes = galleryOneSizes
+		}
+		meta.Preload = roomPhotoPreload(card.Photos, sizes)
 		meta.LD = append(meta.LD, marshalLD(s.roomLD(card, true)))
 		s.crumbs(&meta, crumb{"Home", "/"}, crumb{"Rooms", "/rooms"},
 			crumb{card.Name, "/rooms/" + card.Slug})
@@ -1135,15 +1145,46 @@ func backdropPreload(photos []console.Photo) *imagePreload {
 	if len(photos) == 0 {
 		return nil
 	}
-	first := photos[0]
-	preload := &imagePreload{Href: first.Path}
-	srcset := first.JPEG
-	if first.WebP != "" {
-		srcset, preload.Type = first.WebP, "image/webp"
+	return photoPreload(photos[0].Path, photos[0].Ladder, "100vw")
+}
+
+// The `sizes` the room photographs are drawn at, copied from the components
+// that draw them. A preload at different sizes picks a different rung of the
+// ladder, and the browser then downloads the photograph twice: change these
+// with the components, never apart from them.
+const (
+	// The first card on /rooms (web/src/routes/Rooms.tsx, Card).
+	roomCardSizes = "(min-width: 1024px) 444px, (min-width: 640px) calc(50vw - 68px), calc(100vw - 64px)"
+	// A room page's gallery (web/src/components/Gallery.tsx): one photograph
+	// fills the column, and the first of several sits beside the thumbnails.
+	galleryOneSizes  = "(min-width: 1024px) 1024px, 100vw"
+	galleryManySizes = "(min-width: 640px) 66vw, 100vw"
+)
+
+// roomPhotoPreload preloads the photograph the rooms page or a room's page
+// paints largest (A11Y-7). Both pages draw it only after the bundle has run
+// and the API has answered, so on a phone it arrived a second and more after
+// everything else; this starts it with the stylesheet. Nothing for a room
+// with no photograph, whose placeholder is a few hundred bytes of SVG.
+func roomPhotoPreload(photos []Photo, sizes string) *imagePreload {
+	if len(photos) == 0 {
+		return nil
+	}
+	return photoPreload(photos[0].URL, photos[0].Ladder, sizes)
+}
+
+// photoPreload is one photograph's preload, with the candidates and sizes its
+// <picture> offers (components/Photo.tsx): WebP when it was written, because
+// that is the <source> a browser that can read it takes.
+func photoPreload(href string, ladder media.Ladder, sizes string) *imagePreload {
+	preload := &imagePreload{Href: href}
+	srcset := ladder.JPEG
+	if ladder.WebP != "" {
+		srcset, preload.Type = ladder.WebP, "image/webp"
 	}
 	if srcset != "" {
 		preload.SrcSet = template.HTMLAttr(`imagesrcset="` + template.HTMLEscapeString(srcset) +
-			`" imagesizes="100vw"`)
+			`" imagesizes="` + template.HTMLEscapeString(sizes) + `"`)
 	}
 	return preload
 }
