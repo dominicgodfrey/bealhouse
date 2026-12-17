@@ -586,6 +586,12 @@ type path struct {
 
 func TestStripeChaos(t *testing.T) {
 	pool := testdb.Connect(t)
+	// Exclusive although every run rolls back (P7-DB-3). Lapsing a hold runs
+	// the real sweeper, which deletes every expired hold in the table, other
+	// packages' committed ones included; payments' chaos test ages and promotes
+	// those at the same moment, and the two deadlocked about one full run in
+	// three, in whichever package lost.
+	testdb.Exclusive(t, pool)
 
 	maxOrders := 24
 	if os.Getenv("BEALHOUSE_CHAOS_FULL") != "" {
