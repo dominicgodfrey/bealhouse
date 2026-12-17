@@ -101,7 +101,7 @@ func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(middleware.RequestID)
-	r.Use(middleware.Recoverer)
+	r.Use(recoverPanics)
 	r.Use(secureHeaders(d.BehindProxy))
 	// Anything served under a host that is not SITE_URL's — the staging
 	// address once the site has moved — is marked noindex (offsite.go).

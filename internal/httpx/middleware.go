@@ -1,10 +1,57 @@
 package httpx
 
 import (
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
+
+	"github.com/go-chi/chi/v5/middleware"
 )
+
+// recoverPanics turns a panicking handler into a 500 and an error in the log
+// (P7-OPS-1).
+//
+// It stands where chi's Recoverer stood and answers exactly as that did: a 500
+// with no body, nothing written on an Upgrade request, and
+// http.ErrAbortHandler passed on so net/http can drop the connection the way
+// the handler asked. What changes is where the report goes. Recoverer printed
+// a coloured stack to stderr, which is several dozen unstructured lines in the
+// journal and nothing in Sentry, whose floor is an slog record at error level;
+// the failure nobody anticipated was the one nobody would hear about. This
+// logs one record through slog with the stack in it, so it reaches both.
+//
+// The path and not the URL, for the reason logRequestError gives: a manage
+// link's query is a capability.
+func recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			p := recover()
+			if p == nil {
+				return
+			}
+			if p == http.ErrAbortHandler {
+				panic(p)
+			}
+
+			slog.Error("panic serving a request",
+				"panic", fmt.Sprint(p),
+				"method", r.Method,
+				"path", r.URL.Path,
+				"request_id", middleware.GetReqID(r.Context()),
+				"stack", string(debug.Stack()),
+			)
+
+			if r.Header.Get("Connection") != "Upgrade" {
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+		}()
+
+		next.ServeHTTP(w, r)
+	})
+}
 
 // clientIP resolves who a request is from, for rate limiting and abuse logging.
 //
