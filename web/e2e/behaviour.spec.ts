@@ -1,6 +1,8 @@
 import { expect, test, type Browser, type Page, type Route } from '@playwright/test'
+import { Client } from 'pg'
 
-import { openConsole } from './support/owner'
+import { databaseURL, openConsole } from './support/owner'
+import { stayFor } from './support/window'
 
 /**
  * How screens behave while they wait, after a save, and when the session goes:
@@ -155,5 +157,82 @@ test('the console’s card form survives Stripe.js failing to load', async ({ br
   await expect(page.getByRole('button', { name: 'Charge this card' })).toBeVisible()
   await page.waitForTimeout(1000)
   expect(errors).toEqual([])
+  await page.context().close()
+})
+
+/**
+ * A paid stay of this file's own, at offset 9 in the window, made fresh.
+ */
+async function paidStay(
+  playwright: import('@playwright/test').PlaywrightWorkerArgs['playwright'],
+  baseURL: string,
+): Promise<string> {
+  const stay = stayFor(9, 2)
+  const db = new Client({ connectionString: databaseURL() })
+  await db.connect()
+  await db.query('DELETE FROM bookings WHERE checkin = $1', [stay.checkin])
+  await db.end()
+
+  const api = await playwright.request.newContext({
+    baseURL,
+    extraHTTPHeaders: { 'X-Forwarded-For': '10.92.1.1' },
+  })
+  try {
+    const rooms = (await (await api.get('/api/rooms')).json()) as { slug: string }[]
+    const made = await api.post('/api/bookings', {
+      data: {
+        roomSlug: rooms[0].slug,
+        checkin: stay.checkin,
+        checkout: stay.checkout,
+        guests: 2,
+        guest: { name: 'E2E Behaviour', email: 'behaviour@example.test', phone: '603 555 0104' },
+        acceptedPolicies: true,
+      },
+    })
+    expect(made.ok(), await made.text()).toBeTruthy()
+    const { code, payToken } = (await made.json()) as { code: string; payToken: string }
+    const intent = `/api/bookings/${code}/payment-intent?t=${encodeURIComponent(payToken)}`
+    expect((await api.post(intent, { data: {} })).ok()).toBeTruthy()
+    expect((await api.post(`/api/dev/pay/${code}`, { data: {} })).ok()).toBeTruthy()
+    await expect
+      .poll(async () => ((await (await api.get(`/api/bookings/${code}`)).json()) as { status: string }).status)
+      .toBe('confirmed')
+    return code
+  } finally {
+    await api.dispose()
+  }
+}
+
+/**
+ * A cancel the server refuses because the refund on screen has gone out of
+ * date says to reload; the screen now does that itself, so the figure beside
+ * the button is the current one (P7-WEB-4), as the guest's page has done
+ * since SWEEPWEB-4. The refusal is answered here, so nothing is cancelled.
+ */
+test('a refused cancel in the console brings the figures up to date', async ({ browser, baseURL, playwright }) => {
+  const code = await paidStay(playwright, baseURL!)
+  const page = await consolePage(browser, baseURL!)
+
+  let reads = 0
+  await page.route(`**/api/admin/bookings/${code}`, async (route) => {
+    reads += 1
+    await route.continue()
+  })
+  await page.route(`**/api/admin/bookings/${code}/cancel`, (route) =>
+    route.fulfill({
+      status: 400,
+      json: { error: 'what cancelling refunds has changed since this screen was opened' },
+    }),
+  )
+
+  await page.goto(`/admin/bookings/${code}`)
+  await page.getByRole('button', { name: 'Cancel this stay' }).click()
+  await page.getByRole('button', { name: 'Yes, cancel this stay' }).click()
+
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect.poll(() => reads).toBe(2)
+  // The note stays beside the button the owner pressed.
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cancel this stay' })).toBeFocused()
   await page.context().close()
 })

@@ -8,6 +8,7 @@ import {
   requestPayment,
   type BookingDetail as Detail,
 } from '../../lib/console'
+import { ApiError } from '../../lib/api'
 import { formatInstant } from '../../lib/admin'
 import { formatDay, formatStay } from '../../lib/dates'
 import { useConfirmFocus } from '../../lib/focus'
@@ -414,6 +415,12 @@ function Cancel({
       onDone()
     } catch (err) {
       report(err, onSignedOut, setError)
+      // Refused because the figure above went out of date (the clock crossed
+      // into the last seven days, or a refund went meanwhile), or because the
+      // stay was cancelled from elsewhere: the server's sentence says to
+      // reload, so the screen does, and the figure beside the button is the
+      // one a second press would get. The note stays where it is (P7-WEB-4).
+      if (!(err instanceof ApiError && err.status === 401)) onDone()
     } finally {
       setWorking(false)
       // Back to the button that asked, which a failure leaves under its note.
