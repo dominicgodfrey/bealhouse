@@ -65,7 +65,9 @@ func createBooking(beginner booking.Beginner, links *booking.Links) http.Handler
 		var body bookingRequest
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBookingBody))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&body); err != nil {
+		// A NUL is refused here, as unreadable, rather than by Postgres as a
+		// 500 halfway through the booking's transaction (nul.go).
+		if err := dec.Decode(&body); err != nil || holdsNUL(&body) {
 			badRequest(w, "the booking could not be read as JSON")
 			return
 		}

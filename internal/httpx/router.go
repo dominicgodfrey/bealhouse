@@ -103,6 +103,9 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer)
 	r.Use(secureHeaders(d.BehindProxy))
+	// Ahead of routing, so no handler can be reached with a NUL in a path
+	// parameter (nul.go).
+	r.Use(nulIsNotAnAddress)
 	// Anything served under a host that is not SITE_URL's — the staging
 	// address once the site has moved — is marked noindex (offsite.go).
 	r.Use(noindexOffSite(d.SiteURL))
