@@ -3,9 +3,10 @@ import { Link } from 'react-router'
 
 type Health = { status: string; db: string; time: string }
 
-// Deliberately hand-rolled: this route exists to prove the SPA can reach the Go
-// API and that a deep link survives a hard refresh. Real data fetching arrives
-// with TanStack Query and the generated OpenAPI client in step 3.
+// Deliberately hand-rolled rather than going through lib/api.ts: this route
+// exists to prove the SPA can reach the Go API and that a deep link survives a
+// hard refresh, so it depends on as little of the app as it can. Everything
+// else loads through `request` and `useAsync`.
 export function Health() {
   const [health, setHealth] = useState<Health | null>(null)
   const [error, setError] = useState<string | null>(null)
