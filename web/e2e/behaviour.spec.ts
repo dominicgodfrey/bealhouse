@@ -124,3 +124,36 @@ test('a screen that loads after the session has gone asks for the passkey', asyn
   await expect(page).toHaveURL(/\/admin\/bookings$/)
   await page.context().close()
 })
+
+/**
+ * The console's card form when Stripe.js cannot be fetched: offline, or a
+ * content blocker. `<Elements>` was handed the rejected promise and nothing
+ * handled it (P7-WEB-3), as the pay page's had been before SWEEPWEB-2.
+ *
+ * The payment is answered here rather than opened, so nothing is charged and
+ * no booking is needed: the test is of what the screen does with the answer.
+ */
+test('the console’s card form survives Stripe.js failing to load', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+
+  await page.route('**/api/admin/bookings/*/collect', (route) =>
+    route.fulfill({
+      json: {
+        code: 'BH-E2EXXX',
+        clientSecret: 'pi_e2e_secret_e2e',
+        publishableKey: 'pk_test_e2e',
+        amountCents: 1000,
+        devPayment: false,
+      },
+    }),
+  )
+  await page.route('https://js.stripe.com/**', (route) => route.abort())
+
+  await page.goto('/admin/bookings/BH-E2EXXX/collect')
+  await expect(page.getByRole('button', { name: 'Charge this card' })).toBeVisible()
+  await page.waitForTimeout(1000)
+  expect(errors).toEqual([])
+  await page.context().close()
+})

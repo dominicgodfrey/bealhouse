@@ -3,8 +3,8 @@ import { loadStripe } from '@stripe/stripe-js/pure'
 // The type only: `import type` is erased at compile time, so this is not the
 // side-effecting import the line above exists to avoid. /pure exports the
 // function and not the types.
-import type { Stripe } from '@stripe/stripe-js'
-import { useState } from 'react'
+import type { PaymentIntentResult, Stripe } from '@stripe/stripe-js'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 
 import { collectPayment, fetchStay, type CardPayment } from '../../lib/console'
@@ -64,11 +64,20 @@ export function Collect() {
  */
 const stripeByKey = new Map<string, Promise<Stripe | null>>()
 
+/**
+ * Null rather than a rejection when Stripe.js cannot be fetched, as on the pay
+ * page (SWEEPWEB-2): `<Elements>` has no handler for a rejected promise, so it
+ * surfaced as an uncaught error. A failure is forgotten, so opening the screen
+ * again fetches again rather than replaying it (P7-WEB-3).
+ */
 function stripeFor(publishableKey: string): Promise<Stripe | null> {
   const existing = stripeByKey.get(publishableKey)
   if (existing) return existing
 
-  const loading = loadStripe(publishableKey)
+  const loading = loadStripe(publishableKey).catch(() => {
+    stripeByKey.delete(publishableKey)
+    return null
+  })
   stripeByKey.set(publishableKey, loading)
   return loading
 }
@@ -93,14 +102,22 @@ function Form({ payment, code }: { payment: CardPayment; code: string }) {
       {payment.devPayment ? (
         <StandIn code={code} />
       ) : (
-        <Elements
-          stripe={stripeFor(payment.publishableKey)}
-          options={{ clientSecret: payment.clientSecret }}
-        >
-          <CardForm code={code} amountCents={payment.amountCents} />
-        </Elements>
+        <CardElements payment={payment} code={code} />
       )}
     </>
+  )
+}
+
+function CardElements({ payment, code }: { payment: CardPayment; code: string }) {
+  // One promise for the life of the form: `<Elements>` takes its stripe prop
+  // once, and asking again on each render after a failed fetch would fetch
+  // again each time.
+  const [stripe] = useState(() => stripeFor(payment.publishableKey))
+
+  return (
+    <Elements stripe={stripe} options={{ clientSecret: payment.clientSecret }}>
+      <CardForm code={code} amountCents={payment.amountCents} />
+    </Elements>
   )
 }
 
@@ -120,9 +137,13 @@ const RECORDING_POLL_MS = 2_000
  * card that did not go through, to somebody with the guest still on the line
  * (P3-OWNER-3). True when it landed, false when the wait ran out first.
  */
-async function recorded(code: string, outstandingBefore: number): Promise<boolean> {
+async function recorded(
+  code: string,
+  outstandingBefore: number,
+  wanted: () => boolean,
+): Promise<boolean> {
   const until = Date.now() + RECORDING_WAIT_MS
-  while (Date.now() < until) {
+  while (Date.now() < until && wanted()) {
     try {
       const detail = await fetchStay(code)
       if (detail.stay.outstandingCents < outstandingBefore) return true
@@ -146,6 +167,17 @@ function CardForm({ code, amountCents }: { code: string; amountCents: number }) 
   const [recording, setRecording] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
+  // Whether the owner is still on this screen. The wait below runs for up to
+  // half a minute after the card is taken, and an owner who had gone on to
+  // another screen meanwhile was taken back to the booking when it ended.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!stripe || !elements) return
@@ -157,7 +189,17 @@ function CardForm({ code, amountCents }: { code: string; amountCents: number }) 
     // standing at this screen with a guest on the telephone. Nothing here should
     // navigate away to a bank's page — and with a telephone order there is
     // nobody at the far end who could complete one if it did.
-    const result = await stripe.confirmPayment({ elements, redirect: 'if_required' })
+    let result: PaymentIntentResult
+    try {
+      result = await stripe.confirmPayment({ elements, redirect: 'if_required' })
+    } catch (err) {
+      // Thrown rather than returned when the request to Stripe never got
+      // there. Left uncaught, the button stayed on "Taking the payment…" for
+      // good with the guest still on the line (P7-WEB-3).
+      setError(err instanceof Error ? err : new Error('That did not work.'))
+      setWorking(false)
+      return
+    }
 
     if (result.error) {
       setError(new Error(result.error.message ?? 'That card was refused.'))
@@ -171,7 +213,8 @@ function CardForm({ code, amountCents }: { code: string; amountCents: number }) 
     // for that to happen before showing the booking, so the screen it opens on
     // is not one still asking for the money.
     setRecording(true)
-    const landed = await recorded(code, amountCents)
+    const landed = await recorded(code, amountCents, () => here.current)
+    if (!here.current) return
     navigate(`/admin/bookings/${code}`, {
       state: { cardTakenCents: amountCents, recorded: landed } satisfies CardTaken,
     })
