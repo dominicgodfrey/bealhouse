@@ -274,12 +274,14 @@ WHERE (sqlc.arg(query)::text = ''
        OR EXISTS (SELECT 1 FROM bookings c
                   JOIN booking_rooms br ON br.booking_id = c.id
                   WHERE c.guest_id = g.id AND br.room_id = sqlc.arg(room_id)::bigint))
-  AND (sqlc.narg(from_date)::date IS NULL
+  -- One stay has to touch the window, the same overlap SearchBookings uses.
+  -- Two separate tests matched any guest with one stay before the window and
+  -- another after it (P7-DB-2).
+  AND ((sqlc.narg(from_date)::date IS NULL AND sqlc.narg(to_date)::date IS NULL)
        OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.checkout > sqlc.narg(from_date)::date))
-  AND (sqlc.narg(to_date)::date IS NULL
-       OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.checkin <= sqlc.narg(to_date)::date))
+                  WHERE c.guest_id = g.id
+                    AND (sqlc.narg(from_date)::date IS NULL OR c.checkout > sqlc.narg(from_date)::date)
+                    AND (sqlc.narg(to_date)::date   IS NULL OR c.checkin <= sqlc.narg(to_date)::date)))
 GROUP BY g.id
 ORDER BY max(b.checkout) DESC NULLS LAST, g.name
 LIMIT sqlc.arg(row_limit)::int;

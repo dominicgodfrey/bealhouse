@@ -62,3 +62,48 @@ func TestAGuestCardCountsStaysAndNotesOnceEach(t *testing.T) {
 			got.Stays, got.Notes, got.LifetimeCents)
 	}
 }
+
+// A date window finds the guests who had a stay touching it, the way the
+// booking list's window does (P7-DB-2). Asking "is there a stay ending after
+// the start" and "is there a stay starting before the end" separately matched
+// a guest whose one stay was long before the window and whose other was long
+// after it.
+func TestAGuestSearchWindowNeedsOneStayInsideIt(t *testing.T) {
+	o, tx := ops(t)
+	ctx := context.Background()
+	name, email, phone := guest(t)
+
+	for _, span := range [][2]int{{0, 2}, {100, 103}} {
+		if _, err := o.CreateBooking(ctx, console.ManualBooking{
+			RoomSlug: firstRoomSlug(t, tx),
+			Checkin:  date(span[0]),
+			Checkout: date(span[1]),
+			Guests:   2,
+			Name:     name,
+			Email:    email,
+			Phone:    phone,
+		}); err != nil {
+			t.Fatalf("taking a manual booking: %v", err)
+		}
+	}
+
+	for _, c := range []struct {
+		from, to string
+		want     int
+	}{
+		{date(30), date(60), 0},
+		{date(1), date(5), 1},
+		{date(102), date(110), 1},
+		{date(30), "", 1},
+		{"", date(1), 1},
+		{date(103), "", 0},
+	} {
+		cards, err := o.Guests(ctx, console.GuestSearch{Query: email, From: c.from, To: c.to})
+		if err != nil {
+			t.Fatalf("searching %q to %q: %v", c.from, c.to, err)
+		}
+		if len(cards) != c.want {
+			t.Errorf("searching %q to %q found %d guests, want %d", c.from, c.to, len(cards), c.want)
+		}
+	}
+}

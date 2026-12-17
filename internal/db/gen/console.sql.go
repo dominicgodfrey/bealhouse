@@ -1514,12 +1514,14 @@ WHERE ($1::text = ''
        OR EXISTS (SELECT 1 FROM bookings c
                   JOIN booking_rooms br ON br.booking_id = c.id
                   WHERE c.guest_id = g.id AND br.room_id = $2::bigint))
-  AND ($3::date IS NULL
+  -- One stay has to touch the window, the same overlap SearchBookings uses.
+  -- Two separate tests matched any guest with one stay before the window and
+  -- another after it (P7-DB-2).
+  AND (($3::date IS NULL AND $4::date IS NULL)
        OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.checkout > $3::date))
-  AND ($4::date IS NULL
-       OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.checkin <= $4::date))
+                  WHERE c.guest_id = g.id
+                    AND ($3::date IS NULL OR c.checkout > $3::date)
+                    AND ($4::date   IS NULL OR c.checkin <= $4::date)))
 GROUP BY g.id
 ORDER BY max(b.checkout) DESC NULLS LAST, g.name
 LIMIT $5::int
