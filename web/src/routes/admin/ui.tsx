@@ -635,12 +635,6 @@ export function useSaving(onSignedOut: () => void) {
   return { working, error, saved, run, clear: () => setSaved(false) }
 }
 
-/** Bumps a counter, which is how every screen here re-runs its loader. */
-export function useReload(): [number, () => void] {
-  const [nonce, setNonce] = useState(0)
-  return [nonce, () => setNonce((n) => n + 1)]
-}
-
 /**
  * What happened to the last save, for putting directly above its button.
  *

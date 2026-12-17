@@ -21,7 +21,6 @@ import {
   SaveOutcome,
   Screen,
   Textarea,
-  useReload,
   useSaving,
 } from './ui'
 
@@ -41,14 +40,13 @@ import {
  * below each box is the whole of what is available.
  */
 export function EmailCopy() {
-  const [nonce, reload] = useReload()
-  const copies = useAsync(fetchEmailCopy, [nonce])
+  const copies = useAsync(fetchEmailCopy, [])
 
   const unwritten = copies.data?.filter((c) => !c.edited).length ?? 0
 
   return (
     <Screen title="Email" subtitle="What guests read when the inn writes to them.">
-      {copies.loading && <Loading what="the messages" />}
+      {copies.loading && !copies.data && <Loading what="the messages" />}
       {copies.error && <ErrorNote error={copies.error} />}
 
       {unwritten > 0 && (
@@ -67,7 +65,7 @@ export function EmailCopy() {
         email going out is refused when you save it, rather than when a guest is waiting for it.
       </Aside>
 
-      {copies.data?.map((copy) => <Message key={copy.name} copy={copy} onChanged={reload} />)}
+      {copies.data?.map((copy) => <Message key={copy.name} copy={copy} onChanged={copies.reload} />)}
     </Screen>
   )
 }

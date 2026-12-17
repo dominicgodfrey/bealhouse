@@ -55,7 +55,7 @@ export function MenuEditor() {
 
   return (
     <Screen title="Menu" subtitle="What the kitchen is serving.">
-      {loaded.loading && <Loading what="the menu" />}
+      {loaded.loading && !loaded.data && <Loading what="the menu" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
 
       <Aside>

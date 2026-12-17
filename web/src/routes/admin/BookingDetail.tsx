@@ -30,7 +30,6 @@ import {
   StatusPill,
   inputToCents,
   report,
-  useReload,
 } from './ui'
 
 /**
@@ -45,12 +44,11 @@ import {
 export function BookingDetail() {
   const { code = '' } = useParams()
   const { refresh } = useConsole()
-  const [nonce, reload] = useReload()
 
   // Set when the card form has just taken a payment for this booking.
   const cardTaken = (useLocation().state as CardTaken | null) ?? null
 
-  const booking = useAsync(() => fetchStay(code), [code, nonce])
+  const booking = useAsync(() => fetchStay(code), [code])
 
   return (
     <Screen
@@ -68,7 +66,7 @@ export function BookingDetail() {
       }
       actions={<ButtonLink to="/admin/bookings">All bookings</ButtonLink>}
     >
-      {booking.loading && <Loading what="the booking" />}
+      {booking.loading && !booking.data && <Loading what="the booking" />}
       {booking.error && <ErrorNote error={booking.error} />}
 
       {booking.data && (
@@ -78,12 +76,12 @@ export function BookingDetail() {
           <Collecting
             detail={booking.data}
             cardTaken={cardTaken}
-            onCheckAgain={reload}
+            onCheckAgain={booking.reload}
             onSignedOut={refresh}
           />
           <Ledger detail={booking.data} />
-          <Cancel detail={booking.data} onDone={reload} onSignedOut={refresh} />
-          <Refund detail={booking.data} onDone={reload} onSignedOut={refresh} />
+          <Cancel detail={booking.data} onDone={booking.reload} onSignedOut={refresh} />
+          <Refund detail={booking.data} onDone={booking.reload} onSignedOut={refresh} />
         </>
       )}
     </Screen>

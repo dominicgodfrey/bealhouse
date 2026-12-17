@@ -1187,6 +1187,13 @@ page, and the account screen. `web/src/lib/admin.ts` is its API and
   to see both to be sure they have done both.
 - **A 401 from any console action re-checks the session rather than showing an
   error.** It is not a failure to report; it is a sign-in to ask for.
+- **Asking again after a save is not loading** *(2026-12-17, P7-WEB-2)*.
+  `useAsync` (`web/src/lib/useAsync.ts`, the guest pages' and the console's
+  one loader) has `reload()`, which keeps what is on screen until the answer
+  replaces it and keeps it if the answer is a failure; new deps are a
+  different question, and the old answer goes in the same render. A screen
+  draws `<Loading>` only for `loading && !data`. `{ keep: true }` is for a
+  list narrowed as somebody types (the bookings search) and nowhere else.
 
 ### What the console does — `internal/console`
 

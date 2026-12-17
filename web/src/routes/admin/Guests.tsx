@@ -18,7 +18,6 @@ import {
   StayCard,
   Textarea,
   report,
-  useReload,
 } from './ui'
 
 /*
@@ -37,8 +36,7 @@ import {
  */
 export function GuestFile() {
   const { id = '' } = useParams()
-  const [nonce, reload] = useReload()
-  const guest = useAsync(() => fetchGuest(Number(id)), [id, nonce])
+  const guest = useAsync(() => fetchGuest(Number(id)), [id])
 
   return (
     <Screen
@@ -48,7 +46,7 @@ export function GuestFile() {
       // under another name.
       actions={<ButtonLink to="/admin/bookings">All bookings</ButtonLink>}
     >
-      {guest.loading && <Loading what="this guest" />}
+      {guest.loading && !guest.data && <Loading what="this guest" />}
       {guest.error && <ErrorNote error={guest.error} />}
 
       {guest.data && (
@@ -84,7 +82,7 @@ export function GuestFile() {
           <Notes
             guestId={guest.data.guest.id}
             notes={guest.data.notes}
-            onChanged={reload}
+            onChanged={guest.reload}
           />
 
           <Section title="Stays">

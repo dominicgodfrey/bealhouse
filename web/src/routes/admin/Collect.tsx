@@ -45,7 +45,7 @@ export function Collect() {
         <ButtonLink to={`/admin/bookings/${code}`}>Back to the booking</ButtonLink>
       }
     >
-      {payment.loading && <Loading what="the card form" />}
+      {payment.loading && !payment.data && <Loading what="the card form" />}
       {payment.error && <ErrorNote error={payment.error} />}
       {payment.data && <Form payment={payment.data} code={code} />}
     </Screen>

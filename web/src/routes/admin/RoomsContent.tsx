@@ -14,7 +14,6 @@ import {
   SaveOutcome,
   Screen,
   Textarea,
-  useReload,
   useSaving,
 } from './ui'
 
@@ -31,14 +30,13 @@ import {
  * placeholder drawing on the public side rather than to a broken image.
  */
 export function RoomsContent() {
-  const [nonce, reload] = useReload()
-  const rooms = useAsync(fetchRooms, [nonce])
+  const rooms = useAsync(fetchRooms, [])
 
   return (
     <Screen title="Rooms" subtitle="What guests read about each room.">
-      {rooms.loading && <Loading what="the rooms" />}
+      {rooms.loading && !rooms.data && <Loading what="the rooms" />}
       {rooms.error && <ErrorNote error={rooms.error} />}
-      {rooms.data?.map((room) => <RoomEditor key={room.id} room={room} onSaved={reload} />)}
+      {rooms.data?.map((room) => <RoomEditor key={room.id} room={room} onSaved={rooms.reload} />)}
     </Screen>
   )
 }

@@ -1,0 +1,104 @@
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test'
+
+import { openConsole } from './support/owner'
+
+/**
+ * How screens behave while they wait, after a save, and when the session goes:
+ * the things no single request shows, because they are about what is on the
+ * screen between two of them.
+ *
+ * Each test slows one answer down with a route, so the moment in between is
+ * long enough to look at.
+ */
+
+let owner: Awaited<ReturnType<typeof openConsole>>
+
+test.beforeAll(async () => {
+  owner = await openConsole()
+})
+
+test.afterAll(async () => {
+  await owner?.close()
+})
+
+let visitor = 0
+
+async function consolePage(browser: Browser, baseURL: string, width = 1280): Promise<Page> {
+  visitor += 1
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width, height: 800 },
+    // Its own address to the rate limiter, as a11y.spec.ts does.
+    extraHTTPHeaders: { 'X-Forwarded-For': `10.92.0.${(visitor % 250) + 1}` },
+    locale: 'en-US',
+    timezoneId: 'America/New_York',
+  })
+  await owner.signIn(context, baseURL)
+  return context.newPage()
+}
+
+/** Holds every matching request after the first `pass` until `release` is called. */
+function holdAfter(pass: number) {
+  let seen = 0
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  return {
+    release,
+    handler: async (route: Route) => {
+      seen += 1
+      if (seen > pass) await released
+      await route.continue()
+    },
+  }
+}
+
+/**
+ * A save asks the server for the screen again, and the screen stays where it
+ * is while it does (P7-WEB-2). Every console screen used to put "Loading…"
+ * above itself for the length of that request, pushing the page down and back
+ * after every save.
+ */
+test('a console screen stays in place while it reloads after a save', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const hold = holdAfter(1)
+  await page.route('**/api/admin/rates', hold.handler)
+
+  await page.goto('/admin/rates')
+  const seasons = page.getByRole('heading', { name: 'Seasons' })
+  await expect(seasons).toBeVisible()
+  const before = await seasons.boundingBox()
+
+  await page.getByRole('button', { name: 'Rebuild the calendar' }).click()
+  await expect(page.getByText(/nights priced\./)).toBeVisible()
+
+  // The reload is being held: the grid must still be there, unmoved, with no
+  // loading line pushed in above it.
+  await expect(page.getByRole('status').filter({ hasText: /^Loading\b/ })).toHaveCount(0)
+  await expect(seasons).toBeVisible()
+  expect((await seasons.boundingBox())?.y).toBe(before?.y)
+
+  hold.release()
+  await page.context().close()
+})
+
+/**
+ * Another day is another question, so the day just left goes at once rather
+ * than staying on screen under the new day's heading until the answer comes.
+ */
+test('the Today board does not show one day under another day’s heading', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const hold = holdAfter(1)
+  await page.route('**/api/admin/today*', hold.handler)
+
+  await page.goto('/admin/today')
+  await expect(page.getByRole('heading', { name: 'Arriving' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'The day after' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Today')
+  await expect(page.getByRole('heading', { name: 'Arriving' })).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Loading today…' })).toBeVisible()
+
+  hold.release()
+  await expect(page.getByRole('heading', { name: 'Arriving' })).toBeVisible()
+  await page.context().close()
+})

@@ -24,16 +24,11 @@ export function Confirm() {
   const { slug = '' } = useParams()
   const [params] = useSearchParams()
   const stay = parseStay(params)
-  // Bumped to ask the server again, when holding the room was refused because
-  // what this page shows has gone out of date.
-  const [version, setVersion] = useState(0)
-
   const room = useAsync(() => fetchRoom(slug, stay ?? undefined), [
     slug,
     stay?.checkin,
     stay?.checkout,
     stay?.guests,
-    version,
   ])
 
   return (
@@ -43,7 +38,13 @@ export function Confirm() {
       {stay && room.loading && !room.data && <Loading what="your stay" />}
       {stay && room.error && <ErrorNote error={room.error} />}
       {stay && room.data && (
-        <ConfirmForm room={room.data} stay={stay} onStale={() => setVersion((v) => v + 1)} />
+        <ConfirmForm
+          room={room.data}
+          stay={stay}
+          // Asked again when holding the room was refused because what this
+          // page shows has gone out of date.
+          onStale={room.reload}
+        />
       )}
     </Layout>
   )

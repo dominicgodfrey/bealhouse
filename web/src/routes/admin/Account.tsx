@@ -34,11 +34,13 @@ import { Button, Card, ConfirmButton, Field, Input, Screen, Section, report } fr
 export function Account() {
   const { identity, refresh } = useConsole()
 
-  const [nonce, setNonce] = useState(0)
-  const reload = () => setNonce((n) => n + 1)
-
-  const passkeys = useAsync(fetchPasskeys, [nonce])
-  const devices = useAsync(fetchDevices, [nonce])
+  const passkeys = useAsync(fetchPasskeys, [])
+  const devices = useAsync(fetchDevices, [])
+  // Removing a phone ends its sessions too, so both lists are asked again.
+  const reload = () => {
+    passkeys.reload()
+    devices.reload()
+  }
 
   return (
     // Named as its tab is, and built from the console's own pieces rather
@@ -49,7 +51,7 @@ export function Account() {
     >
 
       <Section title="Phones that can sign in">
-        {passkeys.loading && <Loading what="your phones" />}
+        {passkeys.loading && !passkeys.data && <Loading what="your phones" />}
         {passkeys.error && <ErrorNote error={passkeys.error} />}
         {passkeys.data?.map((passkey) => (
           <PasskeyRow
@@ -66,7 +68,7 @@ export function Account() {
       <NotificationsPanel />
 
       <Section title="Signed in now">
-        {devices.loading && <Loading what="your sessions" />}
+        {devices.loading && !devices.data && <Loading what="your sessions" />}
         {devices.error && <ErrorNote error={devices.error} />}
         {devices.data?.map((device) => (
           <DeviceRow key={`${device.passkeyId ?? 'revoked'}:${device.signedInAt}`} device={device} />
@@ -322,9 +324,8 @@ function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
  * they know there are three has learned something.
  */
 function NotificationsPanel() {
-  const [nonce, setNonce] = useState(0)
-  const settings = useAsync(fetchPushSettings, [nonce])
-  const here = useAsync(pushEnabledHere, [nonce])
+  const settings = useAsync(fetchPushSettings, [])
+  const here = useAsync(pushEnabledHere, [])
 
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
@@ -340,7 +341,8 @@ function NotificationsPanel() {
       } else {
         await enablePush(settings.data?.publicKey ?? '', 'This phone')
       }
-      setNonce((n) => n + 1)
+      settings.reload()
+      here.reload()
     } catch (err) {
       setError(err instanceof Error ? err : new Error(String(err)))
     } finally {

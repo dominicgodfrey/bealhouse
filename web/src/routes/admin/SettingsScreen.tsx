@@ -51,7 +51,7 @@ export function SettingsScreen() {
 
   return (
     <Screen title="Settings" subtitle="The house rules the website applies to every booking.">
-      {loaded.loading && <Loading what="settings" />}
+      {loaded.loading && !loaded.data && <Loading what="settings" />}
       {loaded.error && <ErrorNote error={loaded.error} />}
 
       {draft && (

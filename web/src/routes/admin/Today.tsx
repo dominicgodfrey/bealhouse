@@ -48,7 +48,7 @@ export function Today() {
         </div>
       }
     >
-      {board.loading && <Loading what="today" />}
+      {board.loading && !board.data && <Loading what="today" />}
       {board.error && <ErrorNote error={board.error} />}
 
       {board.data && (
