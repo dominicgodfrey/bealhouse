@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { fetchEvents, fetchPageCopy, paragraphs, submitInquiry, type EventItem } from '../lib/site'
+import { fetchEvents, fetchPageCopy, paragraphs, type EventItem } from '../lib/site'
 import { formatLong } from '../lib/dates'
 import { useAsync } from '../lib/useAsync'
 import { ErrorNote, Layout, Loading, Prose, settled } from '../components/Layout'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
 import { Honeypot } from '../components/Honeypot'
+import { ThankYou, useInquiry } from '../components/Inquiry'
 import { Photo } from '../components/Photo'
 import { Field } from '../components/Field'
 import { buttonPrimary, fieldInput, inlineLink } from '../components/ui'
@@ -130,47 +131,13 @@ function InquiryForm() {
     message: '',
     website: '',
   })
-  const [working, setWorking] = useState(false)
-  const [error, setError] = useState<Error | null>(null)
-  const [sent, setSent] = useState(false)
+  const { working, error, sent, send } = useInquiry()
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }))
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    setWorking(true)
-    setError(null)
-    try {
-      await submitInquiry(form)
-      setSent(true)
-    } catch (err) {
-      setError(err instanceof Error ? err : new Error('Something went wrong.'))
-    } finally {
-      setWorking(false)
-    }
-  }
-
-  if (sent) {
-    return (
-      <section className="rounded-lg border border-sienna-line bg-sienna p-6">
-        {/* Focused when it appears: the button that was pressed has gone, and
-            focus left on nothing tells a screen reader user nothing. */}
-        <h2
-          ref={(el) => el?.focus()}
-          tabIndex={-1}
-          className="text-2xl font-semibold tracking-tight outline-none"
-        >
-          Thank you
-        </h2>
-        <p className="mt-2 max-w-prose text-neutral-700">
-          We have your message and one of us will write back. If it is urgent, the inn's phone is
-          the faster route.
-        </p>
-      </section>
-    )
-  }
+  if (sent) return <ThankYou />
 
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-sienna-line bg-sienna p-6">
@@ -186,7 +153,7 @@ function InquiryForm() {
         </p>
       </div>
 
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <form onSubmit={(e) => send(e, form)} className="flex flex-col gap-4">
         <Honeypot value={form.website} onChange={(v) => set('website', v)} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Your name">

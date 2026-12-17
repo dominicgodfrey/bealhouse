@@ -196,6 +196,48 @@ test('a refused cancel in the console brings the figures up to date', async ({ b
 })
 
 /**
+ * Both public forms that write to the inbox send once, however the second
+ * press arrives, and end on the thank-you with the focus on it. They are one
+ * piece of code now (P7-WEB-6); this holds both pages to it. The server's
+ * answer is given here, so no message lands in the owner's inbox.
+ */
+test('the contact and events forms send once and say thank you', async ({ browser, baseURL }) => {
+  for (const [path, message] of [
+    ['/about', 'Your message'],
+    ['/events', 'What are you thinking of?'],
+  ] as const) {
+    const context = await browser.newContext({ baseURL })
+    const origin = new URL(baseURL!).origin
+    await context.route(
+      (url) => url.origin !== origin,
+      (route) => route.abort(),
+    )
+    const page = await context.newPage()
+    let posts = 0
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/inquiries', async (route) => {
+      posts += 1
+      await released
+      await route.fulfill({ status: 201, body: '' })
+    })
+
+    await page.goto(path)
+    await page.getByLabel('Your name').fill('E2E Writer')
+    await page.getByLabel('Email').fill('writer@example.test')
+    await page.getByLabel(message).fill('A question.')
+    await page.getByRole('button', { name: 'Send it' }).click()
+    await expect(page.getByRole('button', { name: 'Sending…' })).toBeDisabled()
+    await page.getByLabel('Your name').press('Enter')
+
+    release()
+    await expect(page.getByRole('heading', { name: 'Thank you' })).toBeFocused()
+    expect(posts, path).toBe(1)
+    await page.context().close()
+  }
+})
+
+/**
  * The three endpoints that answer success with an empty body that is not a
  * 204 — a refund and a payment link queued (202) and a message received (201)
  * — were each read as JSON, which threw, so every one that worked was shown as
