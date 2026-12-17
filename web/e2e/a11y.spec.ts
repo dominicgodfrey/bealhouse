@@ -1,0 +1,236 @@
+import { createHmac } from 'node:crypto'
+
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { Client } from 'pg'
+
+import { databaseURL, openConsole } from './support/owner'
+import { stayFor, staySearch } from './support/window'
+
+/**
+ * Whether a person who cannot see the screen, or cannot use a mouse, can use
+ * the site and the console.
+ *
+ * Two halves. The first runs axe over every guest page and every console
+ * screen, at a phone's width and a laptop's, and fails on anything axe rates
+ * serious or critical: a control with no name, text too faint to read, a field
+ * nobody can tell the purpose of. The second walks the few things axe cannot
+ * judge, because they only happen when somebody presses a key.
+ *
+ * Moderate and minor findings are not failures. They are matters of
+ * judgement that a page of the owner's own words can trip without anything
+ * being wrong.
+ */
+
+const WIDTHS = [
+  { name: 'phone', width: 390, height: 844 },
+  { name: 'laptop', width: 1280, height: 800 },
+] as const
+
+/**
+ * Each browser context is a different visitor to the rate limiter, which counts
+ * by address. A sweep this size is several hundred reads, and one address
+ * making them is exactly what the limiter is there to stop. The server is run
+ * with BEHIND_PROXY so it believes this header (playwright.config.ts).
+ */
+let visitor = 0
+function nextVisitor(): Record<string, string> {
+  visitor += 1
+  return { 'X-Forwarded-For': `10.91.${Math.floor(visitor / 250) % 250}.${(visitor % 250) + 1}` }
+}
+
+/** The manage link a confirmation email carries, signed the way the server signs it. */
+function manageToken(code: string): string {
+  const exp = Math.floor(Date.now() / 1000 + 3600).toString(36)
+  const mac = createHmac('sha256', 'e2e-not-a-secret')
+    .update(code.toUpperCase())
+    .update(Buffer.from([0]))
+    .update(exp)
+    .digest('base64url')
+  return `${exp}.${mac}`
+}
+
+/** A stay that is booked and paid, for the pages a guest only sees afterwards. */
+type Booked = { code: string; token: string; slug: string; guestId: string }
+let booked: Booked
+let owner: Awaited<ReturnType<typeof openConsole>>
+
+test.beforeAll(async ({ playwright, baseURL }) => {
+  owner = await openConsole()
+
+  // Playwright starts this again in a new worker after a test fails, and the
+  // stay from the first time is still there; booking it twice would be
+  // refused. So the one already made is used when there is one.
+  const stay = stayFor(13, 2)
+  const db = new Client({ connectionString: databaseURL() })
+  await db.connect()
+  const findIt = () =>
+    db.query<{ code: string; guest_id: string; slug: string }>(
+      `SELECT b.code, b.guest_id, r.slug
+         FROM bookings b
+         JOIN booking_rooms br ON br.booking_id = b.id
+         JOIN rooms r ON r.id = br.room_id
+        WHERE b.checkin = $1 AND b.status = 'confirmed'
+        LIMIT 1`,
+      [stay.checkin],
+    )
+
+  const api = await playwright.request.newContext({ baseURL, extraHTTPHeaders: nextVisitor() })
+  try {
+    if ((await findIt()).rows.length === 0) {
+      const rooms = (await (await api.get('/api/rooms')).json()) as { slug: string }[]
+      const made = await api.post('/api/bookings', {
+        data: {
+          roomSlug: rooms[0].slug,
+          checkin: stay.checkin,
+          checkout: stay.checkout,
+          guests: 2,
+          guest: { name: 'E2E Reader', email: 'reader@example.test', phone: '603 555 0102' },
+          acceptedPolicies: true,
+        },
+      })
+      expect(made.ok(), await made.text()).toBeTruthy()
+      const { code } = (await made.json()) as { code: string }
+
+      expect((await api.post(`/api/bookings/${code}/payment-intent`, { data: {} })).ok()).toBeTruthy()
+      expect((await api.post(`/api/dev/pay/${code}`, { data: {} })).ok()).toBeTruthy()
+      await expect
+        .poll(async () => {
+          const b = (await (await api.get(`/api/bookings/${code}`)).json()) as { status: string }
+          return b.status
+        })
+        .toBe('confirmed')
+    }
+
+    const { code, guest_id, slug } = (await findIt()).rows[0]
+    booked = { code, token: manageToken(code), slug, guestId: guest_id }
+  } finally {
+    await api.dispose()
+    await db.end()
+  }
+})
+
+test.afterAll(async () => {
+  await owner?.close()
+})
+
+/** A fresh visitor at the given width, signed in to the console if asked. */
+async function visit(
+  browser: Browser,
+  baseURL: string,
+  size: (typeof WIDTHS)[number],
+  opts: { console?: boolean } = {},
+): Promise<Page> {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: size.width, height: size.height },
+    extraHTTPHeaders: nextVisitor(),
+    locale: 'en-US',
+    timezoneId: 'America/New_York',
+  })
+  if (opts.console) await owner.signIn(context, baseURL)
+  // Only the server under test. The map on the about page is somebody else's
+  // site, and a test that waits on it is a test of their uptime.
+  const origin = new URL(baseURL).origin
+  await context.route(
+    (url) => url.origin !== origin,
+    (route) => route.abort(),
+  )
+  return context.newPage()
+}
+
+/** Until the page has drawn what it is going to draw. */
+async function settle(page: Page) {
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('status').filter({ hasText: /^Loading\b/ })).toHaveCount(0)
+}
+
+/** axe's findings that fail this suite, as lines a person can act on. */
+async function failures(page: Page): Promise<string[]> {
+  const result = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+    .analyze()
+  return result.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id} (${v.impact}): ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+}
+
+function guestPages(): string[] {
+  const stay = stayFor(14, 2)
+  return [
+    '/',
+    '/rooms',
+    `/rooms/${booked.slug}`,
+    `/search?${staySearch(stay)}`,
+    `/book/${booked.slug}?${staySearch(stay)}`,
+    '/restaurant',
+    '/events',
+    '/local-area',
+    '/about',
+    '/policies',
+    `/bookings/${booked.code}`,
+    `/booking/${booked.code}?t=${encodeURIComponent(booked.token)}`,
+    '/no-such-page',
+  ]
+}
+
+function consoleScreens(): string[] {
+  return [
+    '/admin/today',
+    '/admin/bookings',
+    '/admin/bookings/new',
+    `/admin/bookings/${booked.code}`,
+    '/admin/calendar',
+    `/admin/guests/${booked.guestId}`,
+    '/admin/rates',
+    '/admin/rooms',
+    '/admin/menu',
+    '/admin/events',
+    '/admin/inquiries',
+    '/admin/pages',
+    '/admin/email',
+    '/admin/settings',
+    '/admin/account',
+  ]
+}
+
+for (const size of WIDTHS) {
+  test(`every guest page passes axe on a ${size.name}`, async ({ browser, baseURL }) => {
+    test.setTimeout(120_000)
+    const found: string[] = []
+    for (const path of guestPages()) {
+      const page = await visit(browser, baseURL!, size)
+      await page.goto(path)
+      await settle(page)
+      found.push(...(await failures(page)).map((f) => `${path}: ${f}`))
+      await page.context().close()
+    }
+    expect(found).toEqual([])
+  })
+
+  test(`every console screen passes axe on a ${size.name}`, async ({ browser, baseURL }) => {
+    test.setTimeout(120_000)
+    const found: string[] = []
+
+    // The two a visitor without a session meets: the sign-in in place of the
+    // screen, and an enrollment link with nothing on it.
+    for (const path of ['/admin/today', '/admin/enroll']) {
+      const page = await visit(browser, baseURL!, size)
+      await page.goto(path)
+      await settle(page)
+      found.push(...(await failures(page)).map((f) => `${path} (signed out): ${f}`))
+      await page.context().close()
+    }
+
+    for (const path of consoleScreens()) {
+      const page = await visit(browser, baseURL!, size, { console: true })
+      await page.goto(path)
+      await settle(page)
+      // Signed in, or this is the sign-in screen four times over.
+      await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
+      found.push(...(await failures(page)).map((f) => `${path}: ${f}`))
+      await page.context().close()
+    }
+    expect(found).toEqual([])
+  })
+}

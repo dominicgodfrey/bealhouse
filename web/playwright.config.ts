@@ -95,6 +95,13 @@ export default defineConfig({
       // Uploads are not exercised here, but the server logs loudly when it has
       // nowhere to put one. Its own directory rather than the repository's.
       MEDIA_DIR: 'web/e2e/.media',
+
+      // So the rate limiter counts by X-Forwarded-For. The accessibility sweep
+      // opens every page twice over, which from one address is several hundred
+      // reads a minute, and it gives each visitor an address of its own
+      // (a11y.spec.ts). A test that sends no header is counted by its socket
+      // address, as before.
+      BEHIND_PROXY: 'true',
     },
   },
 })
