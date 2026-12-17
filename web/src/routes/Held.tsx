@@ -43,6 +43,12 @@ export function Held() {
   // just a hold somebody has not paid yet.
   const returning = params.get('redirect_status') === 'succeeded'
   const settled = usePollUntilSettled(code, returning && !!booking.data && awaitingMoney(booking.data))
+  // Ticks here rather than in the countdown, because a hold running out
+  // changes the heading, the button and the money panel together (WALK-2).
+  // Every second while there is a hold, so the countdown moves. What is left
+  // is read fresh from the clock below rather than kept in state, so the first
+  // render with the booking in it is never a stale zero.
+  useEverySecond(!!(settled.booking ?? booking.data)?.holdExpiresAt)
 
   if (booking.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
   // A reference that names no booking — mistyped, or a link cut short — gets
@@ -73,12 +79,19 @@ export function Held() {
   const held = settled.booking ?? booking.data
   const room = held.rooms[0]
   const awaitingWebhook = returning && awaitingMoney(held)
+  // Still pending, but past its expiry: the sweeper marks it expired within
+  // the minute, and the pay page can then only refuse.
+  const remaining = secondsUntil(held.holdExpiresAt)
+  const lapsed =
+    held.status === 'pending' && !awaitingWebhook && !!held.holdExpiresAt && remaining <= 0
 
   return (
     <Layout title="Your booking">
       <div className="flex max-w-2xl flex-col gap-6">
         <header className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{heading(held, awaitingWebhook)}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {lapsed ? 'Your hold has run out' : heading(held, awaitingWebhook)}
+          </h1>
           <p className="text-sm text-neutral-600">
             Booking reference <span className={reference}>{held.code}</span>
           </p>
@@ -113,19 +126,7 @@ export function Held() {
         )}
 
         {held.status === 'pending' && !awaitingWebhook && (
-          <>
-            <Countdown expiresAt={held.holdExpiresAt} />
-            {/* The amount on the button: the panel below says it too, but
-                under the fold on a phone, and this is the press that spends. */}
-            <Link
-              to={`/bookings/${held.code}/pay`}
-              className={buttonPrimary}
-            >
-              {held.chargeNowCents > 0
-                ? `Pay ${formatCents(held.chargeNowCents)} and confirm`
-                : 'Pay and confirm'}
-            </Link>
-          </>
+          <HoldAndPay held={held} remaining={remaining} />
         )}
 
         {held.status === 'expired' && (
@@ -176,7 +177,8 @@ export function Held() {
             // expired one must not say a charge is coming, and a balance just
             // paid and not yet recorded must not read as still owed.
             payment={
-              held.status === 'pending' || (held.status === 'confirmed' && !awaitingWebhook)
+              (held.status === 'pending' && !lapsed) ||
+              (held.status === 'confirmed' && !awaitingWebhook)
                 ? held
                 : undefined
             }
@@ -269,34 +271,49 @@ function usePollUntilSettled(code: string, active: boolean) {
 }
 
 /**
- * How long the hold has left.
+ * How long the hold has left, and the button that pays for it.
  *
  * Counts down from the server's expiry rather than from a duration, so a guest
  * who leaves the tab open and comes back sees the truth instead of a timer that
  * paused with them.
+ *
+ * Once it reaches nothing the pay button goes. The sweeper marks the booking
+ * expired within the minute, after which the pay page can only refuse, and a
+ * guest pressing "Pay" beside "this hold has run out" was sent there and then
+ * back here to find the way on (WALK-2). The way on is the expired page's own:
+ * the same stay, asked about again.
  */
-function Countdown({ expiresAt }: { expiresAt?: string }) {
-  const [remaining, setRemaining] = useState(() => secondsUntil(expiresAt))
+function HoldAndPay({ held, remaining }: { held: Booking; remaining: number }) {
+  const expiresAt = held.holdExpiresAt
 
-  useEffect(() => {
-    const tick = setInterval(() => setRemaining(secondsUntil(expiresAt)), 1000)
-    return () => clearInterval(tick)
-  }, [expiresAt])
-
-  if (!expiresAt) return null
-
-  // The pay button stays under this: a lapsed hold is still payable while
-  // nobody else has the room (decision #24), and opening the payment is what
-  // checks. "Reload to see" sent the guest to a button that did nothing new.
-  if (remaining <= 0) {
+  if (expiresAt && remaining <= 0) {
     return (
-      <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        Your hold has run out and the room is back on sale. If nobody else has taken it, you can
-        still pay for it below.
-      </p>
+      <>
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Your hold has run out and the room is back on sale.
+        </p>
+        <Link to={`/search?${staySearch(held)}`} className={`self-start ${buttonPrimary}`}>
+          See what is free for these dates
+        </Link>
+      </>
     )
   }
 
+  return (
+    <>
+      {expiresAt && <Countdown remaining={remaining} />}
+      {/* The amount on the button: the panel below says it too, but under
+          the fold on a phone, and this is the press that spends. */}
+      <Link to={`/bookings/${held.code}/pay`} className={buttonPrimary}>
+        {held.chargeNowCents > 0
+          ? `Pay ${formatCents(held.chargeNowCents)} and confirm`
+          : 'Pay and confirm'}
+      </Link>
+    </>
+  )
+}
+
+function Countdown({ remaining }: { remaining: number }) {
   const minutes = Math.floor(remaining / 60)
   const seconds = remaining % 60
 
@@ -315,6 +332,17 @@ function Countdown({ expiresAt }: { expiresAt?: string }) {
       </span>
     </p>
   )
+}
+
+/** Renders the page again every second while there is a hold to count down. */
+function useEverySecond(on: boolean) {
+  const [, setTick] = useState(0)
+
+  useEffect(() => {
+    if (!on) return
+    const tick = setInterval(() => setTick((n) => n + 1), 1000)
+    return () => clearInterval(tick)
+  }, [on])
 }
 
 function secondsUntil(iso?: string): number {
