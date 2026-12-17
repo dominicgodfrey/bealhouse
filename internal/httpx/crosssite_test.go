@@ -109,7 +109,7 @@ func TestAForgedBookingDoesNotSpendTheVisitorsAllowance(t *testing.T) {
 func TestASameOriginBookingIsStillTaken(t *testing.T) {
 	pool := testdb.Connect(t)
 	tx := testdb.Tx(t, pool)
-	h := sameSiteOnly(createBooking(tx))
+	h := sameSiteOnly(createBooking(tx, nil))
 
 	body := `{"roomSlug":"rose-chamber",` +
 		`"checkin":"` + civil.AddDays(civil.Today(), stayStart).Format(time.DateOnly) + `",` +

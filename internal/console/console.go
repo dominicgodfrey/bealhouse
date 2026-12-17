@@ -41,6 +41,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
 	"bealhouse/internal/payments"
@@ -102,23 +103,39 @@ type Letterhead struct {
 	// when it fills in a Charge.
 	ManageURL func(code string, expires time.Time) string
 
-	// SiteURL is the public origin, and the only thing a payment link needs:
-	// unlike the manage link it carries no capability, because the pay page is
-	// already reachable by anybody holding the booking code and paying somebody
-	// else's bill is not an attack anyone wants to mount. Empty means no link in
-	// the message, and the template says so instead of offering a button to
-	// nowhere.
+	// PayLink signs the payment link a guest is emailed (SEC-3). The pay page
+	// opens a payment only with a payment token: the card form's client secret
+	// reads the payment back, the guest's address with it, and a booking code
+	// alone is not enough to unlock that. Nil when no secret is configured,
+	// which PayURL falls back from.
+	PayLink func(code string, expires time.Time) string
+
+	// SiteURL is the public origin. Empty means no link in the message, and
+	// the template says so instead of offering a button to nowhere.
 	SiteURL string
 }
+
+// payLinkGraceDays is how long after checkout an emailed payment link keeps
+// working: the manage link's month (payments.manageLinkGraceDays), so a guest
+// settling up after a late departure is not sent to a dead page.
+const payLinkGraceDays = 30
 
 // PayURL is where a guest settles what is outstanding on a booking.
 //
 // The same page the booking flow sends a guest to, rather than a second one:
 // there is one way to pay for a stay at this inn, and a phone booking should not
 // be a different screen with its own bugs.
-func (l Letterhead) PayURL(code string) string {
+//
+// Signed whenever a signer is configured, which production always has. With
+// none — a laptop — the address carries no token, and the pay page opens on
+// the code alone only against the development processor (httpx
+// createPaymentIntent).
+func (l Letterhead) PayURL(code string, checkout time.Time) string {
 	if l.SiteURL == "" {
 		return ""
+	}
+	if l.PayLink != nil {
+		return l.PayLink(code, civil.AddDays(checkout, payLinkGraceDays))
 	}
 	return strings.TrimSuffix(l.SiteURL, "/") + "/bookings/" + code + "/pay"
 }

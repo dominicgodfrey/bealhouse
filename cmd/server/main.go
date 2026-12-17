@@ -133,7 +133,8 @@ func run(cfg config.Config) error {
 	links := booking.NewLinks(cfg.BookingLinkSecret)
 	if links == nil {
 		slog.Warn("BOOKING_LINK_SECRET is unset; confirmation emails will carry " +
-			"no manage-booking link and self-service cancellation is off")
+			"no manage-booking link, self-service cancellation is off, and only the " +
+			"development processor can take a payment")
 	}
 
 	// The owner's console (decision #15). Nil when there is no origin to bind a
@@ -184,6 +185,9 @@ func run(cfg config.Config) error {
 		if links != nil && cfg.SiteURL != "" {
 			letterhead.ManageURL = func(code string, expires time.Time) string {
 				return links.URL(cfg.SiteURL, code, expires)
+			}
+			letterhead.PayLink = func(code string, expires time.Time) string {
+				return links.PayURL(cfg.SiteURL, code, expires)
 			}
 		}
 		_, isFake := processor.(*gateway.Fake)

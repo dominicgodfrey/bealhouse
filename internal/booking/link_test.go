@@ -122,3 +122,50 @@ func TestURLIsAbsoluteOrAbsent(t *testing.T) {
 		t.Errorf("built %q with no origin to be absolute against", got)
 	}
 }
+
+// A payment link pays and does nothing else, and the manage link does not pay
+// (SEC-3). The payment link goes to whoever the owner emails it to and lives in
+// a browser's storage during checkout; it must not also be able to cancel the
+// stay or open its paperwork.
+func TestAPaymentTokenAndAManageTokenAreNotInterchangeable(t *testing.T) {
+	links := NewLinks(testSecret)
+	now := time.Now()
+
+	pay := links.SignPay("BH-ABC234", now.Add(time.Hour))
+	manage := links.Sign("BH-ABC234", now.Add(time.Hour))
+
+	if !links.ValidPay("BH-ABC234", pay, now) {
+		t.Fatal("a freshly signed payment token was rejected")
+	}
+	if links.Valid("BH-ABC234", pay, now) {
+		t.Error("a payment token opened the manage link")
+	}
+	if links.ValidPay("BH-ABC234", manage, now) {
+		t.Error("a manage token opened a payment")
+	}
+	if links.ValidPay("BH-XYZ789", pay, now) {
+		t.Error("a payment token signed for one booking paid for another")
+	}
+	if links.ValidPay("BH-ABC234", pay, now.Add(2*time.Hour)) {
+		t.Error("a payment token was accepted after its expiry")
+	}
+}
+
+func TestThePaymentURLCarriesAPaymentToken(t *testing.T) {
+	links := NewLinks(testSecret)
+	now := time.Now()
+
+	url := links.PayURL("https://inn.example/", "BH-ABC234", now.Add(time.Hour))
+	prefix := "https://inn.example/bookings/BH-ABC234/pay?t="
+	if !strings.HasPrefix(url, prefix) {
+		t.Fatalf("payment url %q, want it to start %q", url, prefix)
+	}
+	if !links.ValidPay("BH-ABC234", strings.TrimPrefix(url, prefix), now) {
+		t.Error("the payment url's token does not pay for its own booking")
+	}
+
+	var unconfigured *Links
+	if got := unconfigured.PayURL("https://inn.example", "BH-ABC234", now.Add(time.Hour)); got != "" {
+		t.Errorf("an unconfigured signer built %q", got)
+	}
+}

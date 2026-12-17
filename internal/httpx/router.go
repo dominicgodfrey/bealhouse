@@ -144,7 +144,7 @@ func NewRouter(d Deps) http.Handler {
 			// Booking needs to start its own transaction rather than borrow a
 			// connection, because the booking and the hold that reserves its
 			// room have to commit together or not at all.
-			makeBooking = createBooking(d.Pool)
+			makeBooking = createBooking(d.Pool, d.Links)
 		}
 		// sameSiteOnly on all four anonymous writes, and ahead of the limiter.
 		// Taking JSON is not enough on its own: a text/plain form posted from
@@ -159,7 +159,7 @@ func NewRouter(d Deps) http.Handler {
 		// It takes no inventory off sale, so it does not need booking's.
 		openPayment := databaseRequired
 		if d.Pool != nil {
-			openPayment = createPaymentIntent(db.New(d.Pool), d.Gateway, d.StripePublishableKey)
+			openPayment = createPaymentIntent(db.New(d.Pool), d.Gateway, d.StripePublishableKey, d.Links)
 		}
 		api.With(sameSiteOnly, rateLimit(paying, d.BehindProxy)).
 			Post("/bookings/{code}/payment-intent", openPayment)

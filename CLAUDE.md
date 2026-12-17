@@ -1311,6 +1311,20 @@ every outstanding link dies on each restart; compiled in, anyone holding this
 source can cancel any guest's stay. Unset means no link in the confirmation and
 403 from both endpoints — closed, and said out loud at startup.
 
+**Opening a payment takes a token too, a different one** *(2026-12, SEC-3)*.
+`POST /api/bookings/{code}/payment-intent` answers Stripe's client secret, which
+reads the PaymentIntent back with the guest's receipt address on it, so it wants
+`?t=` signed by `Links.SignPay`. A payment token pays and does nothing else, and
+a manage token does not pay: the signature names its scope (`payScope`), and the
+manage message is unchanged so links already sent keep working. It reaches the
+guest two ways: the answer to `POST /api/bookings` carries `payToken` (a day,
+`payTokenAfterHold`; `payments.Open` still refuses anything not payable), which
+the SPA keeps in local storage (`web/src/lib/payToken.ts`) so a return from the
+bank still pays; and the owner's emailed payment link, `Letterhead.PayURL`,
+carries one good until a month after checkout. The console's keyed-in card is
+behind the session and needs none. The one exception is a laptop: the fake
+processor with no secret opens on the code alone.
+
 **A missing token, a forged one, an expired one and a booking that does not exist
 all answer the same 403.** Otherwise the endpoint tells anyone willing to try
 which six-character codes are real.

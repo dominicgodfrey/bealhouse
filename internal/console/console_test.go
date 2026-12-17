@@ -62,6 +62,9 @@ var letterhead = console.Letterhead{
 	ManageURL: func(code string, expires time.Time) string {
 		return "https://example.test/booking/" + code + "?t=signed"
 	},
+	PayLink: func(code string, expires time.Time) string {
+		return "https://example.test/bookings/" + code + "/pay?t=pay-" + expires.Format(time.DateOnly)
+	},
 }
 
 // queuedMail reads back the messages queued for one booking, by template.
@@ -303,8 +306,11 @@ func TestChoosingAPaymentLinkQueuesOne(t *testing.T) {
 	if got := field(t, queued[0], "Amount"); got != email.Money(made.Quote.TotalCents) {
 		t.Errorf("Amount is %q, want the whole total outstanding", got)
 	}
-	if got := field(t, queued[0], "PayURL"); got == "" {
-		t.Error("the payment request carries no link to pay at")
+	// Signed (SEC-3): the pay page opens a payment only with a payment token,
+	// good until a month after checkout like the manage link.
+	wantURL := "https://example.test/bookings/" + made.Code + "/pay?t=pay-" + civil.AddDays(day(123), 30).Format(time.DateOnly)
+	if got := field(t, queued[0], "PayURL"); got != wantURL {
+		t.Errorf("the payment request links to %q, want the signed %q", got, wantURL)
 	}
 	// Named, so a request still queued when the stay is cancelled is dropped
 	// rather than asking for money after the cancellation.

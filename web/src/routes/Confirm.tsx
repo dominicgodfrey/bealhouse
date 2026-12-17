@@ -6,6 +6,7 @@ import { PriceBreakdown } from '../components/PriceBreakdown'
 import { Field as SharedField } from '../components/Field'
 import { buttonPrimary, fieldInput, inlineLink, quietLink, reference } from '../components/ui'
 import { ApiError, createBooking, fetchRoom, type RoomDetail } from '../lib/api'
+import { rememberPayToken } from '../lib/payToken'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
 import type { Stay } from '../lib/api'
@@ -161,6 +162,7 @@ function ConfirmForm({
         acceptedPolicies: agreed,
       })
       rememberHold(room.slug, stay, booking.code)
+      rememberPayToken(booking.code, booking.payToken)
       navigate(`/bookings/${booking.code}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The booking could not be completed.')

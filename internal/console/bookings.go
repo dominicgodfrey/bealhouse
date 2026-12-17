@@ -688,7 +688,7 @@ func (o *Ops) queuePaymentRequest(ctx context.Context, q *db.Queries, code strin
 			Nights:    strconv.Itoa(civil.Nights(b.Checkin.Time, b.Checkout.Time)),
 			Amount:    email.Money(outstanding),
 			Total:     email.Money(b.TotalCents),
-			PayURL:    o.letterhead.PayURL(b.Code),
+			PayURL:    o.letterhead.PayURL(b.Code, b.Checkout.Time),
 
 			BalanceRefused: refused,
 		},

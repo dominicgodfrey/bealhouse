@@ -3,9 +3,11 @@ package httpx
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/gateway"
 	"bealhouse/internal/payments"
@@ -48,11 +50,30 @@ type paymentIntentResponse struct {
 // and the booking comes from the path. An endpoint that accepted an amount
 // would be a guest naming their own price, and the ledger's Underpaid check is
 // the backstop under that rule rather than the rule itself.
-func createPaymentIntent(q *db.Queries, gw payments.Gateway, publishableKey string) http.HandlerFunc {
+//
+// **It takes the payment token, though** (SEC-3), as `?t=` like the manage
+// link. The answer is Stripe's client secret, which reads the PaymentIntent
+// back — the guest's receipt address with it — so a booking code, printed on
+// paperwork and read out over the phone, is not enough to open one. The token
+// reaches the guest two ways: in the answer to the request that made the hold,
+// and on the payment link the owner emails. It is checked before the booking
+// is looked up, so a code that exists and one that does not are refused alike.
+//
+// One exception, a laptop: the development processor with no signing secret
+// has nothing to sign with and no money to move, and opens on the code as it
+// always did. Production refuses to start without the secret (config.Check).
+func createPaymentIntent(q *db.Queries, gw payments.Gateway, publishableKey string, links *booking.Links) http.HandlerFunc {
 	_, fake := gw.(*gateway.Fake)
+	ungated := fake && links == nil
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		opened, err := payments.Open(r.Context(), q, gw, chi.URLParam(r, "code"))
+		code := chi.URLParam(r, "code")
+		if !ungated && !links.ValidPay(code, r.URL.Query().Get("t"), time.Now()) {
+			forbidden(w)
+			return
+		}
+
+		opened, err := payments.Open(r.Context(), q, gw, code)
 		if err != nil {
 			paymentProblem(w, r, err)
 			return
