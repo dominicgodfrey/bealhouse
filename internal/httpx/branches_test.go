@@ -61,7 +61,7 @@ func TestCancellingAStayThatHasBegunIsRefused(t *testing.T) {
 		t.Fatalf("bringing the stay forward to today: %v", err)
 	}
 
-	rec := call(t, cancelBooking(tx, q, links), http.MethodPost, made.Code, token)
+	rec := call(t, cancelBooking(tx, links), http.MethodPost, made.Code, token)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("answered %d, want 409: %s", rec.Code, rec.Body)
 	}
