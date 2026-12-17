@@ -231,6 +231,12 @@ func adminUnavailable(w http.ResponseWriter, _ *http.Request) {
 // rule cannot leak onto a neighbour by being installed above it.
 func mountAdmin(api chi.Router, d adminDeps, limit func(http.Handler) http.Handler) {
 	api.Route("/admin", func(ad chi.Router) {
+		// Nothing the console answers is for a cache. Its reads are guest
+		// names, emails, phones and notes; its refusals and sign-in answers are
+		// about one browser's session. Set before any route so no group can be
+		// mounted without it — the unconfigured 503 included.
+		ad.Use(noStore)
+
 		if d.console == nil {
 			ad.Use(sameSiteOnly)
 			ad.HandleFunc("/*", adminUnavailable)
@@ -627,4 +633,14 @@ func adminPushUnsubscribe(d adminDeps) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// noStore keeps a response out of every cache: a shared one between the
+// browser and this server, and the browser's own disk on a machine somebody
+// else uses next (PRIV-3).
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
 }
