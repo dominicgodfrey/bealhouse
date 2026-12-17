@@ -1,0 +1,64 @@
+{
+  "allowed_payment_method_types": null,
+  "amount": 1099,
+  "amount_capturable": 0,
+  "amount_details": {},
+  "amount_received": 0,
+  "application": null,
+  "application_fee_amount": null,
+  "automatic_payment_methods": {
+    "enabled": true
+  },
+  "canceled_at": 1234567890,
+  "cancellation_reason": null,
+  "capture_method": "automatic",
+  "client_secret": "pi_1PgafyB7WZ01zgkWSjxsAJo3_secret_Dm43xiq1k0ywrRRjDoi8y1gkM",
+  "confirmation_method": "automatic",
+  "created": 1234567890,
+  "currency": "usd",
+  "customer": null,
+  "customer_account": null,
+  "description": null,
+  "excluded_payment_method_types": null,
+  "id": "pi_123",
+  "last_payment_error": {
+    "type": "idempotency_error"
+  },
+  "latest_charge": null,
+  "livemode": false,
+  "managed_payments": {
+    "enabled": true
+  },
+  "metadata": {},
+  "next_action": {
+    "type": "type"
+  },
+  "object": "payment_intent",
+  "on_behalf_of": null,
+  "payment_method": null,
+  "payment_method_configuration_details": {
+    "id": "obj_123",
+    "parent": null
+  },
+  "payment_method_options": {},
+  "payment_method_types": [
+    "card"
+  ],
+  "processing": {
+    "type": "card"
+  },
+  "receipt_email": null,
+  "review": null,
+  "setup_future_usage": null,
+  "shipping": {},
+  "statement_descriptor": null,
+  "statement_descriptor_suffix": null,
+  "status": "requires_payment_method",
+  "transfer_data": {
+    "destination": {
+      "id": "obj_123",
+      "object": "account"
+    }
+  },
+  "transfer_group": null
+}

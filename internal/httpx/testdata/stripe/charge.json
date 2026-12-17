@@ -1,0 +1,161 @@
+{
+  "amount": 100,
+  "amount_captured": 0,
+  "amount_refunded": 0,
+  "application": null,
+  "application_fee": null,
+  "application_fee_amount": null,
+  "balance_transaction": "txn_1PgaxNB7WZ01zgkWEV3TLf40",
+  "billing_details": {
+    "address": {
+      "city": null,
+      "country": null,
+      "line1": null,
+      "line2": null,
+      "postal_code": null,
+      "state": null
+    },
+    "email": null,
+    "name": "Jenny Rosen",
+    "phone": null,
+    "tax_id": null
+  },
+  "calculated_statement_descriptor": null,
+  "captured": false,
+  "created": 1234567890,
+  "currency": "usd",
+  "customer": null,
+  "description": "My First Test Charge (created for API docs)",
+  "disputed": false,
+  "failure_balance_transaction": null,
+  "failure_code": null,
+  "failure_message": null,
+  "fraud_details": {},
+  "id": "ch_123",
+  "livemode": false,
+  "metadata": {},
+  "object": "charge",
+  "on_behalf_of": null,
+  "outcome": {
+    "advice_code": null,
+    "network_advice_code": null,
+    "network_decline_code": null,
+    "network_status": null,
+    "reason": null,
+    "seller_message": null,
+    "type": "type"
+  },
+  "paid": true,
+  "payment_intent": null,
+  "payment_method": "card_1PgaftB7WZ01zgkWm3waTcFp",
+  "payment_method_details": {
+    "card": {
+      "amount_authorized": null,
+      "authorization_code": null,
+      "brand": "visa",
+      "checks": {
+        "address_line1_check": null,
+        "address_postal_code_check": null,
+        "cvc_check": "pass"
+      },
+      "country": "US",
+      "exp_month": 8,
+      "exp_year": 2030,
+      "extended_authorization": {
+        "status": "disabled"
+      },
+      "fingerprint": "AOB934RVNwzk6xtn",
+      "funding": "credit",
+      "incremental_authorization": {
+        "status": "unavailable"
+      },
+      "installments": {
+        "plan": {
+          "count": null,
+          "interval": null,
+          "type": "fixed_count"
+        }
+      },
+      "last4": "4242",
+      "mandate": null,
+      "multicapture": {
+        "status": "unavailable"
+      },
+      "network": "visa",
+      "network_token": {
+        "used": false
+      },
+      "network_transaction_id": null,
+      "overcapture": {
+        "maximum_amount_capturable": 100,
+        "status": "unavailable"
+      },
+      "regulated_status": null,
+      "three_d_secure": {
+        "authentication_flow": null,
+        "electronic_commerce_indicator": null,
+        "exemption_indicator": null,
+        "result": null,
+        "result_reason": null,
+        "transaction_id": null,
+        "version": null
+      },
+      "transaction_link_id": null,
+      "wallet": {
+        "dynamic_last4": null,
+        "type": "link"
+      }
+    },
+    "type": "card"
+  },
+  "receipt_email": null,
+  "receipt_number": null,
+  "receipt_url": "https://sangeekp-15t6ai--manage-mydev.dev.stripe.me/receipts/payment/CAcaFwoVYWNjdF8xUGdhZlRCN1daMDF6Z2tXKI_ei7UGMgZv2S_KfiY6LCJrxC7awazgQA9I88krZKw5uuCkZ5Nup2tomEtAbSpdfzjVZHO3ZYP5KFZP",
+  "refunded": false,
+  "refunds": {
+    "data": [
+      {
+        "amount": 100,
+        "balance_transaction": null,
+        "charge": "ch_123",
+        "created": 1234567890,
+        "currency": "usd",
+        "customer": null,
+        "customer_account": null,
+        "destination_details": {
+          "card": {
+            "type": "reversal"
+          },
+          "type": "card"
+        },
+        "id": "re_1Pgc72B7WZ01zgkWqPvrRrPE",
+        "metadata": {},
+        "object": "refund",
+        "payment_intent": null,
+        "payment_method": null,
+        "reason": null,
+        "receipt_number": null,
+        "source_transfer_reversal": null,
+        "status": "succeeded",
+        "transfer_reversal": null
+      }
+    ],
+    "has_more": false,
+    "object": "list",
+    "url": "/v1/charges/ch_123/refunds"
+  },
+  "review": null,
+  "shipping": {},
+  "source_transfer": null,
+  "statement_descriptor": null,
+  "statement_descriptor_suffix": null,
+  "status": "succeeded",
+  "transfer_data": {
+    "amount": null,
+    "destination": {
+      "id": "obj_123",
+      "object": "account"
+    }
+  },
+  "transfer_group": null
+}
