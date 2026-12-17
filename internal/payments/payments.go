@@ -41,7 +41,6 @@ import (
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
 	"bealhouse/internal/occupancy"
-	"bealhouse/internal/pricing"
 	"bealhouse/internal/push"
 )
 
@@ -914,12 +913,7 @@ func refundDue(
 // A balance charge on a stay that already paid its deposit is over this line
 // long before it arrives, which is why this does not need a case for it.
 func shortfall(b db.GetBookingForPaymentRow, justPaid int64) int64 {
-	quote := pricing.Quote{
-		TotalCents:   b.TotalCents,
-		DepositCents: b.DepositCents,
-		BalanceCents: b.BalanceDueCents,
-	}
-	due := quote.ChargeAtBooking(!b.BalanceChargeAt.Valid)
+	due := agreedSplit(b).ChargeAtBooking(!b.BalanceChargeAt.Valid)
 
 	if collected := b.AmountPaidCents + justPaid; collected < due {
 		return due - collected
@@ -976,39 +970,7 @@ func RefundFor(ctx context.Context, q *db.Queries, code string, on time.Time) (R
 		return RefundQuote{}, fmt.Errorf("payments: loading booking %q: %w", code, err)
 	}
 
-	settings, err := q.GetSettings(ctx)
-	if err != nil {
-		return RefundQuote{}, fmt.Errorf("payments: loading settings: %w", err)
-	}
-
-	// Only the split matters to the refund arithmetic, and it is read back
-	// rather than recomputed: these are the numbers the guest agreed to.
-	quote := pricing.Quote{
-		TotalCents:   found.TotalCents,
-		DepositCents: found.DepositCents,
-		BalanceCents: found.BalanceDueCents,
-	}
-
-	late := pricing.IsLateCancellation(on, found.Checkin.Time)
-	rate := pricing.Rate(settings.RefundProcessingRateScaled)
-
-	// Capped the way Cancel caps it, so the figure quoted is the figure sent.
-	refund, already, err := capAtRefundable(ctx, q, found, quote.Refund(stayPaid(found), late, rate),
-		pricing.ProcessingFee(stayPaid(found), rate))
-	if err != nil {
-		return RefundQuote{}, err
-	}
-
-	paid, retained := lines(found, already, refund)
-	return RefundQuote{
-		BookingID:            found.ID,
-		Code:                 found.Code,
-		Late:                 late,
-		PaidCents:            paid,
-		AlreadyRefundedCents: already,
-		RetainedCents:        retained,
-		RefundCents:          refund,
-	}, nil
+	return cancellationQuote(ctx, q, found, on)
 }
 
 // Due is a stay with money still to collect.

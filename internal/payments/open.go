@@ -10,7 +10,6 @@ import (
 
 	"bealhouse/internal/booking"
 	db "bealhouse/internal/db/gen"
-	"bealhouse/internal/pricing"
 )
 
 var (
@@ -184,16 +183,10 @@ func Outstanding(b db.GetBookingForPaymentRow) (amount int64, kind string, saveC
 		return 0, "", false, ErrNotPayable
 	}
 
-	quote := pricing.Quote{
-		TotalCents:   b.TotalCents,
-		DepositCents: b.DepositCents,
-		BalanceCents: b.BalanceDueCents,
-	}
-
 	// A confirmed stay owes whatever is left of its total: its deposit landed
 	// long ago if it ever had one. A pending one owes what was due at booking
 	// — half, or the whole of a short-notice stay (decision #7).
-	due := quote.ChargeAtBooking(!b.BalanceChargeAt.Valid)
+	due := agreedSplit(b).ChargeAtBooking(!b.BalanceChargeAt.Valid)
 	if confirmed {
 		due = b.TotalCents
 	}

@@ -39,7 +39,8 @@ var (
 	ErrQuoteChanged = errors.New("payments: what cancelling returns has changed since it was quoted")
 )
 
-// Cancellation is what cancelling did.
+// Cancellation is what cancelling did: the quote it acted on, line for line
+// (RefundQuote's fields, in the same order, so one converts to the other).
 type Cancellation struct {
 	BookingID int64
 	Code      string
@@ -118,41 +119,11 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 		return Cancellation{}, ErrStayUnderway
 	}
 
-	settings, err := q.GetSettings(ctx)
-	if err != nil {
-		return Cancellation{}, fmt.Errorf("payments: loading settings: %w", err)
-	}
-
-	// The split the guest agreed to, read back rather than recomputed, so a rate
-	// edit since they booked cannot change what they get back.
-	quote := pricing.Quote{
-		TotalCents:   found.TotalCents,
-		DepositCents: found.DepositCents,
-		BalanceCents: found.BalanceDueCents,
-	}
-
-	late := pricing.IsLateCancellation(on, found.Checkin.Time)
-	rate := pricing.Rate(settings.RefundProcessingRateScaled)
-
-	// Derived from the gross collected, not from the total. That is what makes it
-	// right when the T-7 charge failed: the guest has paid only the deposit, the
-	// penalty is the deposit, and the answer is zero rather than a negative the
-	// inn would try to collect (decision #25).
-	refund := quote.Refund(stayPaid(found), late, rate)
-
-	// Never more than is still held. The policy works from the gross, which a
-	// refund never reduces (decision #25), so a stay the owner already refunded
-	// in part — or has a refund queued for — would otherwise promise the guest
-	// money that has already gone back to them, and the guest is told this
-	// figure in the same transaction. The processor's cut stays back out of
-	// what is held, or a goodwill refund followed by a cancellation would return
-	// every cent collected (decision #26).
-	fee := pricing.ProcessingFee(stayPaid(found), rate)
-	refund, already, err := capAtRefundable(ctx, q, found, refund, fee)
+	quote, err := cancellationQuote(ctx, q, found, on)
 	if err != nil {
 		return Cancellation{}, err
 	}
-	if quoted != nil && *quoted != refund {
+	if quoted != nil && *quoted != quote.RefundCents {
 		return Cancellation{}, ErrQuoteChanged
 	}
 
@@ -166,8 +137,8 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 	// A late cancellation of a stay that had only paid its deposit returns
 	// nothing, and queueing a job to move zero dollars would be a job that fails
 	// at the processor for no reason.
-	if refund > 0 {
-		if err := QueueRefund(ctx, q, found.Code, refund); err != nil {
+	if quote.RefundCents > 0 {
+		if err := QueueRefund(ctx, q, found.Code, quote.RefundCents); err != nil {
 			return Cancellation{}, err
 		}
 	}
@@ -175,7 +146,7 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 	// Sent whether or not money is going back: a guest who cancels is owed the
 	// confirmation that it happened, and "$0.00" is the honest answer to what
 	// they are getting when they cancelled two days before arriving.
-	if err := cancellationMail(ctx, q, found, refund, askedFor); err != nil {
+	if err := cancellationMail(ctx, q, found, quote.RefundCents, askedFor); err != nil {
 		return Cancellation{}, err
 	}
 
@@ -183,8 +154,47 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 		return Cancellation{}, fmt.Errorf("payments: committing: %w", err)
 	}
 
+	return Cancellation(quote), nil
+}
+
+// cancellationQuote is what cancelling a stay on a given day returns, line by
+// line. The one place that arithmetic lives: the manage page and the console
+// quote it above the button (RefundFor), and the press does it (Cancel), so the
+// figure quoted is the figure sent.
+//
+// `on` is a civil date resolved by the caller in America/New_York.
+func cancellationQuote(ctx context.Context, q *db.Queries, found db.GetBookingForPaymentRow, on time.Time) (RefundQuote, error) {
+	settings, err := q.GetSettings(ctx)
+	if err != nil {
+		return RefundQuote{}, fmt.Errorf("payments: loading settings: %w", err)
+	}
+
+	late := pricing.IsLateCancellation(on, found.Checkin.Time)
+	rate := pricing.Rate(settings.RefundProcessingRateScaled)
+
+	// Derived from the gross collected, not from the total, and from the split
+	// the guest agreed to, read back rather than recomputed so a rate edit since
+	// they booked cannot change what they get back. That is what makes it right
+	// when the T-7 charge failed: the guest has paid only the deposit, the
+	// penalty is the deposit, and the answer is zero rather than a negative the
+	// inn would try to collect (decision #25).
+	refund := agreedSplit(found).Refund(stayPaid(found), late, rate)
+
+	// Never more than is still held. The policy works from the gross, which a
+	// refund never reduces (decision #25), so a stay the owner already refunded
+	// in part — or has a refund queued for — would otherwise promise the guest
+	// money that has already gone back to them, and the guest is told this
+	// figure in the same transaction that cancels. The processor's cut stays
+	// back out of what is held, or a goodwill refund followed by a cancellation
+	// would return every cent collected (decision #26).
+	fee := pricing.ProcessingFee(stayPaid(found), rate)
+	refund, already, err := capAtRefundable(ctx, q, found, refund, fee)
+	if err != nil {
+		return RefundQuote{}, err
+	}
+
 	paid, retained := lines(found, already, refund)
-	return Cancellation{
+	return RefundQuote{
 		BookingID:            found.ID,
 		Code:                 found.Code,
 		Late:                 late,
@@ -193,6 +203,17 @@ func cancel(ctx context.Context, beginner Beginner, code string, on time.Time, q
 		RetainedCents:        retained,
 		RefundCents:          refund,
 	}, nil
+}
+
+// agreedSplit is the money a booking settled when it was made: its total, and
+// how that splits into deposit and balance. Read back off the row and never
+// recomputed, so a rate edited since cannot move what a guest owes or is owed.
+func agreedSplit(b db.GetBookingForPaymentRow) pricing.Quote {
+	return pricing.Quote{
+		TotalCents:   b.TotalCents,
+		DepositCents: b.DepositCents,
+		BalanceCents: b.BalanceDueCents,
+	}
 }
 
 // lines turns a cancellation's refund into the rows a guest or the owner reads
