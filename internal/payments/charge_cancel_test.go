@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"bealhouse/internal/email"
-	"bealhouse/internal/push"
 )
 
 // hooked is offSession with something that happens while the processor is
@@ -23,15 +22,16 @@ func (h *hooked) ChargeOffSession(ctx context.Context, in OffSessionRequest) (In
 	return h.offSession.ChargeOffSession(ctx, in)
 }
 
-// A guest who cancels while the T-7 job is asking their bank for the balance,
-// and whose bank then says no, has cancelled. They must not then be told their
-// balance was refused and asked to ring and pay it, and the inn must not be
-// told there is money outstanding on a stay nobody is coming to.
+// ADV-HOOK-1 (and ADV-PAY-1's decline half). A guest who cancels while the T-7
+// job is asking their bank for the balance, and whose bank then says no, has
+// cancelled: the stay is off and its refund already queued. They must not then
+// be told their balance was refused and asked to ring and pay it, and the inn
+// must not be told there is money outstanding on a stay nobody is coming to.
 func TestADeclineOnAStayCancelledMeanwhileFlagsNothing(t *testing.T) {
 	ctx, q, tx := setup(t)
 	code, _, _ := dueForCharge(t, ctx, tx)
 
-	gw := &hooked{offSession: offSession{decline: true, declined: "pi_declined_cancelled"}}
+	gw := &hooked{offSession: offSession{decline: true, declined: "pi_declined_" + code}}
 	gw.during = func(c string) {
 		if c != code {
 			return
@@ -41,8 +41,11 @@ func TestADeclineOnAStayCancelledMeanwhileFlagsNothing(t *testing.T) {
 		}
 	}
 
-	if _, err := ChargeBalances(ctx, q, tx, gw, day(0)); err != nil {
+	if _, err := chargeBalances(ctx, q, tx, gw, day(0), "owner@example.com"); err != nil {
 		t.Fatalf("charging: %v", err)
+	}
+	if len(gw.seen) != 1 {
+		t.Fatalf("%d charges attempted, want 1", len(gw.seen))
 	}
 
 	after := state(t, ctx, q, code)
@@ -55,15 +58,11 @@ func TestADeclineOnAStayCancelledMeanwhileFlagsNothing(t *testing.T) {
 	if got := queuedMail(t, ctx, tx, email.BalanceFailed, code); len(got) != 0 {
 		t.Errorf("%d guests told to pay the balance of a stay they had cancelled", len(got))
 	}
-	var pushes int
-	if err := tx.QueryRow(ctx,
-		`SELECT count(*) FROM jobs WHERE kind = $1 AND payload::text LIKE '%' || $2 || '-balance%'`,
-		push.JobKind, code,
-	).Scan(&pushes); err != nil {
-		t.Fatalf("counting notices to the inn: %v", err)
+	if got := queuedMail(t, ctx, tx, email.OwnerBalanceFailed, code); len(got) != 0 {
+		t.Errorf("%d owner notices of an outstanding balance on a cancelled stay", len(got))
 	}
-	if pushes != 0 {
-		t.Errorf("%d balance-refused notices to the inn for a cancelled stay", pushes)
+	if n := balanceNotices(t, ctx, tx, code); n != 0 {
+		t.Errorf("%d balance-refused notices to the inn for a cancelled stay", n)
 	}
 
 	// The attempt is still in the ledger: it happened.

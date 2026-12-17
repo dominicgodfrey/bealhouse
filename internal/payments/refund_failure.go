@@ -68,18 +68,12 @@ func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailur
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
-	code := strings.ToUpper(strings.TrimSpace(in.BookingCode))
 
 	// The row lock a cancellation and a manual refund take before reading what
 	// is left to refund, so neither reads it halfway through this.
-	if _, err := q.LockBooking(ctx, code); errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, ErrBookingNotFound
-	} else if err != nil {
-		return Result{}, fmt.Errorf("payments: locking booking %q: %w", in.BookingCode, err)
-	}
-	found, err := q.GetBookingForPayment(ctx, code)
+	found, err := lockedBooking(ctx, q, in.BookingCode)
 	if err != nil {
-		return Result{}, fmt.Errorf("payments: loading booking %q: %w", in.BookingCode, err)
+		return Result{}, err
 	}
 
 	seen, err := noteEvent(ctx, q, Charge{EventID: in.EventID, EventType: "refund.failed", Kind: KindRefund})
@@ -87,10 +81,7 @@ func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailur
 		return Result{}, err
 	}
 	if seen {
-		if err := tx.Commit(ctx); err != nil {
-			return Result{}, fmt.Errorf("payments: committing: %w", err)
-		}
-		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+		return alreadyApplied(ctx, tx, found)
 	}
 
 	amount, err := q.FailRefundPayment(ctx, db.FailRefundPaymentParams{
@@ -103,12 +94,9 @@ func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailur
 			return Result{}, err
 		}
 		if !already {
-			return Result{}, fmt.Errorf("%w: %s on %s", ErrRefundNotRecorded, in.RefundID, code)
+			return Result{}, fmt.Errorf("%w: %s on %s", ErrRefundNotRecorded, in.RefundID, found.Code)
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return Result{}, fmt.Errorf("payments: committing: %w", err)
-		}
-		return Result{Outcome: AlreadyApplied, BookingID: found.ID, Code: found.Code}, nil
+		return alreadyApplied(ctx, tx, found)
 	}
 	if err != nil {
 		return Result{}, fmt.Errorf("payments: marking refund %s failed: %w", in.RefundID, err)

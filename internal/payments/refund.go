@@ -4,12 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
-
-	"github.com/jackc/pgx/v5"
 
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
@@ -388,12 +384,9 @@ func collectedPayments(ctx context.Context, beginner Beginner, code string) (led
 
 	q := db.New(tx)
 
-	found, err := q.GetBookingForPayment(ctx, strings.ToUpper(strings.TrimSpace(code)))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ledger{}, ErrBookingNotFound
-	}
+	found, err := bookingForPayment(ctx, q, code)
 	if err != nil {
-		return ledger{}, fmt.Errorf("payments: loading booking %q: %w", code, err)
+		return ledger{}, err
 	}
 
 	rows, err := q.ListPaymentsForBooking(ctx, found.ID)

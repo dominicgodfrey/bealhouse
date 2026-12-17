@@ -199,12 +199,9 @@ func flagUncollectable(ctx context.Context, beginner Beginner, d Due, ownerEmail
 
 	// Locked and read again, as RecordFailure does: the stay may have been
 	// cancelled, or flagged by another run, since the scan read it.
-	if _, err := q.LockBooking(ctx, d.Code); err != nil {
-		return fmt.Errorf("payments: locking booking %q: %w", d.Code, err)
-	}
-	found, err := q.GetBookingForPayment(ctx, d.Code)
+	found, err := lockedBooking(ctx, q, d.Code)
 	if err != nil {
-		return fmt.Errorf("payments: loading booking %q: %w", d.Code, err)
+		return err
 	}
 	if !stillOwed(found) {
 		return nil
