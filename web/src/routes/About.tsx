@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { inn, mapEmbedUrl, mapLinkUrl } from '../lib/contact'
 import { fetchPageCopy, paragraphs, submitInquiry } from '../lib/site'
 import { useAsync } from '../lib/useAsync'
-import { ErrorNote, Layout, Prose } from '../components/Layout'
+import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
 import { Honeypot } from '../components/Honeypot'
 import { Field } from '../components/Field'
@@ -26,6 +26,11 @@ export function About() {
     <Layout title="About us">
       <div className="flex flex-col gap-10">
         <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">About us</h1>
+
+        {/* The details and the form wait for the owner's words, which go above
+            them: drawn first, they were pushed down the screen when the words
+            arrived (A11Y-5). */}
+        {copy.loading && <Loading what="the page" page />}
 
         {/*
           The owners beside their own words, not above them: the paragraph is
@@ -57,10 +62,12 @@ export function About() {
           source order either way. Somebody who wants the telephone number is
           not going to scroll past a form to find it.
         */}
-        <section className="grid gap-10 lg:grid-cols-2 lg:items-start">
-          <FindUs />
-          <ContactForm />
-        </section>
+        {!copy.loading && (
+          <section className="grid gap-10 lg:grid-cols-2 lg:items-start">
+            <FindUs />
+            <ContactForm />
+          </section>
+        )}
       </div>
     </Layout>
   )

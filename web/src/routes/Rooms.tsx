@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { fetchPageCopy, fetchRoomCards, paragraphs, type RoomCard } from '../lib/site'
 import { formatCentsShort } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
-import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
+import { ErrorNote, Layout, Loading, Prose, settled } from '../components/Layout'
 import { Photo } from '../components/Photo'
 
 /**
@@ -18,23 +18,26 @@ import { Photo } from '../components/Photo'
 export function Rooms() {
   const rooms = useAsync(fetchRoomCards, [])
   const copy = useAsync(() => fetchPageCopy('rooms'), [])
+  const ready = settled(rooms, copy)
 
   return (
     <Layout title="Rooms">
       <div className="flex flex-col gap-8">
         <div className="flex flex-col items-center gap-3 text-center">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">The rooms</h1>
-          {copy.data && (
+          {ready && copy.data && (
             <Prose heading={copy.data.heading} paragraphs={paragraphs(copy.data.body)} />
           )}
         </div>
 
-        {rooms.loading && <Loading what="the rooms" />}
-        {rooms.error && <ErrorNote error={rooms.error} />}
+        {!ready && <Loading what="the rooms" page />}
+        {ready && rooms.error && <ErrorNote error={rooms.error} />}
 
-        <div className="grid gap-6 sm:grid-cols-2">
-          {rooms.data?.map((room) => <Card key={room.slug} room={room} />)}
-        </div>
+        {ready && (
+          <div className="grid gap-6 sm:grid-cols-2">
+            {rooms.data?.map((room) => <Card key={room.slug} room={room} />)}
+          </div>
+        )}
       </div>
     </Layout>
   )

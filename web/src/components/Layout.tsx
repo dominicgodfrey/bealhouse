@@ -300,12 +300,38 @@ function sentence(message: string): string {
   return /[.!?…)]$/.test(first) ? first : `${first}.`
 }
 
-export function Loading({ what }: { what: string }) {
+/**
+ * "Loading the rooms…" while a screen's data is on its way.
+ *
+ * `page` is for the one that stands in for a whole page's body (A11Y-5). It
+ * reserves a screen's height, so the footer starts below the fold and stays
+ * there when the body arrives. Left at its own height, the footer sat at the
+ * bottom of the screen and was thrown off it the moment the rooms or the menu
+ * rendered, which is most of what a phone measured as layout shift.
+ */
+export function Loading({ what, page = false }: { what: string; page?: boolean }) {
   return (
-    <p role="status" className="py-12 text-center text-sm text-neutral-500">
+    <p
+      role="status"
+      className={`py-12 text-center text-sm text-neutral-500 ${page ? 'min-h-dvh' : ''}`}
+    >
       Loading {what}…
     </p>
   )
+}
+
+/**
+ * Whether every load a page waits on has finished, one way or the other.
+ *
+ * The marketing pages fetch the owner's words and their own data separately,
+ * and used to show each as it landed: the paragraphs arrived over the rooms
+ * that had already drawn, or the events list over the inquiry form somebody
+ * had started reading, and everything under them jumped down the screen
+ * (A11Y-5). Waiting for all of them costs the few milliseconds between the
+ * two answers and draws the page once, where it will stay.
+ */
+export function settled(...loads: { loading: boolean }[]): boolean {
+  return loads.every((load) => !load.loading)
 }
 
 /**

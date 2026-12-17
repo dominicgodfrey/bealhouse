@@ -60,7 +60,7 @@ function Results({
     )
   }, [found, search.data, onAnnounce])
 
-  if (search.loading) return <Loading what="rooms" />
+  if (search.loading) return <Loading what="rooms" page />
   if (search.error) return <ErrorNote error={search.error} />
   if (!search.data) return null
 

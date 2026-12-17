@@ -1,7 +1,7 @@
 import { fetchAttractions, fetchPageCopy, paragraphs, type Attraction } from '../lib/site'
 import { useAsync } from '../lib/useAsync'
 import { Gallery, fromPagePhotos } from '../components/Gallery'
-import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
+import { ErrorNote, Layout, Loading, Prose, settled } from '../components/Layout'
 
 /**
  * Littleton, and what there is to do in it.
@@ -20,26 +20,29 @@ import { ErrorNote, Layout, Loading, Prose } from '../components/Layout'
 export function LocalArea() {
   const copy = useAsync(() => fetchPageCopy('local-area'), [])
   const nearby = useAsync(fetchAttractions, [])
+  const ready = settled(copy, nearby)
 
   return (
     <Layout title="Local area">
       <div className="flex flex-col gap-10">
         <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">The local area</h1>
 
-        {copy.loading && <Loading what="the page" />}
+        {!ready && <Loading what="the page" page />}
         {/* A failure used to leave the heading and nothing under it, which
             read as a page with nothing on it rather than one that did not
             load (SWEEPWEB-19). */}
-        {(copy.error ?? nearby.error) && <ErrorNote error={(copy.error ?? nearby.error)!} />}
+        {ready && (copy.error ?? nearby.error) && (
+          <ErrorNote error={(copy.error ?? nearby.error)!} />
+        )}
 
-        {copy.data && (
+        {ready && copy.data && (
           <>
             <Gallery photos={fromPagePhotos(copy.data.photos)} eager />
             <Prose heading={copy.data.heading} paragraphs={paragraphs(copy.data.body)} />
           </>
         )}
 
-        {nearby.data && nearby.data.length > 0 && (
+        {ready && nearby.data && nearby.data.length > 0 && (
           <section className="flex flex-col items-center gap-6">
             <h2 className="text-2xl font-semibold tracking-tight">Nearby highlights</h2>
 
