@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
+import { BookedStay } from '../components/BookedStay'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { buttonDanger, buttonSecondary, quietLink, reference } from '../components/ui'
 import {
@@ -11,7 +12,6 @@ import {
   fetchManagedBooking,
   type RefundPreview,
 } from '../lib/api'
-import { formatLong } from '../lib/dates'
 import { useConfirmFocus } from '../lib/focus'
 import { formatCents } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
@@ -82,16 +82,7 @@ export function Manage() {
         )}
 
         <section className="flex flex-col gap-4 rounded-lg border border-sienna-line bg-sienna p-4">
-          <div>
-            <h2 className="font-medium">{room?.name}</h2>
-            <p className="text-sm text-neutral-600">
-              {formatLong(booking.checkin)} → {formatLong(booking.checkout)}&nbsp;· {booking.nights}{' '}
-              {booking.nights === 1 ? 'night' : 'nights'}
-            </p>
-            <p className="text-sm text-neutral-600">
-              {booking.guests} {booking.guests === 1 ? 'guest' : 'guests'}
-            </p>
-          </div>
+          <BookedStay booking={booking} />
 
           <PriceBreakdown
             quote={booking.quote}

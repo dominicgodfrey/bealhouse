@@ -15,6 +15,7 @@ import './index.css'
 import { Layout, Loading } from './components/Layout'
 import { buttonPrimary, inlineLink } from './components/ui'
 import { inn } from './lib/contact'
+import { session } from './lib/storage'
 import { About } from './routes/About'
 import { Confirm } from './routes/Confirm'
 import { Events } from './routes/Events'
@@ -45,12 +46,12 @@ function deferred<M, K extends keyof M>(load: () => Promise<M>, name: K) {
   return lazy(() =>
     load().then(
       (module) => {
-        sessionStorage.removeItem(flag)
+        session.remove(flag)
         return { default: module[name] as ComponentType }
       },
       (error: unknown) => {
-        if (!sessionStorage.getItem(flag)) {
-          sessionStorage.setItem(flag, '1')
+        if (!session.get(flag)) {
+          session.set(flag, '1')
           window.location.reload()
           return new Promise<never>(() => {})
         }

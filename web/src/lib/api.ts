@@ -5,6 +5,7 @@
 // these live here and are the one place to fix when they do.
 
 import type { PhotoSources } from '../components/Photo'
+import { staySearch } from './stay'
 
 export type Quote = {
   nights: number
@@ -199,20 +200,12 @@ export type Stay = {
   guests: number
 }
 
-function stayQuery(stay: Stay): string {
-  return new URLSearchParams({
-    checkin: stay.checkin,
-    checkout: stay.checkout,
-    guests: String(stay.guests),
-  }).toString()
-}
-
 export function searchRooms(stay: Stay): Promise<SearchResult> {
-  return request<SearchResult>(`/api/availability?${stayQuery(stay)}`)
+  return request<SearchResult>(`/api/availability?${staySearch(stay)}`)
 }
 
 export function fetchRoom(slug: string, stay?: Stay): Promise<RoomDetail> {
-  const query = stay ? `?${stayQuery(stay)}` : ''
+  const query = stay ? `?${staySearch(stay)}` : ''
   return request<RoomDetail>(`/api/rooms/${encodeURIComponent(slug)}${query}`)
 }
 

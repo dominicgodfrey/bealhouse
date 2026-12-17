@@ -17,6 +17,8 @@
  * touch with the inn.
  */
 
+import { local } from './storage'
+
 const prefix = 'bh-pay:'
 
 function key(code: string): string {
@@ -32,29 +34,19 @@ function expiresAt(token: string): number {
 /** Drops every stored token whose expiry has passed. */
 function prune() {
   const now = Date.now()
-  for (let i = localStorage.length - 1; i >= 0; i--) {
-    const k = localStorage.key(i)
-    if (!k?.startsWith(prefix)) continue
-    if (expiresAt(localStorage.getItem(k) ?? '') <= now) localStorage.removeItem(k)
+  for (const k of local.keys()) {
+    if (!k.startsWith(prefix)) continue
+    if (expiresAt(local.get(k) ?? '') <= now) local.remove(k)
   }
 }
 
 export function rememberPayToken(code: string, token: string | undefined) {
   if (!token) return
-  try {
-    prune()
-    localStorage.setItem(key(code), token)
-  } catch {
-    // Nothing to do: see above.
-  }
+  prune()
+  local.set(key(code), token)
 }
 
 export function recallPayToken(code: string): string | null {
-  try {
-    const token = localStorage.getItem(key(code))
-    if (token && expiresAt(token) > Date.now()) return token
-    return null
-  } catch {
-    return null
-  }
+  const token = local.get(key(code))
+  return token && expiresAt(token) > Date.now() ? token : null
 }

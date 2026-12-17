@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 
 import type { Stay } from '../lib/api'
 import { formatLong, nights } from '../lib/dates'
+import { staySearch } from '../lib/stay'
 import { DateRangePicker } from './DateRangePicker'
 import { buttonPrimary } from './ui'
 
@@ -148,12 +149,7 @@ export function SearchForm({ initial, overlay = false }: Props) {
       setOpen(true)
       return
     }
-    const query = new URLSearchParams({
-      checkin,
-      checkout,
-      guests: String(guests),
-    })
-    navigate(`/search?${query}`)
+    navigate(`/search?${staySearch({ checkin, checkout, guests })}`)
   }
 
   return (
