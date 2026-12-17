@@ -190,6 +190,13 @@ The runner is a goroutine inside the binary that serves guests, so a **panic in
 any handler is recovered** and recorded as an ordinary job failure with its
 stack in `last_error`. Background work misbehaving costs that job a retry; it
 must never cost the inn its booking API.
+
+**A job that keeps failing is retried for ever**, backing off to once an hour,
+with the reason in `last_error`; `attempts` feeds the backoff and nothing else,
+and nothing marks a job dead. A dead-letter state nobody can see would be no
+improvement, and the console has no view of the queue, so a poison payload costs
+one query an hour until somebody reads the table.
+
 Scheduling is the **database's clock**, not the caller's: `run_at` defaults to
 `now()` in SQL, because the claim compares against `now()` and two clocks
 deciding when a job is due is a bug that only shows up under load.
