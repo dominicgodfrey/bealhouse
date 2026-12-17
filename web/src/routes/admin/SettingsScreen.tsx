@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 
 import { fetchSettings, saveSettings, type Settings } from '../../lib/console'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Aside,
   Button,
@@ -35,7 +34,7 @@ const MAX_ADVANCE_MONTHS = 12
  */
 export function SettingsScreen() {
   const { refresh } = useConsole()
-  const loaded = useAsync(fetchSettings, [])
+  const loaded = useConsoleAsync(fetchSettings, [])
   const saving = useSaving(refresh)
 
   const [draft, setDraft] = useState<Settings | null>(null)

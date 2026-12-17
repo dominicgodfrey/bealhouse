@@ -11,9 +11,8 @@ import {
   type Season,
 } from '../../lib/console'
 import { addMonths, formatDate, formatSpan, today } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Aside,
   Button,
@@ -41,7 +40,7 @@ import {
  * not an estimate — and shown before the publish button.
  */
 export function Rates() {
-  const board = useAsync(fetchRates, [])
+  const board = useConsoleAsync(fetchRates, [])
 
   return (
     <Screen

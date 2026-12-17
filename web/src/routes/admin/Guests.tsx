@@ -3,9 +3,8 @@ import { useParams } from 'react-router'
 
 import { addNote, deleteNote, fetchGuest } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Button,
   ButtonLink,
@@ -36,7 +35,7 @@ import {
  */
 export function GuestFile() {
   const { id = '' } = useParams()
-  const guest = useAsync(() => fetchGuest(Number(id)), [id])
+  const guest = useConsoleAsync(() => fetchGuest(Number(id)), [id])
 
   return (
     <Screen

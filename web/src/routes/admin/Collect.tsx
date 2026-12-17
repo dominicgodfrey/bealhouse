@@ -10,8 +10,8 @@ import { useNavigate, useParams } from 'react-router'
 import { collectPayment, fetchStay, type CardPayment } from '../../lib/console'
 import { devPay } from '../../lib/api'
 import { formatCents } from '../../lib/money'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
+import { useConsoleAsync } from './Console'
 import { Aside, Button, ButtonLink, Card, Screen } from './ui'
 
 /**
@@ -31,7 +31,7 @@ import { Aside, Button, ButtonLink, Card, Screen } from './ui'
  */
 export function Collect() {
   const { code = '' } = useParams()
-  const payment = useAsync(() => collectPayment(code), [code])
+  const payment = useConsoleAsync(() => collectPayment(code), [code])
 
   return (
     <Screen

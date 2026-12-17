@@ -20,9 +20,8 @@ import {
   startOfMonth,
   today,
 } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Aside,
   Button,
@@ -54,7 +53,7 @@ export function CalendarScreen() {
   const from = month
   const to = addMonths(month, 1)
 
-  const grid = useAsync(() => fetchGrid(from, to), [from, to])
+  const grid = useConsoleAsync(() => fetchGrid(from, to), [from, to])
 
   // On a phone the grid opens at the 1st and today can be a long swipe away,
   // so this month opens scrolled to today.

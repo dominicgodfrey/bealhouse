@@ -1186,7 +1186,10 @@ page, and the account screen. `web/src/lib/admin.ts` is its API and
   lost handset is a session to end and a key to strike off, and the owner needs
   to see both to be sure they have done both.
 - **A 401 from any console action re-checks the session rather than showing an
-  error.** It is not a failure to report; it is a sign-in to ask for.
+  error.** It is not a failure to report; it is a sign-in to ask for. A
+  screen's own load goes through `useConsoleAsync` (in `Console.tsx`) for the
+  same reason, and an action's failure through `report` in `ui.tsx`
+  *(P7-WEB-1)*.
 - **Asking again after a save is not loading** *(2026-12-17, P7-WEB-2)*.
   `useAsync` (`web/src/lib/useAsync.ts`, the guest pages' and the console's
   one loader) has `reload()`, which keeps what is on screen until the answer

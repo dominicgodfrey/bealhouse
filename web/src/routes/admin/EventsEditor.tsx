@@ -11,9 +11,8 @@ import {
 } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
 import { formatDay } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import { Photos } from './Photos'
 import {
   Aside,
@@ -41,7 +40,7 @@ import {
  */
 export function EventsEditor() {
   const { refresh } = useConsole()
-  const loaded = useAsync(fetchEvents, [])
+  const loaded = useConsoleAsync(fetchEvents, [])
   const saving = useSaving(refresh)
 
   const [events, setEvents] = useState<EventItem[] | null>(null)
@@ -168,7 +167,7 @@ function EventCard({
 export function Inquiries() {
   const [status, setStatus] = useState<string>('')
   const [kind, setKind] = useState<string>('')
-  const inquiries = useAsync(
+  const inquiries = useConsoleAsync(
     () => fetchInquiries(status || undefined, kind || undefined),
     [status, kind],
   )

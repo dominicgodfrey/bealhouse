@@ -11,9 +11,8 @@ import {
 import { formatInstant } from '../../lib/admin'
 import { formatDay, formatStay } from '../../lib/dates'
 import { useConfirmFocus } from '../../lib/focus'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import type { CardTaken } from './Collect'
 import {
   Aside,
@@ -48,7 +47,7 @@ export function BookingDetail() {
   // Set when the card form has just taken a payment for this booking.
   const cardTaken = (useLocation().state as CardTaken | null) ?? null
 
-  const booking = useAsync(() => fetchStay(code), [code])
+  const booking = useConsoleAsync(() => fetchStay(code), [code])
 
   return (
     <Screen

@@ -102,3 +102,25 @@ test('the Today board does not show one day under another day’s heading', asyn
   await expect(page.getByRole('heading', { name: 'Arriving' })).toBeVisible()
   await page.context().close()
 })
+
+/**
+ * A session that has gone while the console is open is asked for again, on
+ * whichever screen next loads, rather than reported (P7-WEB-1). Opening a tab
+ * after the session lapsed, or after "Sign out everywhere" on another phone,
+ * put "Not signed in." in a red box.
+ */
+test('a screen that loads after the session has gone asks for the passkey', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  await page.goto('/admin/today')
+  await expect(page.getByRole('heading', { name: 'Arriving' })).toBeVisible()
+
+  // The session ends on the server, as it does when it lapses or is revoked.
+  await page.context().clearCookies()
+
+  await page.getByRole('link', { name: 'Bookings' }).click()
+  await expect(page.getByRole('heading', { name: 'The Beal House console' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  // Still the address the owner was heading for, so signing in lands there.
+  await expect(page).toHaveURL(/\/admin\/bookings$/)
+  await page.context().close()
+})

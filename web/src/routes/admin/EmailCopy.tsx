@@ -8,9 +8,8 @@ import {
   type EmailCopy as Copy,
   type EmailPreview,
 } from '../../lib/console'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import {
   Aside,
   Button,
@@ -21,6 +20,7 @@ import {
   SaveOutcome,
   Screen,
   Textarea,
+  report,
   useSaving,
 } from './ui'
 
@@ -40,7 +40,7 @@ import {
  * below each box is the whole of what is available.
  */
 export function EmailCopy() {
-  const copies = useAsync(fetchEmailCopy, [])
+  const copies = useConsoleAsync(fetchEmailCopy, [])
 
   const unwritten = copies.data?.filter((c) => !c.edited).length ?? 0
 
@@ -228,7 +228,7 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
               setPreview(await previewEmailCopy(draft.name, draft.subject, draft.body))
             } catch (err) {
               setPreview(null)
-              setPreviewError(err instanceof Error ? err : new Error(String(err)))
+              report(err, refresh, setPreviewError)
             } finally {
               setPreviewing(false)
             }

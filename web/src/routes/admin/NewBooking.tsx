@@ -3,9 +3,8 @@ import { useNavigate } from 'react-router'
 
 import { createStay, fetchRates, type ManualBooking, type Settlement } from '../../lib/console'
 import { addDays, isValidDate, nights, today } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import { Aside, Button, Card, Field, Input, Screen, Select, report } from './ui'
 
 /**
@@ -55,7 +54,7 @@ export function NewBooking() {
 
   // The rate board is the cheapest way to get the room list, and this screen
   // needs nothing else from it.
-  const rates = useAsync(fetchRates, [])
+  const rates = useConsoleAsync(fetchRates, [])
 
   const [form, setForm] = useState<ManualBooking>({
     roomSlug: '',

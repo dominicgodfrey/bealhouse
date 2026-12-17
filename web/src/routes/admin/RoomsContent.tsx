@@ -1,9 +1,8 @@
 import { useState } from 'react'
 
 import { fetchRooms, saveRoom, type RoomContent } from '../../lib/console'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import { Photos } from './Photos'
 import {
   Aside,
@@ -30,7 +29,7 @@ import {
  * placeholder drawing on the public side rather than to a broken image.
  */
 export function RoomsContent() {
-  const rooms = useAsync(fetchRooms, [])
+  const rooms = useConsoleAsync(fetchRooms, [])
 
   return (
     <Screen title="Rooms" subtitle="What guests read about each room.">

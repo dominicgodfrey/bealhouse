@@ -3,8 +3,8 @@ import { Link } from 'react-router'
 
 import { fetchBoard } from '../../lib/console'
 import { addDays, formatDay, today } from '../../lib/dates'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
+import { useConsoleAsync } from './Console'
 import { Button, Empty, Screen, Section, StayCard } from './ui'
 
 /**
@@ -20,7 +20,7 @@ import { Button, Empty, Screen, Section, StayCard } from './ui'
  */
 export function Today() {
   const [on, setOn] = useState(today())
-  const board = useAsync(() => fetchBoard(on), [on])
+  const board = useConsoleAsync(() => fetchBoard(on), [on])
 
   return (
     <Screen

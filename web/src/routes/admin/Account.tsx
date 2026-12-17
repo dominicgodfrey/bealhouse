@@ -11,7 +11,6 @@ import {
   type Invitation,
   type Passkey,
 } from '../../lib/admin'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
 import {
   disablePush,
@@ -20,7 +19,7 @@ import {
   pushEnabledHere,
   pushSupported,
 } from '../../lib/push'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import { Button, Card, ConfirmButton, Field, Input, Screen, Section, report } from './ui'
 
 /**
@@ -34,8 +33,8 @@ import { Button, Card, ConfirmButton, Field, Input, Screen, Section, report } fr
 export function Account() {
   const { identity, refresh } = useConsole()
 
-  const passkeys = useAsync(fetchPasskeys, [])
-  const devices = useAsync(fetchDevices, [])
+  const passkeys = useConsoleAsync(fetchPasskeys, [])
+  const devices = useConsoleAsync(fetchDevices, [])
   // Removing a phone ends its sessions too, so both lists are asked again.
   const reload = () => {
     passkeys.reload()
@@ -324,8 +323,9 @@ function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
  * they know there are three has learned something.
  */
 function NotificationsPanel() {
-  const settings = useAsync(fetchPushSettings, [])
-  const here = useAsync(pushEnabledHere, [])
+  const { refresh } = useConsole()
+  const settings = useConsoleAsync(fetchPushSettings, [])
+  const here = useConsoleAsync(pushEnabledHere, [])
 
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
@@ -344,7 +344,7 @@ function NotificationsPanel() {
       settings.reload()
       here.reload()
     } catch (err) {
-      setError(err instanceof Error ? err : new Error(String(err)))
+      report(err, refresh, setError)
     } finally {
       setWorking(false)
     }

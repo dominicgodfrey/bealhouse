@@ -10,9 +10,8 @@ import {
   type PageCopy,
 } from '../../lib/console'
 import { useFollowMove } from '../../lib/focus'
-import { useAsync } from '../../lib/useAsync'
 import { ErrorNote, Loading } from '../../components/Layout'
-import { useConsole } from './Console'
+import { useConsole, useConsoleAsync } from './Console'
 import { Photos } from './Photos'
 import { policySections, tokenNames } from '../../lib/policies'
 import {
@@ -46,7 +45,7 @@ import {
  * and emptying one must not take the other with it.
  */
 export function PageCopyEditor() {
-  const pages = useAsync(fetchCopy, [])
+  const pages = useConsoleAsync(fetchCopy, [])
 
   // Which page is open, by slug. One at a time: this screen carries every page
   // on the site, and rendering all of their boxes at once made it a wall to
@@ -91,7 +90,7 @@ const placeDown = 'Move this place down'
  */
 function Nearby() {
   const { refresh } = useConsole()
-  const loaded = useAsync(fetchAttractions, [])
+  const loaded = useConsoleAsync(fetchAttractions, [])
   const [draft, setDraft] = useState<Attraction[] | null>(null)
   const saving = useSaving(refresh)
 
