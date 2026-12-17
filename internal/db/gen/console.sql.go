@@ -709,7 +709,7 @@ SELECT
   ), '')::text AS room_names
 FROM bookings b
 WHERE b.guest_id = $1
-ORDER BY b.checkin DESC
+ORDER BY b.checkin DESC, b.id DESC
 `
 
 type ListGuestBookingsRow struct {
@@ -724,6 +724,8 @@ type ListGuestBookingsRow struct {
 	RoomNames       string
 }
 
+// The id breaks ties, newest first: an abandoned checkout made again for the
+// same dates is two stays arriving on one day (P7-DB-4).
 func (q *Queries) ListGuestBookings(ctx context.Context, guestID int64) ([]ListGuestBookingsRow, error) {
 	rows, err := q.db.Query(ctx, listGuestBookings, guestID)
 	if err != nil {
@@ -1523,7 +1525,7 @@ WHERE ($1::text = ''
                     AND ($3::date IS NULL OR c.checkout > $3::date)
                     AND ($4::date   IS NULL OR c.checkin <= $4::date)))
 GROUP BY g.id
-ORDER BY max(b.checkout) DESC NULLS LAST, g.name
+ORDER BY max(b.checkout) DESC NULLS LAST, g.name, g.id
 LIMIT $5::int
 `
 
@@ -1693,7 +1695,7 @@ JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'
   AND b.checkin  <= $1::date
   AND b.checkout >= $1::date
-ORDER BY b.checkin, coalesce(b.guest_name, g.name)::text
+ORDER BY b.checkin, coalesce(b.guest_name, g.name)::text, b.id
 `
 
 type TodayBoardRow struct {

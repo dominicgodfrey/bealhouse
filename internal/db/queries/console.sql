@@ -54,7 +54,7 @@ JOIN guests g ON g.id = b.guest_id
 WHERE b.status = 'confirmed'
   AND b.checkin  <= sqlc.arg(on_date)::date
   AND b.checkout >= sqlc.arg(on_date)::date
-ORDER BY b.checkin, coalesce(b.guest_name, g.name)::text;
+ORDER BY b.checkin, coalesce(b.guest_name, g.name)::text, b.id;
 
 -- The reservations list, with paid against total on every row.
 --
@@ -283,7 +283,7 @@ WHERE (sqlc.arg(query)::text = ''
                     AND (sqlc.narg(from_date)::date IS NULL OR c.checkout > sqlc.narg(from_date)::date)
                     AND (sqlc.narg(to_date)::date   IS NULL OR c.checkin <= sqlc.narg(to_date)::date)))
 GROUP BY g.id
-ORDER BY max(b.checkout) DESC NULLS LAST, g.name
+ORDER BY max(b.checkout) DESC NULLS LAST, g.name, g.id
 LIMIT sqlc.arg(row_limit)::int;
 
 -- name: GetGuest :one
@@ -306,7 +306,9 @@ SELECT
   ), '')::text AS room_names
 FROM bookings b
 WHERE b.guest_id = sqlc.arg(guest_id)
-ORDER BY b.checkin DESC;
+-- The id breaks ties, newest first: an abandoned checkout made again for the
+-- same dates is two stays arriving on one day (P7-DB-4).
+ORDER BY b.checkin DESC, b.id DESC;
 
 -- The author is joined rather than stored as a name, so a user renaming
 -- themselves does not leave old notes attributed to who they used to be. It is

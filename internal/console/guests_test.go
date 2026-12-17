@@ -2,6 +2,7 @@ package console_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"bealhouse/internal/console"
@@ -105,5 +106,59 @@ func TestAGuestSearchWindowNeedsOneStayInsideIt(t *testing.T) {
 		if len(cards) != c.want {
 			t.Errorf("searching %q to %q found %d guests, want %d", c.from, c.to, len(cards), c.want)
 		}
+	}
+}
+
+// Two stays with the same arrival come back in one order every time, the newer
+// first (P7-DB-4). A checkout abandoned and then made again for the same dates
+// is the commonest way a guest has two, and the file listed them in whatever
+// order the sort happened to leave equal rows.
+func TestAGuestFileListsStaysOnTheSameDayNewestFirst(t *testing.T) {
+	o, tx := ops(t)
+	ctx := context.Background()
+	name, email, phone := guest(t)
+
+	made, err := o.CreateBooking(ctx, console.ManualBooking{
+		RoomSlug: firstRoomSlug(t, tx),
+		Checkin:  date(20),
+		Checkout: date(22),
+		Guests:   2,
+		Name:     name,
+		Email:    email,
+		Phone:    phone,
+	})
+	if err != nil {
+		t.Fatalf("taking a manual booking: %v", err)
+	}
+	// Three more stays arriving the same day, made later: copies of the row
+	// under new codes, as abandoned checkouts. Only the order is being tested.
+	for _, code := range []string{"BH-TIEAAA", "BH-TIEBBB", "BH-TIECCC"} {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO bookings (code, guest_id, status, checkin, checkout, guests,
+			  room_subtotal_cents, tax_cents, tax_rate_snapshot, total_cents,
+			  deposit_cents, balance_due_cents)
+			SELECT $1, guest_id, 'expired', checkin, checkout, guests,
+			  room_subtotal_cents, tax_cents, tax_rate_snapshot, total_cents,
+			  deposit_cents, balance_due_cents
+			FROM bookings WHERE code = $2`, code, made.Code); err != nil {
+			t.Fatalf("copying the booking: %v", err)
+		}
+	}
+
+	cards, err := o.Guests(ctx, console.GuestSearch{Query: email})
+	if err != nil || len(cards) != 1 {
+		t.Fatalf("finding the guest: %d cards, %v", len(cards), err)
+	}
+	file, err := o.Guest(ctx, cards[0].ID)
+	if err != nil {
+		t.Fatalf("opening the guest's file: %v", err)
+	}
+	var got []string
+	for _, s := range file.Bookings {
+		got = append(got, s.Code)
+	}
+	want := []string{"BH-TIECCC", "BH-TIEBBB", "BH-TIEAAA", made.Code}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("stays listed as %v, want the newest first: %v", got, want)
 	}
 }
