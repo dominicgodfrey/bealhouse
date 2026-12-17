@@ -779,6 +779,12 @@ only the last two steps need one.
   with seven rooms their union contains stays no single room covers (decision #14).
 - **Frontend dates are `YYYY-MM-DD` strings, never `Date` objects**, for the same
   reason the server uses `internal/civil`. See `web/src/lib/dates.ts`.
+- **Browser storage goes through `web/src/lib/storage.ts`, never
+  `localStorage` or `sessionStorage` directly.** A browser that refuses the site
+  storage throws on any touch of it, a read included, and everything kept there
+  is a convenience. The one unguarded use, in the loader for the pay page's
+  code, turned an emailed payment link into "This page did not load" for such a
+  guest (P6-REST-2; e2e `…in a browser that refuses storage`).
 - The API returns `[]` and never `null` for an empty list. A room with no photos
   crashed the results page once already; there is a test that fails if a null
   reaches the wire.
