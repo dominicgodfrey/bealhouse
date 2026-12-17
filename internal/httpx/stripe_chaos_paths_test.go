@@ -324,6 +324,35 @@ func chaosPaths() []path {
 			}}
 		}},
 
+		// The emailed link after a refused T-7 charge, paid once the guest has
+		// already cancelled: the money goes straight back.
+		{"balance link paid after the guest cancelled", func(c *chaosRun) map[string]expect {
+			made := payDeposit(c, "4242")
+			c.sim.offSession = "insufficient_funds"
+			c.chargeDay()
+			c.flush()
+			link := c.open(made.Code)
+			c.flush()
+			cancelled := cancelNow(c, made.Code)
+			raceTheCaller(c)
+			c.sim.pay(link.IntentID, "4242")
+			c.flush()
+			c.runJobs()
+			c.flush()
+			c.sim.settle()
+
+			balance := made.Quote.TotalCents - made.Quote.DepositCents
+			return map[string]expect{made.Code: {
+				status:     booking.StatusCancelled,
+				paid:       made.Quote.TotalCents,
+				refunded:   cancelled.RefundCents + balance,
+				refundJobs: 2,
+				mail:       map[string]int{mConfirmation: 1, mOwner: 1, mRefused: 1, mCancelled: 2},
+				push:       map[string]int{"new": 1, "balance": 1},
+				card:       true,
+			}}
+		}},
+
 		// A booking taken on the telephone and paid by a card the owner keys
 		// in while the guest reads it out.
 		{"phone booking paid by keyed-in card (MOTO)", func(c *chaosRun) map[string]expect {
