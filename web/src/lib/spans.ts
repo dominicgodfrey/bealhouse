@@ -81,16 +81,3 @@ export function indexSpans(calendar: Calendar | null): SpanIndex {
     maxStayNights,
   }
 }
-
-/**
- * The shortest stay available from a date, for the hint under the picker.
- * Returns 0 when nothing can start there.
- */
-export function shortestStay(index: SpanIndex, checkin: string): number {
-  let shortest = 0
-  for (const departure of index.departures(checkin)) {
-    const stay = nights(checkin, departure)
-    if (shortest === 0 || stay < shortest) shortest = stay
-  }
-  return shortest
-}

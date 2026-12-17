@@ -133,7 +133,7 @@ export class ApiError extends Error {
  * "Failed to fetch" in Chrome and "Load failed" in Safari, which say nothing
  * a guest can act on.
  */
-export const unreachable =
+const unreachable =
   "We could not reach the inn just now. Check your connection and try again."
 
 /**

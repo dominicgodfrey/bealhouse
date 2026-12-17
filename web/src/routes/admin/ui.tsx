@@ -291,7 +291,7 @@ export function Field({
 
 // 16px on a phone: iOS zooms the page into any field smaller than that, and
 // the owner is left pinching back out after every box (UX-11).
-export const inputClass = 'rounded-lg border border-neutral-300 px-3 py-3 text-base sm:text-sm'
+const inputClass = 'rounded-lg border border-neutral-300 px-3 py-3 text-base sm:text-sm'
 
 /**
  * A text box, optionally with its unit printed inside it: `lead` before the
@@ -349,7 +349,7 @@ export function Money({ cents }: { cents: number }) {
  * a price as a float between the box and the wire. An empty box is zero, which
  * is the same thing every price in this schema treats as "no price".
  */
-export function centsToInput(cents: number): string {
+function centsToInput(cents: number): string {
   return cents === 0 ? '' : (cents / 100).toFixed(2)
 }
 
@@ -478,7 +478,7 @@ export function StatusPill({ status }: { status: BookingStatus }) {
  * cancelled one owes nothing, so "$406.88 of $813.75" read as half a bill still
  * open; and a hold that was never paid has paid nothing *yet* rather than owing.
  */
-export function MoneyLine({ stay }: { stay: Stay }) {
+function MoneyLine({ stay }: { stay: Stay }) {
   if (stay.status === 'cancelled' || stay.status === 'expired') {
     return (
       <p className="text-sm text-neutral-600">
