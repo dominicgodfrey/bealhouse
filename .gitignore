@@ -2,6 +2,8 @@
 /bin/
 web/dist/*
 !web/dist/.gitkeep
+# `npx tsc -b` writes its incremental state beside tsconfig.json.
+*.tsbuildinfo
 
 # Dependencies
 web/node_modules/
