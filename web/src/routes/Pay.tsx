@@ -168,7 +168,8 @@ function HeldUntil({ booking }: { booking: Booking }) {
   if (!expires || new Date(expires).getTime() <= serverNow()) {
     return (
       <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        This hold has run out. Reload to see whether the room is still free.
+        Your hold has run out and the room is back on sale. If nobody else has taken it, you can
+        still pay for it here.
       </p>
     )
   }

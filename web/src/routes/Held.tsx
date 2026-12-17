@@ -6,6 +6,7 @@ import { PriceBreakdown } from '../components/PriceBreakdown'
 import { buttonPrimary, quietLink, reference } from '../components/ui'
 import { ApiError, fetchBooking, serverNow, type Booking } from '../lib/api'
 import { formatLong } from '../lib/dates'
+import { formatCents } from '../lib/money'
 import { staySearch } from '../lib/stay'
 import { useAsync } from '../lib/useAsync'
 import { NotFoundNote } from './NotFound'
@@ -111,11 +112,15 @@ export function Held() {
         {held.status === 'pending' && !awaitingWebhook && (
           <>
             <Countdown expiresAt={held.holdExpiresAt} />
+            {/* The amount on the button: the panel below says it too, but
+                under the fold on a phone, and this is the press that spends. */}
             <Link
               to={`/bookings/${held.code}/pay`}
               className={buttonPrimary}
             >
-              Pay and confirm
+              {held.chargeNowCents > 0
+                ? `Pay ${formatCents(held.chargeNowCents)} and confirm`
+                : 'Pay and confirm'}
             </Link>
           </>
         )}
@@ -277,10 +282,14 @@ function Countdown({ expiresAt }: { expiresAt?: string }) {
 
   if (!expiresAt) return null
 
+  // The pay button stays under this: a lapsed hold is still payable while
+  // nobody else has the room (decision #24), and opening the payment is what
+  // checks. "Reload to see" sent the guest to a button that did nothing new.
   if (remaining <= 0) {
     return (
       <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        This hold has run out. Reload to see whether the room is still free.
+        Your hold has run out and the room is back on sale. If nobody else has taken it, you can
+        still pay for it below.
       </p>
     )
   }
@@ -288,13 +297,19 @@ function Countdown({ expiresAt }: { expiresAt?: string }) {
   const minutes = Math.floor(remaining / 60)
   const seconds = remaining % 60
 
+  // Minutes and seconds in words. "Held for 14:18" read as a time of day, two
+  // in the afternoon, and said nothing about the room not being booked yet
+  // (WALK-2).
   return (
     <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm">
-      Held for{' '}
-      <span className="font-medium tabular-nums">
-        {minutes}:{String(seconds).padStart(2, '0')}
-      </span>{' '}
-      <span className="text-neutral-600">and nobody else can book it in the meantime.</span>
+      We are holding this room for you for{' '}
+      <span className="font-medium tabular-nums whitespace-nowrap">
+        {minutes} min {String(seconds).padStart(2, '0')} s
+      </span>
+      .{' '}
+      <span className="text-neutral-600">
+        Nobody else can book it in that time, and it is yours once you pay.
+      </span>
     </p>
   )
 }
