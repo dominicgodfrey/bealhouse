@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"bealhouse/internal/booking"
@@ -157,15 +158,23 @@ func TestEverythingThatTouchesARoomAtOnceLeavesItConsistent(t *testing.T) {
 		"sweeper": func(r *rand.Rand, i int) {
 			// Under the room's lock, as anything else rewriting a row the
 			// exclusion constraint covers has to be: production never does
-			// this, and the test must not deadlock where the code cannot.
-			if _, err := pool.Exec(ctx, `
-				WITH room_lock AS (SELECT pg_advisory_xact_lock(4771, $1::int))
-				UPDATE room_occupancy SET expires_at = now() - interval '1 second'
-				FROM room_lock
-				WHERE kind = 'hold' AND id = (
-				  SELECT id FROM room_occupancy
-				  WHERE kind = 'hold' AND room_id = $1 AND during && daterange($2, $3, '[)')
-				  ORDER BY random() LIMIT 1)`, roomID, from, to); err != nil {
+			// this, and the test must not deadlock where the code cannot. The
+			// lock is its own statement: inside one statement Postgres is free
+			// to lock the hold's row before the room, which is the order the
+			// code never takes and which deadlocked now and then.
+			err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4771, $1::int)`, roomID); err != nil {
+					return err
+				}
+				_, err := tx.Exec(ctx, `
+					UPDATE room_occupancy SET expires_at = now() - interval '1 second'
+					WHERE kind = 'hold' AND id = (
+					  SELECT id FROM room_occupancy
+					  WHERE kind = 'hold' AND room_id = $1 AND during && daterange($2, $3, '[)')
+					  ORDER BY random() LIMIT 1)`, roomID, from, to)
+				return err
+			})
+			if err != nil {
 				fail("ageing a hold", err)
 				return
 			}
