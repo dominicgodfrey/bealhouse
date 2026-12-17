@@ -94,6 +94,11 @@ VALUES (
 -- The expiry comparison uses the database's clock for the same reason job
 -- scheduling does — two machines disagreeing about the time must not be able to
 -- extend a session.
+--
+-- The idle window and the ceiling are checked here as well as folded into
+-- expires_at (SEC-7). A row carries the expiry the policy of the day wrote, and
+-- the policy has been shortened since: checking the window itself is what makes
+-- a session opened under the old year-long rule answer to the current one.
 -- name: GetLiveSession :one
 SELECT
   s.token_hash,
@@ -109,7 +114,9 @@ FROM user_sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = sqlc.arg(token_hash)
   AND s.revoked_at IS NULL
-  AND s.expires_at > now();
+  AND s.expires_at > now()
+  AND s.last_seen_at > now() - make_interval(secs => sqlc.arg(idle_seconds)::double precision)
+  AND s.created_at > now() - make_interval(secs => sqlc.arg(ceiling_seconds)::double precision);
 
 -- Note that a session was used, and push its expiry out.
 --
@@ -122,7 +129,11 @@ WHERE s.token_hash = sqlc.arg(token_hash)
 -- ceiling_seconds after it was opened however often it is used, so a cookie
 -- copied off a phone cannot be kept alive indefinitely by being used. LEAST in
 -- the same statement, so the rolling expiry and the ceiling cannot disagree.
--- name: TouchSession :exec
+--
+-- Returns the new expiry so the cookie can be rolled with it: a cookie whose
+-- MaxAge was fixed at sign-in would end a phone's session a month in however
+-- much it was used.
+-- name: TouchSession :one
 UPDATE user_sessions
 SET last_seen_at = now(),
     expires_at   = LEAST(
@@ -131,7 +142,8 @@ SET last_seen_at = now(),
     )
 WHERE token_hash = sqlc.arg(token_hash)
   AND revoked_at IS NULL
-  AND expires_at > now();
+  AND expires_at > now()
+RETURNING expires_at;
 
 -- name: RevokeSession :execrows
 UPDATE user_sessions
@@ -144,7 +156,7 @@ WHERE token_hash = sqlc.arg(token_hash) AND revoked_at IS NULL;
 -- reference it with ON DELETE SET NULL — which is what keeps a revoked phone's
 -- session readable in the device list rather than vanishing — so deleting first
 -- clears passkey_id and leaves this matching nothing. The lost handset then
--- keeps working for the rest of the session's year, which is the exact opposite
+-- keeps working for the rest of the session's window, which is the exact opposite
 -- of what pressing "remove" meant.
 --
 -- Scoped by user as well as by key, so revoking runs against the caller's own
@@ -176,6 +188,8 @@ LEFT JOIN user_passkeys p ON p.id = s.passkey_id
 WHERE s.user_id = sqlc.arg(user_id)
   AND s.revoked_at IS NULL
   AND s.expires_at > now()
+  AND s.last_seen_at > now() - make_interval(secs => sqlc.arg(idle_seconds)::double precision)
+  AND s.created_at > now() - make_interval(secs => sqlc.arg(ceiling_seconds)::double precision)
 ORDER BY s.last_seen_at DESC;
 
 -- name: CreateEnrollment :exec

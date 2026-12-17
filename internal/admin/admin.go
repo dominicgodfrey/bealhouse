@@ -81,32 +81,34 @@ var ErrNotConfigured = errors.New("admin: no site origin configured; the console
 
 const (
 	// SessionLifetime is how long a session survives without being used, and it
-	// rolls forward every time it is.
+	// rolls forward every time it is: the idle window.
 	//
-	// "Stay signed in" in practice: a phone opened even once a year never signs
-	// in again, and one that stopped being used — lost, sold, stolen and wiped
-	// — stops working on its own without anybody having to remember to revoke
-	// it. Indefinite with no floor at all would mean a session found on an old
-	// handset years later still worked.
-	SessionLifetime = 365 * 24 * time.Hour
+	// A month (SEC-7, decisions log). A phone in use stays signed in, and one
+	// that stopped being used — lost, sold, stolen and wiped, or a cookie
+	// copied off it — stops working on its own without anybody having to
+	// remember to revoke it. It was a year, which for a console that refunds
+	// money and shows every guest's details was a long time for a forgotten
+	// cookie to stay good.
+	SessionLifetime = 30 * 24 * time.Hour
 
 	// SessionCeiling is how long a session can live in total, however much it
 	// is used. The rolling expiry above is what lets a phone in weekly use
 	// stay signed in; this is what stops a cookie copied off one from working
 	// forever by being used often enough. Measured from when the session was
 	// opened, and enforced in the same statement that rolls the expiry
-	// forward, so the two cannot disagree.
+	// forward, so the two cannot disagree — and again where a session is
+	// looked up, so a row written under an older, longer policy answers to
+	// this one.
 	//
-	// A year, which with a year's rolling window means a phone signs in once
-	// a year whatever it did in between — one Face ID prompt, and a session
-	// that always has an end. The two constants are separate so the idle
-	// window can be shortened without the ceiling moving.
-	SessionCeiling = 365 * 24 * time.Hour
+	// Three months (SEC-7, decisions log): a phone in daily use asks for
+	// Face ID once a season. The two constants are separate so either can be
+	// changed without the other moving.
+	SessionCeiling = 90 * 24 * time.Hour
 
 	// touchInterval is how stale last_seen_at is allowed to get before the
 	// session row is written to. Without it the console writes a row per
 	// request; with it, the rolling expiry is still accurate to the hour, which
-	// is far finer than a year needs.
+	// is far finer than a month needs.
 	touchInterval = time.Hour
 
 	// EnrollmentLifetime is how long an enrollment token is good for.
@@ -305,6 +307,13 @@ type Identity struct {
 	// passkey has since been revoked, which leaves the session recognisable and
 	// already dead.
 	PasskeyID []byte
+
+	// Renewed says this request rolled the session's expiry forward, and
+	// ExpiresAt is the new one. The cookie has to be rolled with it, or the
+	// browser drops it at the MaxAge it was given at sign-in and the idle
+	// window is a fixed lifetime in practice. Zero when nothing rolled.
+	Renewed   bool
+	ExpiresAt time.Time
 }
 
 // account adapts a row to what the WebAuthn library expects of a user.

@@ -128,7 +128,7 @@ func contextWithIdentity(ctx context.Context, id admin.Identity) context.Context
 // says who the caller is, anywhere in the console, is the session cookie
 // resolved here — which is what stops one owner's console being pointed at
 // another account by editing a path.
-func requireAdmin(console *admin.Console) func(http.Handler) http.Handler {
+func requireAdmin(console *admin.Console, behindProxy bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if console == nil {
@@ -140,6 +140,14 @@ func requireAdmin(console *admin.Console) func(http.Handler) http.Handler {
 			if err != nil {
 				forbiddenAdmin(w)
 				return
+			}
+
+			// The session rolled forward, so the cookie rolls with it. Not on
+			// every request: the session is touched at most once an hour, and
+			// the cookie follows the row rather than the request.
+			if id.Renewed {
+				setCookie(w, r, behindProxy, sessionCookie, cookieValue(r, sessionCookie),
+					maxAgeUntil(id.ExpiresAt))
 			}
 
 			ctx := contextWithIdentity(r.Context(), id)
@@ -258,7 +266,7 @@ func mountAdmin(api chi.Router, d adminDeps, limit func(http.Handler) http.Handl
 		// costs.
 		ad.Group(func(up chi.Router) {
 			up.Use(uploadsAreSameSite)
-			up.Use(requireAdmin(d.console))
+			up.Use(requireAdmin(d.console, d.behindProxy))
 
 			if d.media == nil {
 				up.Post("/photos", mediaUnavailable)
@@ -269,7 +277,7 @@ func mountAdmin(api chi.Router, d adminDeps, limit func(http.Handler) http.Handl
 
 		ad.Group(func(in chi.Router) {
 			in.Use(sameSiteOnly)
-			in.Use(requireAdmin(d.console))
+			in.Use(requireAdmin(d.console, d.behindProxy))
 
 			in.Get("/me", adminMe(d))
 			in.Get("/devices", adminDevices(d))
@@ -500,8 +508,30 @@ func adminRevokeAllSessions(d adminDeps) http.HandlerFunc {
 // MaxAge matches the session's own expiry, so a browser that drops the cookie
 // and a server that refuses the row happen at roughly the same moment rather
 // than leaving a cookie that is sent for months after it stopped working.
+//
+// **The session the cookie held until now is ended first** (SEC-7). Signing in
+// again from a browser that already had a session replaces its cookie, and
+// the row behind the old one would otherwise stay live for the rest of its
+// window, with nothing that holds it but a copy taken earlier. Best effort: the
+// new session is already open, and failing the sign-in over the old one would
+// leave the owner with neither.
 func signIn(w http.ResponseWriter, r *http.Request, d adminDeps, s admin.Session) {
-	setCookie(w, r, d.behindProxy, sessionCookie, s.Token, int(time.Until(s.ExpiresAt).Seconds()))
+	if old := cookieValue(r, sessionCookie); old != "" && old != s.Token && d.console != nil {
+		if err := d.console.SignOut(r.Context(), old); err != nil {
+			logRequestError(r, err)
+		}
+	}
+	setCookie(w, r, d.behindProxy, sessionCookie, s.Token, maxAgeUntil(s.ExpiresAt))
+}
+
+// maxAgeUntil is a cookie's MaxAge for a session that ends at t. Never zero or
+// less, which net/http would write as "delete this cookie" on a session that
+// is still live for a few more seconds.
+func maxAgeUntil(t time.Time) int {
+	if secs := int(time.Until(t).Seconds()); secs > 0 {
+		return secs
+	}
+	return 1
 }
 
 // ceremonyFrom reads the in-progress ceremony's id.

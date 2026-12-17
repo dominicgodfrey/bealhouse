@@ -61,7 +61,11 @@ func (c *Console) Authenticate(ctx context.Context, token string) (Identity, err
 
 	hash := hashToken(token)
 
-	row, err := c.q.GetLiveSession(ctx, hash)
+	row, err := c.q.GetLiveSession(ctx, db.GetLiveSessionParams{
+		TokenHash:      hash,
+		IdleSeconds:    SessionLifetime.Seconds(),
+		CeilingSeconds: SessionCeiling.Seconds(),
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Identity{}, ErrDenied
 	}
@@ -69,20 +73,29 @@ func (c *Console) Authenticate(ctx context.Context, token string) (Identity, err
 		return Identity{}, fmt.Errorf("admin: loading the session: %w", err)
 	}
 
+	id := Identity{UserID: row.UserID, Name: row.Name, PasskeyID: row.PasskeyID}
+
 	if time.Since(row.LastSeenAt) > touchInterval {
 		// Best effort. A failure to roll the expiry forward is not a reason to
 		// refuse a request from a session that is demonstrably still valid; the
 		// worst case is that it expires on its original schedule.
-		if err := c.q.TouchSession(ctx, db.TouchSessionParams{
+		expires, err := c.q.TouchSession(ctx, db.TouchSessionParams{
 			TokenHash:       hash,
 			LifetimeSeconds: SessionLifetime.Seconds(),
 			CeilingSeconds:  SessionCeiling.Seconds(),
-		}); err != nil {
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			// Revoked or expired between the read and the write: this request
+			// was already let through, and the next one will not be.
+		case err != nil:
 			slog.Error("could not extend an admin session", "err", err)
+		default:
+			id.Renewed, id.ExpiresAt = true, expires
 		}
 	}
 
-	return Identity{UserID: row.UserID, Name: row.Name, PasskeyID: row.PasskeyID}, nil
+	return id, nil
 }
 
 // SignOut revokes one session.
@@ -134,7 +147,11 @@ type Device struct {
 
 // Devices lists the phones currently signed in.
 func (c *Console) Devices(ctx context.Context, userID int64, currentToken string) ([]Device, error) {
-	rows, err := c.q.ListLiveSessions(ctx, userID)
+	rows, err := c.q.ListLiveSessions(ctx, db.ListLiveSessionsParams{
+		UserID:         userID,
+		IdleSeconds:    SessionLifetime.Seconds(),
+		CeilingSeconds: SessionCeiling.Seconds(),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("admin: listing signed-in devices: %w", err)
 	}
@@ -197,7 +214,7 @@ var ErrLastPasskey = errors.New("admin: that is the only passkey; enrol another 
 //
 // **Both, in one transaction.** Removing the key while its session kept working
 // would be a revocation that revokes nothing — the lost phone stays inside the
-// console until the session ages out a year later.
+// console until the session ages out.
 func (c *Console) RevokePasskey(ctx context.Context, userID int64, passkeyID []byte) error {
 	tx, err := c.beginner.Begin(ctx)
 	if err != nil {
@@ -227,7 +244,7 @@ func (c *Console) RevokePasskey(ctx context.Context, userID int64, passkeyID []b
 	// SET NULL — which is what keeps a revoked phone's session readable in the
 	// device list instead of disappearing — so deleting first would blank the
 	// column and leave the revocation matching nothing. The lost handset would
-	// then stay signed in for the rest of its year.
+	// then stay signed in for the rest of its window.
 	if _, err := q.RevokeSessionsForPasskey(ctx, db.RevokeSessionsForPasskeyParams{
 		PasskeyID: passkeyID,
 		UserID:    userID,

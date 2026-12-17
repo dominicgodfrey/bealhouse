@@ -1072,12 +1072,18 @@ forwarded in a Referer.
 
 Four properties, each because the alternative has a specific hole:
 
-- **Sessions are rows, stored as SHA-256 of the cookie value.** Rolling 365 days
-  from last use, so a phone in weekly use never signs in again and a lost one
-  dies on its own, **and capped at `SessionCeiling` from sign-in however much
-  it is used**, so a cookie copied off a phone cannot be kept alive forever.
-  Both are applied in `TouchSession`'s one `LEAST(...)`. A stateless token
-  could not be revoked; that is the whole reason this is a table.
+- **Sessions are rows, stored as SHA-256 of the cookie value.** Rolling 30 days
+  from last use (`SessionLifetime`), so a phone in use stays signed in and a
+  lost one dies on its own, **and capped at 90 days from sign-in
+  (`SessionCeiling`) however much it is used**, so a cookie copied off a phone
+  cannot be kept alive forever *(SEC-7, decision #15 revised 2026-12; was a
+  year and a year)*. Both are applied in `TouchSession`'s one `LEAST(...)`,
+  **and checked again in `GetLiveSession`**, so a row written under an older,
+  longer policy answers to the current one. The cookie is rolled with the row
+  (`requireAdmin` rewrites it when `Identity.Renewed`); a cookie whose MaxAge
+  was fixed at sign-in would make the idle window a fixed lifetime. Signing in
+  again revokes the session the replaced cookie held. A stateless token could
+  not be revoked; that is the whole reason this is a table.
 - **An invitation is single use** — `UPDATE ... RETURNING`, so concurrent racers
   produce exactly one winner. Claimed at the *start* of the ceremony and released
   if it fails, so a mis-tapped Face ID does not burn it.
@@ -1089,7 +1095,7 @@ Four properties, each because the alternative has a specific hole:
 
 **Revoke sessions *before* deleting the passkey.** `user_sessions.passkey_id` is
 `ON DELETE SET NULL`, so deleting first blanks the column and the revocation
-matches nothing — the lost handset then stays signed in for the rest of its year.
+matches nothing — the lost handset then stays signed in for the rest of its window.
 `TestRevokingAPasskeySignsThatPhoneOut` caught exactly this; leave it in place.
 
 **Cookies are `HttpOnly`, `SameSite=Strict`, `Path=/api/admin`,** and `Secure`
