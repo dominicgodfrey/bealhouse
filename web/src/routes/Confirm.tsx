@@ -191,10 +191,23 @@ function ConfirmForm({
             </p>
           </div>
 
+          {/* What is taken today and when the rest follows, before the box
+              that agrees to the deposit terms rather than only after the
+              room is held (WALK-1). The same panel the hold page shows. */}
           <PriceBreakdown
             quote={room.quote}
             nightlyCents={room.nightlyCents}
             checkin={stay.checkin}
+            payment={
+              room.chargeNowCents
+                ? {
+                    status: 'pending',
+                    chargeNowCents: room.chargeNowCents,
+                    balanceChargeOn: room.balanceChargeOn,
+                    paidCents: 0,
+                  }
+                : undefined
+            }
           />
         </section>
 
