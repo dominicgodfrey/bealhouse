@@ -171,6 +171,11 @@ CI is `.github/workflows/ci.yml`: gofmt, vet, a check that `internal/db/gen`
 matches the SQL, and the full suite against a real Postgres on every push —
 **under `-race`**, which is the one place it runs, since this machine has no C
 compiler. The 100× concurrency suite is nightly, or `workflow_dispatch`.
+The browser suite is a job of its own *(pass 7, P7-TESTS-4)*, beside the Go
+one on a fresh database rather than after it on the one the Go suite has just
+used; on a failure its traces and screenshots are the `playwright-results`
+artifact. The Go suite runs with `-shuffle=on`: a failure prints the seed, and
+`-shuffle=<seed>` replays that order.
 
 ## After editing SQL
 

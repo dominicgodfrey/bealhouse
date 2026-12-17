@@ -9,9 +9,16 @@ on:
     # 05:00 UTC, for the stress job below.
     - cron: "0 5 * * *"
 
+# Nothing here writes to the repository or anything else on GitHub.
+permissions:
+  contents: read
+
 # A second push to the same branch makes the first run's answer irrelevant.
+# The event is in the group so that a push to the default branch does not
+# cancel the nightly stress run, which runs on the same ref and takes far
+# longer than anything a push starts.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -20,6 +27,9 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # A run that hangs (a deadlock between packages, a test waiting on a lock
+    # nobody releases) is stopped here rather than after GitHub's six hours.
+    timeout-minutes: 25
 
     # A real Postgres, because that is what the suite tests against. The
     # guarantees this project rests on — the exclusion constraint, the GiST
@@ -102,31 +112,97 @@ jobs:
         # so this runner is the only place the suite can be run under the
         # detector at all — which is worth the slower run on a project whose
         # hardest properties are about concurrency.
-        run: go test -race -count=1 ./...
+        #
+        # -shuffle so that a test leaning on the one before it is found here
+        # rather than by whoever next adds a test; the seed is printed, and
+        # -shuffle=<seed> replays the order.
+        run: go test -race -count=1 -shuffle=on ./...
+
+  # The browser suite, in a job of its own: it runs beside go test rather than
+  # after it, on a database nothing else has touched. It is still the less
+  # specific signal (a broken exclusion constraint should be reported by the
+  # test named after it, not by a browser failing to find a heading), and the
+  # test job reports that one at the same time.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: bealhouse
+          POSTGRES_PASSWORD: bealhouse
+          POSTGRES_DB: bealhouse
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bealhouse -d bealhouse"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the SPA
+        # The server the suite starts embeds it.
+        run: cd web && npm ci --no-fund --no-audit && npm run build
+
+      - name: Migrate and seed
+        # As the test job does, with the same check: the booking journey needs
+        # the rooms and their prices.
+        run: |
+          go run ./cmd/server migrate up
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/db/seed/rooms.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/db/seed/rates.sql
+          psql "$DATABASE_URL" -tAc 'SELECT count(*) FROM rooms' | grep -qx 7 \
+            || { echo "the seed did not load"; exit 1; }
+
+      - name: Which Playwright
+        id: playwright
+        run: echo "version=$(cd web && node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the browser between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
       - name: Install a browser
         # Chromium only. The suite asserts the SPA joins up and that the head
         # the Go server writes reaches the document; none of that is
         # engine-specific, and three browsers would be three downloads to prove
-        # the same thing.
+        # the same thing. --with-deps installs the system libraries every time;
+        # the browser itself comes from the cache above when it can.
         run: cd web && npx playwright install --with-deps chromium
 
       - name: End-to-end
-        # After go test, because it is the slower and less specific signal: a
-        # broken exclusion constraint should be reported by the test named after
-        # it, not by a browser failing to find a heading.
-        #
         # It books real rooms in this job's database, in its own stretch of the
-        # calendar — see web/e2e/support/window.ts.
+        # calendar — see web/e2e/support/window.ts. The `go run` that the
+        # suite starts compiled in the migrate step above, so it starts from a
+        # warm cache well inside the suite's three-minute wait for the server.
         run: cd web && npx playwright test
 
       - name: Keep what a failure left behind
+        # The trace and screenshot of each failed test, which
+        # playwright.config.ts keeps on failure, in test-results/. The CI
+        # reporters write no HTML report, so that is all there is.
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
-          path: web/playwright-report/
+          name: playwright-results
+          path: web/test-results/
           retention-days: 7
+          if-no-files-found: ignore
 
   # Every request the server makes to Stripe, sent by the real adapter to
   # stripe-mock, which validates it against Stripe's own OpenAPI spec. No keys
@@ -136,6 +212,7 @@ jobs:
   # newer API and fails requests that are right for this one.
   stripemock:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     services:
       stripemock:
@@ -163,6 +240,8 @@ jobs:
   stress:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    # go test stops itself at 30 minutes; this is the backstop behind it.
+    timeout-minutes: 40
 
     services:
       postgres:
@@ -184,9 +263,14 @@ jobs:
           cache-dependency-path: go.sum
 
       - run: go run ./cmd/server migrate up
-      - run: |
+      - name: Seed
+        # With the test job's check, so a seed that did not load fails here
+        # rather than after half an hour of tests that cannot find a room.
+        run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/db/seed/rooms.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/db/seed/rates.sql
+          psql "$DATABASE_URL" -tAc 'SELECT count(*) FROM rooms' | grep -qx 7 \
+            || { echo "the seed did not load"; exit 1; }
 
       - name: Concurrency, 100 times
         # These found the real deadlock that shaped occupancy.Create. Firing 16
