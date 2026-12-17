@@ -844,12 +844,12 @@ func (o *Ops) SubmitInquiry(ctx context.Context, in NewInquiry) error {
 
 		// No email here, and that is not an oversight: an inquiry has always
 		// landed in a list the owner reads, and adding a notification is the
-		// change asked for. The message names who wrote and nothing they said —
-		// a push payload travels through a service the inn does not run, and
-		// the console is one tap away with the whole of it.
+		// change asked for. The message names neither who wrote nor what they
+		// said: it is read off the lock screen by whoever is near the phone,
+		// and the console is one tap away with the whole of it.
 		return push.Queue(ctx, q, push.Notification{
 			Title: "New " + what,
-			Body:  name + " has been in touch",
+			Body:  "Someone has written in through the website",
 			URL:   "/admin/inquiries",
 			Tag:   fmt.Sprintf("inquiry-%d", row.ID),
 		})

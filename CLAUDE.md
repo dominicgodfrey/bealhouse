@@ -1047,7 +1047,9 @@ in `web/public/sw.js`, and `push_subscriptions` (migration 00023).
   through to, and a `Tag` that collapses supersessions — distinct per booking
   code rather than per kind, because two bookings are two things to see.
   Anything richer would be a second read model to keep in step with the console
-  that is one tap away.
+  that is one tap away. **It names no guest** *(2026-12)*: it is read off the
+  lock screen by whoever is near the phone, so it gives the dates and the
+  money, or that somebody wrote in, and the console it opens gives the name.
 - **`bealhouse vapid` mints the pair, and both halves are required together.**
   Half a pair is an error in the log and treated as none. Generating a new pair
   **turns every phone off** — each has to subscribe again — which is why the keys

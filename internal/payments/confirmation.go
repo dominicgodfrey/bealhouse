@@ -153,10 +153,14 @@ func confirmationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaym
 	// separate ways of hearing the same thing — an inn with notifications on
 	// and no owner address configured should still get the tap — and tying push
 	// to an email setting is how it would silently never fire.
+	//
+	// The stay and the money, and not the guest's name: a notification is read
+	// off the lock screen by whoever is near the phone, and the console it
+	// opens has the rest.
 	if err := push.Queue(ctx, q, push.Notification{
 		Title: "New booking",
-		Body: fmt.Sprintf("%s · %s → %s · %s",
-			b.GuestName, email.Day(b.Checkin.Time), email.Day(b.Checkout.Time),
+		Body: fmt.Sprintf("%s → %s · %s",
+			email.Day(b.Checkin.Time), email.Day(b.Checkout.Time),
 			email.Money(b.TotalCents)),
 		URL: "/admin/bookings/" + b.Code,
 		Tag: b.Code,

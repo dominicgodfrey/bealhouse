@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -983,5 +984,37 @@ func TestAPartySizeTooLargeToStoreIsRefused(t *testing.T) {
 	}
 	if rows != 0 {
 		t.Errorf("%d inquiries stored with a party size that does not fit, want none", rows)
+	}
+}
+
+// The notification about an inquiry is read off the owner's lock screen by
+// whoever is near the phone, so it says that somebody wrote and not who.
+func TestAnInquiryNotificationNamesNobody(t *testing.T) {
+	o, tx := ops(t)
+	ctx := context.Background()
+
+	if err := o.SubmitInquiry(ctx, console.NewInquiry{
+		Name:    "Grace Hopper",
+		Email:   "lock-screen@example.test",
+		Message: "a rehearsal dinner",
+	}); err != nil {
+		t.Fatalf("submitting: %v", err)
+	}
+
+	var id int64
+	if err := tx.QueryRow(ctx,
+		"SELECT id FROM event_inquiries WHERE email = 'lock-screen@example.test'").Scan(&id); err != nil {
+		t.Fatalf("finding the inquiry: %v", err)
+	}
+	var title, body string
+	if err := tx.QueryRow(ctx,
+		"SELECT payload->>'title', payload->>'body' FROM jobs WHERE kind = 'push.send' AND payload->>'tag' = $1",
+		fmt.Sprintf("inquiry-%d", id)).Scan(&title, &body); err != nil {
+		t.Fatalf("reading the notification: %v", err)
+	}
+	for _, part := range []string{"Grace", "Hopper", "lock-screen@", "rehearsal"} {
+		if strings.Contains(title+" "+body, part) {
+			t.Errorf("the notification shows %q on the lock screen: %q / %q", part, title, body)
+		}
 	}
 }
