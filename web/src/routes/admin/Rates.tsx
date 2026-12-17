@@ -18,6 +18,7 @@ import {
   Aside,
   Button,
   Card,
+  ConfirmButton,
   Empty,
   Field,
   Input,
@@ -376,7 +377,6 @@ function Diff({ change }: { change: RateChange }) {
 
 function DeleteSeason({ id, name, onDone }: { id: number; name: string; onDone: () => void }) {
   const { refresh } = useConsole()
-  const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
@@ -395,21 +395,15 @@ function DeleteSeason({ id, name, onDone }: { id: number; name: string; onDone: 
   return (
     <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3">
       {error && <ErrorNote error={error} />}
-      {confirming ? (
-        <>
-          <p className="text-sm text-neutral-600">
-            Any night only this season covers loses its price, and guests can no longer book it.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button kind="danger" onClick={submit} disabled={working}>
-              {working ? 'Deleting…' : `Delete ${name || 'this season'}`}
-            </Button>
-            <Button onClick={() => setConfirming(false)}>Keep it</Button>
-          </div>
-        </>
-      ) : (
-        <Button onClick={() => setConfirming(true)}>Delete this season</Button>
-      )}
+      <ConfirmButton
+        confirm={`Delete ${name || 'this season'}`}
+        consequence="Any night only this season covers loses its price, and guests can no longer book it."
+        working={working}
+        workingLabel="Deleting…"
+        onConfirm={submit}
+      >
+        Delete this season
+      </ConfirmButton>
     </div>
   )
 }

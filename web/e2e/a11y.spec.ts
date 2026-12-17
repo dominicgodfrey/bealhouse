@@ -275,18 +275,19 @@ async function focused(page: Page): Promise<string> {
  * the way back returns it to the button that asked.
  */
 test('a confirmation keeps the focus on its own buttons', async ({ browser, baseURL }) => {
-  const steps: [string, boolean, string, string, string?][] = [
-    // [path, console, ask, keep, prepare]
+  const steps: [string, boolean, string, string, ((page: Page) => Promise<void>)?][] = [
+    // [path, console, ask, keep, what to do first]
     [`/booking/${booked.code}?t=${encodeURIComponent(booked.token)}`, false, 'Cancel this booking', 'Keep my booking'],
     [`/admin/bookings/${booked.code}`, true, 'Cancel this stay', 'Keep the booking'],
-    [`/admin/bookings/${booked.code}`, true, 'Send this back', 'Not now', '10'],
+    [`/admin/bookings/${booked.code}`, true, 'Send this back', 'Not now', (page) => page.getByLabel('How much?').fill('10')],
     ['/admin/account', true, 'Sign out every phone', 'Cancel'],
+    ['/admin/rates', true, 'Delete this season', 'Keep it', (page) => page.getByRole('button', { name: 'Edit' }).first().click()],
   ]
-  for (const [path, signedIn, ask, keep, amount] of steps) {
+  for (const [path, signedIn, ask, keep, prepare] of steps) {
     const page = await visit(browser, baseURL!, WIDTHS[1], { console: signedIn })
     await page.goto(path)
     await settle(page)
-    if (amount) await page.getByLabel('How much?').fill(amount)
+    await prepare?.(page)
 
     await pressEnterOn(page, ask)
     await expect.poll(() => focused(page), `${path}: after "${ask}"`).toBe(keep)
