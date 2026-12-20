@@ -12,6 +12,7 @@ import (
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
+	"bealhouse/internal/stay"
 )
 
 // CheckoutJobKind is the durable job that sends the departure-morning email.
@@ -118,8 +119,8 @@ func remindOne(
 	// Total less gross collected, like the console's figure: a refund (a
 	// goodwill gesture, a second payment sent back) never makes a stay owed.
 	var owed string
-	if d.AmountPaidCents < d.TotalCents {
-		owed = email.Money(d.TotalCents - d.AmountPaidCents)
+	if left := stay.Remaining(d.TotalCents, d.AmountPaidCents); left > 0 {
+		owed = email.Money(left)
 	}
 
 	if err := email.Queue(ctx, q, email.Envelope{

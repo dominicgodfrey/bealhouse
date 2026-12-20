@@ -202,6 +202,7 @@ function ConfirmForm({
                     chargeNowCents: room.chargeNowCents,
                     balanceChargeOn: room.balanceChargeOn,
                     paidCents: 0,
+                    outstandingCents: room.quote.totalCents,
                   }
                 : undefined
             }

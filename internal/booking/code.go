@@ -6,16 +6,18 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"bealhouse/internal/stay"
 )
 
-// The statuses a booking can hold, matching the CHECK constraint on the column.
-// Step 3 only ever writes StatusPending; payment, cancellation and expiry
-// arrive with steps 4 and 5.
+// The statuses a booking can hold. They are defined once, in package stay,
+// which every package can import; these names are kept so existing callers read
+// as they did.
 const (
-	StatusPending   = "pending"
-	StatusConfirmed = "confirmed"
-	StatusCancelled = "cancelled"
-	StatusExpired   = "expired"
+	StatusPending   = stay.Pending
+	StatusConfirmed = stay.Confirmed
+	StatusCancelled = stay.Cancelled
+	StatusExpired   = stay.Expired
 )
 
 // codeAlphabet omits I, O, 0 and 1. A guest reads this code out over the phone

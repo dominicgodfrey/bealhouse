@@ -16,6 +16,7 @@ import (
 
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/jobs"
+	"bealhouse/internal/stay"
 )
 
 // JobKind is the durable job that renders and sends one message.
@@ -131,7 +132,7 @@ func (r *Renderer) stayOff(ctx context.Context, code string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("email: checking booking %s is still on: %w", code, err)
 	}
-	return b.Status == "cancelled" || b.Status == "expired", nil
+	return !stay.IsLive(b.Status), nil
 }
 
 // RefundStatus is how the sender learns whether a refund a message announces

@@ -28,9 +28,16 @@ export function addDays(date: string, days: number): string {
   return iso(utc(date) + days * DAY_MS)
 }
 
+/**
+ * The same day some months on, held to the end of a shorter month: Nov 30 plus
+ * three months is Feb 28 (or 29), not Mar 2. The same rule as civil.AddMonths
+ * on the server, so the screen and the server agree on a date like the
+ * booking-ahead limit.
+ */
 export function addMonths(date: string, months: number): string {
   const [y, m, d] = date.split('-').map(Number)
-  return iso(Date.UTC(y, m - 1 + months, d))
+  const lastOfTarget = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate()
+  return iso(Date.UTC(y, m - 1 + months, Math.min(d, lastOfTarget)))
 }
 
 /** Nights in a half-open [checkin, checkout) stay. */

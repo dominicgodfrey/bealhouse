@@ -311,6 +311,15 @@ WHERE id = sqlc.arg(id);
 
 -- The T-7 charge was declined. The stay stays confirmed — the guest is still
 -- arriving — and the owner gets an unmissable flag instead.
+-- The T-7 charge was accepted and is still settling: a bank debit. The scan
+-- leaves the stay alone from now on, so it never starts a second debit for the
+-- same balance once the first one's idempotency key has lapsed (00033).
+-- name: MarkBalanceChargeSettling :exec
+UPDATE bookings
+SET balance_charge_settling_at = coalesce(balance_charge_settling_at, now()),
+    updated_at                 = now()
+WHERE code = sqlc.arg(code);
+
 -- name: MarkBalanceChargeFailed :exec
 UPDATE bookings
 SET balance_charge_failed_at = now(),
@@ -370,4 +379,5 @@ WHERE b.status = 'confirmed'
   AND b.balance_charge_at <= sqlc.arg(on_date)
   AND b.amount_paid_cents < b.total_cents
   AND b.balance_charge_failed_at IS NULL
+  AND b.balance_charge_settling_at IS NULL
 ORDER BY b.balance_charge_at, b.id;

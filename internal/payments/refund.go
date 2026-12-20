@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -58,7 +59,15 @@ type refundPayload struct {
 // so one shared name is enough to tell its finished slices from a retry's.
 const legacyRequest = "legacy"
 
-// QueueRefund schedules the money going back. Zero means everything still held.
+// ErrNoRefundAmount refuses a refund of zero or less. A zero amount used to mean
+// "everything still held" all the way down to the job, so a caller whose
+// computed refund rounded to nothing would have returned the whole stay's
+// money. Returning everything is now its own call, queueFullRefund, and an
+// amount has to be an amount.
+var ErrNoRefundAmount = errors.New("payments: a refund needs an amount above zero")
+
+// QueueRefund schedules the money going back. The amount must be above zero
+// (ErrNoRefundAmount); queueFullRefund is the one way to return everything.
 //
 // Called inside the transaction that decided it — the cancellation — so a stay
 // that was cancelled without a refund queued behind it is not a state this
@@ -85,6 +94,9 @@ func QueueRefund(ctx context.Context, q *db.Queries, code string, amountCents in
 // The name is kept apart from the ones newRefundRequest makes, so no caller's
 // choice can ever land on a request this package named itself.
 func QueueManualRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, name string) error {
+	if amountCents <= 0 {
+		return ErrNoRefundAmount
+	}
 	if name == "" {
 		return queueRefund(ctx, q, code, amountCents, "", true)
 	}
@@ -110,11 +122,26 @@ func namedRequest(name string) string { return "named-" + name }
 // queueRefund is QueueRefund taking the money from one payment first, and
 // telling the guest once it is sent when announce is set.
 func queueRefund(ctx context.Context, q *db.Queries, code string, amountCents int64, from string, announce bool) error {
+	if amountCents <= 0 {
+		return ErrNoRefundAmount
+	}
 	request, err := newRefundRequest()
 	if err != nil {
 		return err
 	}
 	return queueRefundAs(ctx, q, code, amountCents, from, request, announce)
+}
+
+// queueFullRefund schedules everything still held going back, worked out from
+// the ledger when the job runs so a payment that lands in between is included.
+// It is the penalty-free path of decision #24: the inn could not honour the
+// stay. On the wire it is the zero amount the job has always read as "all".
+func queueFullRefund(ctx context.Context, q *db.Queries, code string) error {
+	request, err := newRefundRequest()
+	if err != nil {
+		return err
+	}
+	return queueRefundAs(ctx, q, code, 0, "", request, false)
 }
 
 // queueRefundAs queues one refund request under the name given.

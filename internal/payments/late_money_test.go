@@ -36,3 +36,25 @@ func TestABalanceStillSettlingIsNeitherCollectedNorRefused(t *testing.T) {
 		t.Errorf("%d refusal notices for a charge that has not failed", len(got))
 	}
 }
+
+// BD-1. A bank debit settles over days and the charge's idempotency key lasts
+// about one, so a stay still settling must drop out of the scan. Otherwise a
+// later scan, after the key lapsed, would start a second debit for the same
+// balance.
+func TestABalanceStillSettlingIsNotChargedAgain(t *testing.T) {
+	ctx, q, tx := setup(t)
+	code, _, _ := dueForCharge(t, ctx, tx)
+
+	settling := &offSession{err: fmt.Errorf("%w: processing on pi_settling", ErrProcessing)}
+	if _, err := chargeBalances(ctx, q, tx, settling, day(0), "owner@example.com"); err != nil {
+		t.Fatalf("first scan: %v", err)
+	}
+	calls := len(settling.seen)
+
+	if _, err := chargeBalances(ctx, q, tx, settling, day(2), "owner@example.com"); err != nil {
+		t.Fatalf("a later scan: %v", err)
+	}
+	if len(settling.seen) != calls {
+		t.Errorf("a later scan charged %s again while its first debit was still settling", code)
+	}
+}

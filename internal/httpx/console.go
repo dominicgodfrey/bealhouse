@@ -263,13 +263,18 @@ func consoleRefund(ops *console.Ops) http.HandlerFunc {
 			// owner confirmed it, so pressing again after a lost answer is
 			// the same refund rather than a second one (P3-OWNER-2).
 			RequestID string `json:"requestId"`
+
+			// RefundableCents is what the screen showed as left to refund.
+			// When it no longer matches, someone else refunded in between and
+			// this one is refused rather than sent on top (console.RefundAsShown).
+			RefundableCents *int64 `json:"refundableCents"`
 		}
 		if err := decodeBody(w, r, &body); err != nil {
 			consoleError(w, r, err)
 			return
 		}
 
-		if err := ops.RefundOnce(r.Context(), chi.URLParam(r, "code"), body.AmountCents, body.RequestID); err != nil {
+		if err := ops.RefundAsShown(r.Context(), chi.URLParam(r, "code"), body.AmountCents, body.RequestID, body.RefundableCents); err != nil {
 			consoleError(w, r, err)
 			return
 		}

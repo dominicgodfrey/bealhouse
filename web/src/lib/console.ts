@@ -114,6 +114,8 @@ export type BookingDetail = {
   holdExpiresAt?: string
   /** What a manual refund can still send: collected, less what has gone back or is queued to. */
   refundableCents: number
+  /** Whether the rest of the money can be taken now (server rule stay.Collectable). */
+  collectable: boolean
 }
 
 export type BookingFilter = {
@@ -166,10 +168,17 @@ export function cancelStay(code: string, refundCents?: number): Promise<RefundQu
  * confirms the amount and sends the same one if they press again, so a retry
  * after an answer that never arrived is the same refund, not a second one.
  */
-export function refundStay(code: string, amountCents: number, requestId: string): Promise<void> {
+export function refundStay(
+  code: string,
+  amountCents: number,
+  requestId: string,
+  refundableCents: number,
+): Promise<void> {
   return request<void>(`/api/admin/bookings/${encodeURIComponent(code)}/refund`, {
     method: 'POST',
-    body: JSON.stringify({ amountCents, requestId }),
+    // The figure the screen showed as left: if another device refunded in
+    // between, the server refuses this one instead of sending both.
+    body: JSON.stringify({ amountCents, requestId, refundableCents }),
   })
 }
 

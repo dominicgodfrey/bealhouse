@@ -27,6 +27,7 @@ import (
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/occupancy"
 	"bealhouse/internal/pricing"
+	"bealhouse/internal/stay"
 )
 
 var (
@@ -215,6 +216,11 @@ type Booking struct {
 	// the stay holds.
 	PaidCents int64 `json:"paidCents"`
 
+	// OutstandingCents is what the stay still owes, by stay.Owed: the same
+	// figure the console, the emails and the PDF show. The page displays it and
+	// does not work it out again.
+	OutstandingCents int64 `json:"outstandingCents"`
+
 	// BalanceRefused is a scheduled balance charge the card refused, with the
 	// money still outstanding. Only the signed manage link carries it.
 	BalanceRefused bool `json:"balanceRefused,omitempty"`
@@ -402,7 +408,8 @@ func Get(ctx context.Context, q *db.Queries, code string) (Booking, error) {
 		out.BalanceChargeOn = row.BalanceChargeAt.Time.Format(time.DateOnly)
 	}
 	out.PaidCents = min(row.AmountPaidCents, row.TotalCents)
-	out.BalanceRefused = row.BalanceChargeFailedAt.Valid && out.PaidCents < row.TotalCents
+	out.OutstandingCents = stay.Owed(row.Status, row.TotalCents, row.AmountPaidCents)
+	out.BalanceRefused = row.BalanceChargeFailedAt.Valid && stay.Remaining(row.TotalCents, row.AmountPaidCents) > 0
 	if row.HoldExpiresAt.Valid {
 		expires := row.HoldExpiresAt.Time
 		out.HoldExpiresAt = &expires

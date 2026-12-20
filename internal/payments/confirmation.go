@@ -14,6 +14,7 @@ import (
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
 	"bealhouse/internal/push"
+	"bealhouse/internal/stay"
 )
 
 // manageLinkGraceDays is how long after checkout the manage link keeps working.
@@ -115,7 +116,7 @@ func confirmationMail(ctx context.Context, q *db.Queries, b db.GetBookingForPaym
 	// not say. Nothing changes for a stay booked on the website: a deposit
 	// leaves an outstanding balance and a charge date, and a short-notice stay
 	// leaves neither.
-	if outstanding := b.TotalCents - paidSoFar; outstanding > 0 {
+	if outstanding := stay.Remaining(b.TotalCents, paidSoFar); outstanding > 0 {
 		confirmation.BalanceDue = email.Money(outstanding)
 	}
 	if b.BalanceChargeAt.Valid {
@@ -229,7 +230,7 @@ func balanceFailed(ctx context.Context, q *db.Queries, b db.GetBookingForPayment
 			// What is left, not the snapshotted balance: if a partial payment
 			// landed at some point, the remainder is the honest figure to ask
 			// a guest to settle.
-			Outstanding: email.Money(b.TotalCents - b.AmountPaidCents),
+			Outstanding: email.Money(stay.Remaining(b.TotalCents, b.AmountPaidCents)),
 			Checkin:     email.Day(b.Checkin.Time),
 			Checkout:    email.Day(b.Checkout.Time),
 		},

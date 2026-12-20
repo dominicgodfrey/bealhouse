@@ -12,6 +12,7 @@ import (
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/pdf"
+	"bealhouse/internal/stay"
 )
 
 // confirmationPDF serves GET /api/bookings/{code}/confirmation.pdf.
@@ -77,8 +78,9 @@ func confirmationPDF(q *db.Queries, links *booking.Links) http.HandlerFunc {
 
 // confirmationFor assembles the document from the two rows that describe a stay.
 //
-// Nothing here computes money. Every figure is the snapshot taken when the guest
-// booked, so the document, the email and the page can never disagree.
+// Nothing here does money arithmetic of its own. Every price is the snapshot
+// taken when the guest booked, and what is still owed comes from stay.Owed, the
+// same rule the console and the emails use, so they can never disagree.
 func confirmationFor(b booking.Booking, paid db.GetBookingForPaymentRow) pdf.Confirmation {
 	out := pdf.Confirmation{
 		Code:           b.Code,
@@ -120,7 +122,8 @@ func confirmationFor(b booking.Booking, paid db.GetBookingForPaymentRow) pdf.Con
 	// What is left, not the snapshotted balance: if the T-7 charge has already
 	// landed, this is zero and the document says paid in full. A charge the
 	// card refused is not coming, so it has no date either.
-	if outstanding := b.Quote.TotalCents - b.PaidCents; outstanding > 0 {
+	// An expired hold owes nothing either, as on the console (stay.Owed).
+	if outstanding := stay.Owed(b.Status, b.Quote.TotalCents, b.PaidCents); outstanding > 0 {
 		out.BalanceCents = outstanding
 		out.BalanceRefused = b.BalanceRefused
 		if paid.BalanceChargeAt.Valid && !b.BalanceRefused {

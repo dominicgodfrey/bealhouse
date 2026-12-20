@@ -41,7 +41,8 @@ type Booking struct {
 	// The name this booking was made with. NULL on bookings made before 00029, which read guests.name.
 	GuestName *string
 	// The telephone number this booking was made with. NULL on bookings made before 00029, which read guests.phone.
-	GuestPhone *string
+	GuestPhone              *string
+	BalanceChargeSettlingAt pgtype.Timestamptz
 }
 
 type BookingRoom struct {

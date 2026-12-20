@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { fetchSettings, saveSettings, type Settings } from '../../lib/console'
+import { percentToRate, rateToPercent } from '../../lib/money'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import {
@@ -126,8 +127,8 @@ export function SettingsScreen() {
                   <NumberText
                     trail="%"
                     value={draft.taxRateScaled}
-                    format={percent}
-                    parse={scaled}
+                    format={rateToPercent}
+                    parse={percentToRate}
                     onValue={(value) => set('taxRateScaled', value)}
                   />
                 </Field>
@@ -138,8 +139,8 @@ export function SettingsScreen() {
                   <NumberText
                     trail="%"
                     value={draft.refundProcessingRateScaled}
-                    format={percent}
-                    parse={scaled}
+                    format={rateToPercent}
+                    parse={percentToRate}
                     onValue={(value) => set('refundProcessingRateScaled', value)}
                   />
                 </Field>
@@ -211,18 +212,3 @@ export function SettingsScreen() {
   )
 }
 
-/**
- * Hundred-thousandths to a percentage and back.
- *
- * 8500 is 8.5%. The scaled integer is what crosses the wire and what the
- * database stores; the percentage exists only inside these two functions and the
- * box between them.
- */
-function percent(scaledRate: number): string {
-  return String(scaledRate / 1000)
-}
-
-function scaled(value: string): number {
-  const parsed = Number.parseFloat(value.replace(/[^0-9.]/g, ''))
-  return Number.isFinite(parsed) ? Math.round(parsed * 1000) : 0
-}

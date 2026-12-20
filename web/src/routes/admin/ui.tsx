@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { ApiError } from '../../lib/api'
-import { formatCents } from '../../lib/money'
+import { centsToInput, formatCents, inputToCents } from '../../lib/money'
 import { formatDay, formatStay } from '../../lib/dates'
 import type { BookingStatus, Stay } from '../../lib/console'
 import { ErrorNote } from '../../components/Layout'
@@ -342,21 +342,9 @@ export function Money({ cents }: { cents: number }) {
   return <>{formatCents(cents)}</>
 }
 
-/**
- * Cents as an editable dollars field.
- *
- * The conversion happens here and nowhere else, so no screen is tempted to keep
- * a price as a float between the box and the wire. An empty box is zero, which
- * is the same thing every price in this schema treats as "no price".
- */
-function centsToInput(cents: number): string {
-  return cents === 0 ? '' : (cents / 100).toFixed(2)
-}
-
-export function inputToCents(value: string): number {
-  const parsed = Number.parseFloat(value.replace(/[^0-9.]/g, ''))
-  return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0
-}
+// The dollars-to-cents conversion lives in lib/money.ts, the only copy, and is
+// re-exported for the screens that import it from here.
+export { inputToCents } from '../../lib/money'
 
 /**
  * A number the owner types as text: a price, a percentage.

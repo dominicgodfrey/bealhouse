@@ -42,6 +42,7 @@ import (
 	"bealhouse/internal/email"
 	"bealhouse/internal/occupancy"
 	"bealhouse/internal/push"
+	"bealhouse/internal/stay"
 )
 
 // The kinds of movement the ledger records, matching the CHECK on payments.kind.
@@ -578,7 +579,7 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 // room they have given up.
 func stillOwed(b db.GetBookingForPaymentRow) bool {
 	return b.Status == booking.StatusConfirmed &&
-		b.AmountPaidCents < b.TotalCents &&
+		stay.Remaining(b.TotalCents, b.AmountPaidCents) > 0 &&
 		!b.BalanceChargeFailedAt.Valid
 }
 
@@ -598,7 +599,7 @@ func flagRefusedBalance(ctx context.Context, q *db.Queries, b db.GetBookingForPa
 		return err
 	}
 
-	outstanding := email.Money(b.TotalCents - b.AmountPaidCents)
+	outstanding := email.Money(stay.Remaining(b.TotalCents, b.AmountPaidCents))
 	if err := push.Queue(ctx, q, push.Notification{
 		Title: "Balance refused",
 		// No guest name on the lock screen; see confirmation.go.
@@ -860,9 +861,9 @@ func refundDue(
 	// — the inn could not honour the stay (decision #24).
 	owed := b.AmountPaidCents + justPaid
 
-	// Zero: this path returns everything, so the job works the figure out from
-	// the ledger when it runs and cannot be wrong about a payment that landed in
-	// between.
+	// This path returns everything (queueFullRefund below), so the job works
+	// the figure out from the ledger when it runs and cannot be wrong about a
+	// payment that landed in between.
 	target := int64(0)
 
 	// Unless the stay was already cancelled before this money arrived. That is
@@ -882,9 +883,18 @@ func refundDue(
 		owed, target, from, why = justPaid, justPaid, intentID, paidAfterCancelling
 	}
 
-	// Not announced on its own: the letter below names it.
-	if err := queueRefund(ctx, q, b.Code, target, from, false); err != nil {
-		return Result{}, err
+	// Not announced on its own: the letter below names it. The room-lost
+	// path returns everything held; the paid-after-cancelling path returns
+	// only this payment, and a payment of nothing has nothing to return.
+	switch {
+	case why == roomLost:
+		if err := queueFullRefund(ctx, q, b.Code); err != nil {
+			return Result{}, err
+		}
+	case target > 0:
+		if err := queueRefund(ctx, q, b.Code, target, from, false); err != nil {
+			return Result{}, err
+		}
 	}
 
 	// The one message for this cancellation, naming the whole amount. Queued in
@@ -1029,7 +1039,7 @@ func DueForBalanceCharge(ctx context.Context, q *db.Queries, on time.Time) ([]Du
 			// What is left rather than the snapshotted balance: if the deposit
 			// failed and was retried, or the guest was charged in part, the
 			// remainder is the honest number to collect.
-			AmountCents:     r.TotalCents - r.AmountPaidCents,
+			AmountCents:     stay.Remaining(r.TotalCents, r.AmountPaidCents),
 			GuestEmail:      r.GuestEmail,
 			GuestName:       r.GuestName,
 			ChargeOn:        r.BalanceChargeAt.Time,

@@ -9,6 +9,7 @@ import (
 
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
+	"bealhouse/internal/stay"
 )
 
 // ChargeJobKind is the durable job that takes decision #6's T-7 balance.
@@ -94,7 +95,7 @@ func chargeBalances(
 		if !stillOwed(now) {
 			continue
 		}
-		d.AmountCents = now.TotalCents - now.AmountPaidCents
+		d.AmountCents = stay.Remaining(now.TotalCents, now.AmountPaidCents)
 
 		charged, err := chargeOne(ctx, beginner, gw, d, ownerEmail)
 		if err != nil {
@@ -165,10 +166,16 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due, ownerE
 		return false, nil
 	}
 	if errors.Is(err, ErrProcessing) {
-		// Accepted and not yet taken. Nothing is recorded either way: the
-		// webhook reports the money when it settles, or the failure when it does
-		// not, and the stay stays owed its balance until then.
+		// Accepted and not yet taken. No money is recorded either way: the
+		// webhook reports it when it settles, or the failure when it does not,
+		// and the stay stays owed its balance until then. The stay is marked
+		// as settling so the scan leaves it alone meanwhile: a bank debit takes
+		// days, the processor honours this charge's idempotency key for about
+		// one, and the next scan after that would start a second debit (BD-1).
 		slog.Warn("balance charge is still settling", "booking", d.Code, "err", err)
+		if err := markSettling(ctx, beginner, d.Code); err != nil {
+			return false, err
+		}
 		return false, nil
 	}
 	if err != nil {
@@ -184,6 +191,23 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due, ownerE
 		return false, err
 	}
 	return true, nil
+}
+
+// markSettling records that the T-7 charge for a stay is accepted and still
+// settling, in a transaction of its own.
+func markSettling(ctx context.Context, beginner Beginner, code string) error {
+	tx, err := beginner.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("payments: marking %s as settling: %w", code, err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := db.New(tx).MarkBalanceChargeSettling(ctx, code); err != nil {
+		return fmt.Errorf("payments: marking %s as settling: %w", code, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("payments: marking %s as settling: %w", code, err)
+	}
+	return nil
 }
 
 // flagUncollectable marks a balance that cannot be charged and tells the guest,

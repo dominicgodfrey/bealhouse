@@ -259,6 +259,7 @@ WHERE b.status = 'confirmed'
   AND b.balance_charge_at <= $1
   AND b.amount_paid_cents < b.total_cents
   AND b.balance_charge_failed_at IS NULL
+  AND b.balance_charge_settling_at IS NULL
 ORDER BY b.balance_charge_at, b.id
 `
 
@@ -396,10 +397,25 @@ SET balance_charge_failed_at = now(),
 WHERE id = $1
 `
 
-// The T-7 charge was declined. The stay stays confirmed — the guest is still
-// arriving — and the owner gets an unmissable flag instead.
 func (q *Queries) MarkBalanceChargeFailed(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, markBalanceChargeFailed, id)
+	return err
+}
+
+const markBalanceChargeSettling = `-- name: MarkBalanceChargeSettling :exec
+UPDATE bookings
+SET balance_charge_settling_at = coalesce(balance_charge_settling_at, now()),
+    updated_at                 = now()
+WHERE code = $1
+`
+
+// The T-7 charge was declined. The stay stays confirmed — the guest is still
+// arriving — and the owner gets an unmissable flag instead.
+// The T-7 charge was accepted and is still settling: a bank debit. The scan
+// leaves the stay alone from now on, so it never starts a second debit for the
+// same balance once the first one's idempotency key has lapsed (00033).
+func (q *Queries) MarkBalanceChargeSettling(ctx context.Context, code string) error {
+	_, err := q.db.Exec(ctx, markBalanceChargeSettling, code)
 	return err
 }
 

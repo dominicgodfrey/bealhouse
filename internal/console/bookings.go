@@ -17,6 +17,7 @@ import (
 	"bealhouse/internal/email"
 	"bealhouse/internal/payments"
 	"bealhouse/internal/pricing"
+	"bealhouse/internal/stay"
 )
 
 // Stay is one reservation as every console list shows it.
@@ -71,23 +72,22 @@ type Stay struct {
 func stayFromSearch(r db.SearchBookingsRow) Stay {
 	created := r.CreatedAt
 	return owed(Stay{
-		Code:             r.Code,
-		Status:           r.Status,
-		Checkin:          day(r.Checkin),
-		Checkout:         day(r.Checkout),
-		Nights:           civil.Nights(r.Checkin.Time, r.Checkout.Time),
-		Guests:           int(r.Guests),
-		Rooms:            r.RoomNames,
-		GuestID:          r.GuestID,
-		GuestName:        r.GuestName,
-		GuestEmail:       r.GuestEmail,
-		GuestPhone:       r.GuestPhone,
-		TotalCents:       r.TotalCents,
-		PaidCents:        r.AmountPaidCents,
-		OutstandingCents: outstanding(r.TotalCents, r.AmountPaidCents),
-		BalanceChargeOn:  day(r.BalanceChargeAt),
-		ChargeFailed:     instant(r.BalanceChargeFailedAt),
-		CreatedAt:        &created,
+		Code:            r.Code,
+		Status:          r.Status,
+		Checkin:         day(r.Checkin),
+		Checkout:        day(r.Checkout),
+		Nights:          civil.Nights(r.Checkin.Time, r.Checkout.Time),
+		Guests:          int(r.Guests),
+		Rooms:           r.RoomNames,
+		GuestID:         r.GuestID,
+		GuestName:       r.GuestName,
+		GuestEmail:      r.GuestEmail,
+		GuestPhone:      r.GuestPhone,
+		TotalCents:      r.TotalCents,
+		PaidCents:       r.AmountPaidCents,
+		BalanceChargeOn: day(r.BalanceChargeAt),
+		ChargeFailed:    instant(r.BalanceChargeFailedAt),
+		CreatedAt:       &created,
 	})
 }
 
@@ -100,20 +100,13 @@ func stayFromSearch(r db.SearchBookingsRow) Stay {
 // chase, with its balance "coming off the saved card" on a date no job will
 // ever charge (P3-OWNER-1). What was collected stays, since that is history.
 func owed(s Stay) Stay {
-	if s.Status == booking.StatusConfirmed || s.Status == booking.StatusPending {
+	s.OutstandingCents = stay.Owed(s.Status, s.TotalCents, s.PaidCents)
+	if stay.IsLive(s.Status) {
 		return s
 	}
-	s.OutstandingCents = 0
 	s.BalanceChargeOn = ""
 	s.ChargeFailed = nil
 	return s
-}
-
-func outstanding(total, paid int64) int64 {
-	if paid >= total {
-		return 0
-	}
-	return total - paid
 }
 
 // Board is the console's first screen: what is happening at the inn today.
@@ -175,7 +168,7 @@ func (o *Ops) Today(ctx context.Context, on time.Time) (Board, error) {
 			GuestPhone:       r.GuestPhone,
 			TotalCents:       r.TotalCents,
 			PaidCents:        r.AmountPaidCents,
-			OutstandingCents: outstanding(r.TotalCents, r.AmountPaidCents),
+			OutstandingCents: stay.Owed(booking.StatusConfirmed, r.TotalCents, r.AmountPaidCents),
 			BalanceChargeOn:  day(r.BalanceChargeAt),
 			ChargeFailed:     instant(r.BalanceChargeFailedAt),
 		}
@@ -299,6 +292,11 @@ type BookingDetail struct {
 	// RefundableCents is what a manual refund can still send: collected, less
 	// what has gone back or is queued to.
 	RefundableCents int64 `json:"refundableCents"`
+
+	// Collectable is whether the owner may take the rest of the money now, by
+	// a card keyed in or an emailed link (stay.Collectable). The screen shows
+	// or hides Collect from this and does not work the rule out itself.
+	Collectable bool `json:"collectable"`
 }
 
 // RefundQuote mirrors payments.RefundQuote on the wire.
@@ -333,27 +331,29 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 
 	out := BookingDetail{
 		Stay: owed(Stay{
-			Code:             full.Code,
-			Status:           full.Status,
-			Checkin:          full.Checkin,
-			Checkout:         full.Checkout,
-			Nights:           full.Nights,
-			Guests:           full.Guests,
-			Rooms:            roomNames(full.Rooms),
-			GuestName:        row.GuestName,
-			GuestEmail:       row.GuestEmail,
-			GuestPhone:       row.GuestPhone,
-			TotalCents:       full.Quote.TotalCents,
-			PaidCents:        row.AmountPaidCents,
-			OutstandingCents: outstanding(full.Quote.TotalCents, row.AmountPaidCents),
-			BalanceChargeOn:  full.BalanceChargeOn,
-			ChargeFailed:     instant(row.BalanceChargeFailedAt),
+			Code:            full.Code,
+			Status:          full.Status,
+			Checkin:         full.Checkin,
+			Checkout:        full.Checkout,
+			Nights:          full.Nights,
+			Guests:          full.Guests,
+			Rooms:           roomNames(full.Rooms),
+			GuestName:       row.GuestName,
+			GuestEmail:      row.GuestEmail,
+			GuestPhone:      row.GuestPhone,
+			TotalCents:      full.Quote.TotalCents,
+			PaidCents:       row.AmountPaidCents,
+			BalanceChargeOn: full.BalanceChargeOn,
+			ChargeFailed:    instant(row.BalanceChargeFailedAt),
 		}),
 		Rooms:         full.Rooms,
 		Quote:         full.Quote,
 		Payments:      []Payment{},
 		HoldExpiresAt: full.HoldExpiresAt,
 	}
+
+	out.Collectable = stay.Collectable(full.Status, full.Quote.TotalCents, row.AmountPaidCents,
+		row.BalanceChargeAt.Valid, row.BalanceChargeFailedAt.Valid)
 
 	ledger, err := o.q.ListPaymentsForBooking(ctx, row.ID)
 	if err != nil {
@@ -436,7 +436,7 @@ func (o *Ops) Cancel(ctx context.Context, code string, on time.Time, quoted *int
 		// The usual way here is the second press of a cancel whose answer was
 		// lost on a slow connection, and "only a confirmed stay" read beside a
 		// stay the screen still shows as confirmed sounds like it failed.
-		if row, lookErr := o.q.GetBookingByCode(ctx, code); lookErr == nil && row.Status == "cancelled" {
+		if row, lookErr := o.q.GetBookingByCode(ctx, code); lookErr == nil && row.Status == stay.Cancelled {
 			return RefundQuote{}, badf("this stay has already been cancelled; reload to see it")
 		}
 		return RefundQuote{}, badf("only a confirmed stay can be cancelled")
@@ -462,11 +462,9 @@ func (o *Ops) Cancel(ctx context.Context, code string, on time.Time, quoted *int
 // console as a manual refund. There is no step-up authentication on it
 // (decision #15): it is the owners' call, and the phone is locked.
 //
-// Zero is refused rather than treated as "everything". payments.QueueRefund
-// does read zero that way, deliberately, because the penalty-free path in
-// decision #24 wants the ledger consulted when the job runs — but an owner who
-// leaves the amount box empty means nothing, not the entire booking, and the
-// difference is the whole stay's money.
+// Zero is refused: an owner who leaves the amount box empty means nothing, not
+// the entire booking. payments.QueueManualRefund refuses it too, so the guard
+// does not rest on this caller alone.
 func (o *Ops) Refund(ctx context.Context, code string, amountCents int64) error {
 	return o.RefundOnce(ctx, code, amountCents, "")
 }
@@ -487,6 +485,18 @@ var refundName = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
 // finds the first, queued or already sent, and answers as it did. An empty
 // name is an unnamed refund, every one its own, as before.
 func (o *Ops) RefundOnce(ctx context.Context, code string, amountCents int64, name string) error {
+	return o.RefundAsShown(ctx, code, amountCents, name, nil)
+}
+
+// RefundAsShown is RefundOnce that also checks what is left to refund against
+// the figure the owner's screen showed, as cancelling does with its quote.
+//
+// Two owners, or two tabs, each looking at $500 left and each sending $100,
+// were both inside the limit, so both refunds went (the named request only
+// stops the same press arriving twice). With the screen's figure sent along,
+// the second finds the first has changed what is left and is refused with
+// the current figure, and nothing is queued. Nil skips the check.
+func (o *Ops) RefundAsShown(ctx context.Context, code string, amountCents int64, name string, shownLeftCents *int64) error {
 	code = strings.ToUpper(strings.TrimSpace(code))
 
 	if amountCents <= 0 {
@@ -527,7 +537,7 @@ func (o *Ops) RefundOnce(ctx context.Context, code string, amountCents int64, na
 		if err != nil {
 			return err
 		}
-		if amountCents > left {
+		if amountCents > left || (shownLeftCents != nil && *shownLeftCents != left) {
 			return badf("only %s is left to refund on this booking", email.Money(left))
 		}
 
@@ -648,7 +658,7 @@ func (o *Ops) queuePaymentRequest(ctx context.Context, q *db.Queries, code strin
 		return badf("only a confirmed booking can be sent a payment link")
 	}
 
-	outstanding := b.TotalCents - b.AmountPaidCents
+	outstanding := stay.Remaining(b.TotalCents, b.AmountPaidCents)
 	if outstanding <= 0 {
 		return badf("nothing is outstanding on this booking")
 	}

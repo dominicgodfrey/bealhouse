@@ -99,6 +99,8 @@ export type Booking = {
   balanceChargeOn?: string
   /** Collected toward the stay so far, never more than the total. */
   paidCents: number
+  /** What the stay still owes, worked out on the server (stay.Owed). Displayed, never recomputed here. */
+  outstandingCents: number
   /** The card refused the scheduled balance. Only the signed manage link says so. */
   balanceRefused?: boolean
   holdExpiresAt?: string

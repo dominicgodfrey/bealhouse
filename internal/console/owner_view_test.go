@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"bealhouse/internal/console"
+	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/gateway"
 	"bealhouse/internal/payments"
 )
@@ -167,5 +168,37 @@ func TestOwnerFiguresTheTablesCannotHoldAreRefused(t *testing.T) {
 			o, _ := ops(t)
 			refusal(t, try(o), "")
 		})
+	}
+}
+
+// Two owners, or two tabs, each looking at the same figure left to refund and
+// each sending part of it, used to both be inside the limit, so both refunds
+// went (BD-2). The screen now sends the figure it showed; once the first refund
+// has changed what is left, the second is refused and nothing more is queued.
+func TestASecondRefundAgainstAStaleFigureIsRefused(t *testing.T) {
+	o, tx := ops(t)
+	ctx := context.Background()
+	made := websiteStay(t, tx)
+
+	left, err := payments.Refundable(ctx, db.New(tx), made.Code)
+	if err != nil || left <= 2000 {
+		t.Fatalf("refundable = %d, %v; want more than $20 to work with", left, err)
+	}
+
+	if err := o.RefundAsShown(ctx, made.Code, 1000, "tab-one-0001", &left); err != nil {
+		t.Fatalf("first tab's $10: %v", err)
+	}
+	var bad console.BadRequest
+	if err := o.RefundAsShown(ctx, made.Code, 1000, "tab-two-0002", &left); !errors.As(err, &bad) {
+		t.Fatalf("second tab's $10 against the old figure: err = %v, want a BadRequest", err)
+	}
+	if got := queuedRefundAmounts(t, tx, made.Code); len(got) != 1 || got[0] != 1000 {
+		t.Errorf("queued %v, want only the first $10", got)
+	}
+
+	// Reloaded, the second tab sees the new figure and its refund goes.
+	fresh := left - 1000
+	if err := o.RefundAsShown(ctx, made.Code, 1000, "tab-two-0003", &fresh); err != nil {
+		t.Errorf("second tab after reloading: %v", err)
 	}
 }

@@ -102,7 +102,7 @@ func TestTheQuoteIsWhatCancellingDoesOnEveryDayAndEveryLedger(t *testing.T) {
 		{
 			name: "a refund of everything still queued",
 			build: func(t *testing.T, sp pgx.Tx, m booking.Booking) {
-				if err := QueueRefund(ctx, db.New(sp), m.Code, 0); err != nil {
+				if err := queueFullRefund(ctx, db.New(sp), m.Code); err != nil {
 					t.Fatalf("queueing the full refund: %v", err)
 				}
 			},

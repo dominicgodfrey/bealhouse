@@ -246,10 +246,8 @@ function Collecting({
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
-  const collectable =
-    stay.status === 'confirmed' &&
-    stay.outstandingCents > 0 &&
-    (!stay.balanceChargeOn || !!stay.chargeFailed)
+  // The server decides (stay.Collectable); the screen only shows the answer.
+  const collectable = detail.collectable
 
   if (cardTaken && (cardTaken.recorded || !collectable)) {
     return (
@@ -572,7 +570,7 @@ function Refund({
     setWorking(true)
     setError(null)
     try {
-      await refundStay(detail.stay.code, cents, requestId)
+      await refundStay(detail.stay.code, cents, requestId, detail.refundableCents)
       setSent(cents)
       setAmount('')
       setRequestId(null)

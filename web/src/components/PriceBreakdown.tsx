@@ -10,7 +10,7 @@ type Props = {
    * Shown on the hold and manage pages, where what happens next is the whole
    * point. Only for a stay still going ahead.
    */
-  payment?: Pick<Booking, 'status' | 'chargeNowCents' | 'balanceChargeOn' | 'paidCents' | 'balanceRefused'>
+  payment?: Pick<Booking, 'status' | 'chargeNowCents' | 'balanceChargeOn' | 'paidCents' | 'outstandingCents' | 'balanceRefused'>
 }
 
 /**
@@ -63,7 +63,7 @@ export function PriceBreakdown({ quote, nightlyCents, checkin, payment }: Props)
               <Row label="Due at booking" value={formatCents(payment.chargeNowCents)} strong />
               {payment.balanceChargeOn ? (
                 <p className="text-sm text-neutral-600">
-                  The remaining {formatCents(quote.totalCents - payment.chargeNowCents)} will be
+                  The remaining {formatCents(quote.balanceCents)} will be
                   charged automatically to the same credit card at 12pm Eastern time on{' '}
                   {formatLong(payment.balanceChargeOn)}, seven days before you arrive.
                 </p>
@@ -74,7 +74,7 @@ export function PriceBreakdown({ quote, nightlyCents, checkin, payment }: Props)
               )}
             </>
           ) : (
-            <PaidSoFar totalCents={quote.totalCents} payment={payment} />
+            <PaidSoFar payment={payment} />
           )}
         </div>
       )}
@@ -91,14 +91,9 @@ export function PriceBreakdown({ quote, nightlyCents, checkin, payment }: Props)
  * refused is not coming off it, and one already taken is not coming again; each
  * says so in the words of the email the guest was sent about it.
  */
-function PaidSoFar({
-  totalCents,
-  payment,
-}: {
-  totalCents: number
-  payment: NonNullable<Props['payment']>
-}) {
-  const owed = Math.max(totalCents - payment.paidCents, 0)
+function PaidSoFar({ payment }: { payment: NonNullable<Props['payment']> }) {
+  // The server's figure (stay.Owed), the same one the console and the emails show.
+  const owed = payment.outstandingCents
 
   let sentence: string
   if (owed === 0) {

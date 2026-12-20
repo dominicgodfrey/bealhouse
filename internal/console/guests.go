@@ -8,6 +8,7 @@ import (
 
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
+	"bealhouse/internal/stay"
 )
 
 // GuestCard is one person in the searchable history.
@@ -148,9 +149,9 @@ func (o *Ops) Guest(ctx context.Context, id int64) (GuestFile, error) {
 			GuestEmail:       row.Email,
 			TotalCents:       s.TotalCents,
 			PaidCents:        s.AmountPaidCents,
-			OutstandingCents: outstanding(s.TotalCents, s.AmountPaidCents),
+			OutstandingCents: stay.Owed(s.Status, s.TotalCents, s.AmountPaidCents),
 		})
-		if s.Status == "confirmed" {
+		if s.Status == stay.Confirmed {
 			out.Guest.Stays++
 			out.Guest.LifetimeCents += s.AmountPaidCents
 		}
