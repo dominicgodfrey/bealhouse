@@ -69,6 +69,11 @@ jobs:
         # is `tsc --noEmit && vite build`, so this is the type check as well.
         run: cd web && npm ci --no-fund --no-audit && npm run build
 
+      - name: Web unit tests
+        # The owner's typed amounts and dates on their way to money on the
+        # wire (web/unit/). Node runs them itself; no test framework.
+        run: cd web && npm run test:unit
+
       - name: gofmt
         # -l lists what is not formatted and exits 0 either way, so the output
         # is the assertion.

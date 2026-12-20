@@ -14,6 +14,56 @@ cutover — see *Step 4* below and the checklist at the end of
 `deploy/README.md`. `STRIPE_FAKE` is for a laptop with no keys, so the whole
 journey stays walkable locally.
 
+## Core flows live in one place (read before adding code)
+
+The code here is mostly written by AI agents. Its tests pass; what goes wrong is
+inner quality: the same rule written again in a new place, in fresh words, so
+copies drift apart without any test failing. An audit on 2026-12-20 found
+almost no copy-pasted code and about a dozen copies of "what is owed". These
+are the issue types it found most often, and the rule for each.
+
+**Core flows:** quote and price, hold and booking, payment and webhook, T-7
+balance charge, cancellation and refund, what is owed, booking status, policy
+figures (deposit, charge time, lead days), dates in the inn's time zone.
+
+1. **One rule, one function.** Before writing a money, status or date rule,
+   search for the one that exists and call it. The homes:
+   - what is owed, whether a stay is live, whether the rest can be collected
+     now, the status names: `internal/stay` (`Owed`, `Remaining`, `IsLive`,
+     `Collectable`);
+   - prices, deposits, tax, penalties, refunds: `internal/pricing`;
+   - calendar dates: `internal/civil`, and `web/src/lib/dates.ts` on the web;
+   - dollars and percentages typed by the owner: `web/src/lib/money.ts`.
+   A second copy is allowed only if calling the first is massively worse, and
+   then it gets a test that pins the two together.
+2. **The web displays, the server decides.** The web does not work out money
+   or "may I" rules. The server sends the answer as a field or a flag
+   (`outstandingCents`, `collectable`, `cancellable`, `refundableCents`) and the
+   screen shows it. A new rule the screen needs is a new field, not new math.
+3. **The database holds the invariants.** Double booking (the exclusion
+   constraint), status moves (the trigger in migration 00032), money checks.
+   A rule only the callers enforce is one caller away from broken.
+4. **An amount is an amount.** Never let zero or a missing value mean "all".
+   Full refunds go through `queueFullRefund`; `QueueRefund` and
+   `QueueManualRefund` refuse zero.
+5. **A screen that acts on a figure sends the figure it showed**, and the server
+   refuses if it has changed (`CancelAsQuoted`, `RefundAsShown`). Two tabs or
+   two owners are normal here.
+6. **Anything that can take days is recorded as in flight**, so a retry or a
+   scan does not start it again after an idempotency key lapses (the T-7 charge
+   marks `balance_charge_settling_at`).
+7. **Comments say why, not history.** No "used to", no audit IDs as the only
+   explanation; git and the audit report hold the history. A comment that
+   states a guarantee ("nothing here computes money") must stay true, so check
+   it when you change the code under it.
+8. **Every money parser and converter has a unit test**, in Go or in
+   `web/unit/` (`npm run test:unit`, plain Node, no framework).
+
+Before merging, grep the diff for subtraction on `TotalCents`/`totalCents`,
+raw status strings (`"confirmed"`), `new Date(` on the web and literal policy
+figures ("12pm", "seven days", 50 for the deposit). Each hit is either a call to
+the one home of that rule or a reason written in the commit message.
+
 ## Local setup
 
 Postgres runs in Docker; the app does not.
