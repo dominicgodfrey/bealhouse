@@ -36,7 +36,7 @@ export function addDays(date: string, days: number): string {
  */
 export function addMonths(date: string, months: number): string {
   const [y, m, d] = date.split('-').map(Number)
-  const lastOfTarget = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate()
+  const lastOfTarget = Number(iso(Date.UTC(y, m - 1 + months + 1, 0)).slice(8))
   return iso(Date.UTC(y, m - 1 + months, Math.min(d, lastOfTarget)))
 }
 
