@@ -233,3 +233,27 @@ func TestARestoreOfADamagedSetChangesNothing(t *testing.T) {
 		t.Errorf("the live row reads %q after a failed restore, want it untouched", got)
 	}
 }
+
+// The check that every photograph has its file reads all three tables that
+// name one. The pages' own photographs were missing from it, so a restore
+// that lost the home page's pictures passed.
+func TestTheRestoreCheckCoversEveryKindOfPhotograph(t *testing.T) {
+	b := newRestoreBox(t, 0)
+	if out, err := b.run("restore.sh", "verify"); err != nil {
+		t.Fatalf("verify with no photographs: %v\n%s", err, out)
+	}
+
+	b.exec(`INSERT INTO rooms (slug, name, max_occupancy) VALUES ('blue-room', 'Blue Room', 2)`)
+	b.exec(`INSERT INTO events (title) VALUES ('Supper')`)
+	for table, insert := range map[string]string{
+		"room_photos":  `INSERT INTO room_photos (room_id, path, alt_text) SELECT id, '/media/r.jpg', 'x' FROM rooms`,
+		"event_photos": `INSERT INTO event_photos (event_id, path, alt_text) SELECT id, '/media/e.jpg', 'x' FROM events`,
+		"page_photos":  `INSERT INTO page_photos (slug, path, alt_text) VALUES ('home', '/media/p.jpg', 'x')`,
+	} {
+		b.exec(insert)
+		if out, err := b.run("restore.sh", "verify"); err == nil || !strings.Contains(out, "MISSING /media/") {
+			t.Errorf("a %s row with no file passed the check: %v\n%s", table, err, out)
+		}
+		b.exec("DELETE FROM " + table)
+	}
+}

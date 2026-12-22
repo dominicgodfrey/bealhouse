@@ -65,6 +65,7 @@ media_dir=$MEDIA_DIR
 media_files=$(find "$MEDIA_DIR" -type f 2>/dev/null | wc -l)
 photo_rows=$(psql "$DATABASE_URL" -tAc 'SELECT count(*) FROM room_photos')
 event_photo_rows=$(psql "$DATABASE_URL" -tAc 'SELECT count(*) FROM event_photos')
+page_photo_rows=$(psql "$DATABASE_URL" -tAc 'SELECT count(*) FROM page_photos')
 db_bytes=$(stat -c %s "$set/db.dump")
 media_bytes=$(stat -c %s "$set/media.tar.gz")
 EOF

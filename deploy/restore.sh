@@ -34,7 +34,13 @@ die() { echo "$*" >&2; exit 1; }
 # orphan, which is expected and harmless — removing a photo from a room
 # deliberately does not delete the bytes, because two rooms may share them.
 integrity() {
-	local url="$1" media="$2" missing=0 total=0
+	local url="$1" media="$2" missing=0 total=0 paths
+
+	# Read first and looped over after, so a query that fails stops the script.
+	# Fed straight into the loop, a failure read as no photographs at all and
+	# the check passed.
+	paths="$(psql "$url" -v ON_ERROR_STOP=1 -tAc \
+		"SELECT path FROM room_photos UNION SELECT path FROM event_photos UNION SELECT path FROM page_photos")"
 
 	while IFS= read -r path; do
 		[ -z "$path" ] && continue
@@ -44,8 +50,7 @@ integrity() {
 			echo "  MISSING $path"
 			missing=$((missing + 1))
 		fi
-	done < <(psql "$url" -tAc \
-		"SELECT path FROM room_photos UNION SELECT path FROM event_photos")
+	done <<<"$paths"
 
 	local orphans
 	orphans=$(( $(find "$media" -type f 2>/dev/null | wc -l) - (total - missing) ))
