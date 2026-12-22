@@ -154,23 +154,71 @@ restore)
 	trap on_exit EXIT
 
 	say "Restoring the database"
-	# --clean --if-exists drops what is there first. Without it a restore into a
-	# database that still has rows merges the two, and the result is a booking
-	# ledger nobody can reason about.
+	# Everything the app's schema holds is dropped first, and then the set is
+	# loaded into the empty space. Without that a restore into a database that
+	# still has rows merges the two, and the result is a booking ledger nobody
+	# can reason about.
 	#
-	# Everything except the btree_gist extension, which is left as it is. It is
-	# created by the postgres superuser at provisioning and the app's role does
-	# not own it, so --clean's DROP EXTENSION and the COMMENT ON EXTENSION after
-	# it both fail — pg_restore then exits 1 having already replaced the
-	# database, and set -e stopped this script before MEDIA_DIR, the check and
-	# the restart. The extension is never the thing being restored anyway.
+	# Dropped by looking at the live database and not with pg_restore --clean,
+	# which drops only what the *set* names. An object from a migration newer
+	# than the set then stays behind — a function, a table — with the restored
+	# goose table saying that migration never ran, and every deploy afterwards
+	# stops at "already exists" until somebody removes it by hand.
+	#
+	# Everything except the btree_gist extension and what belongs to it, which
+	# is left as it is, here and in the list below. It is created by the
+	# postgres superuser at provisioning and the app's role does not own it, so
+	# dropping it, or the COMMENT ON EXTENSION in the set, would fail the whole
+	# restore. The extension is never the thing being restored anyway.
 	#
 	# One transaction, stopping at the first error: either the whole set is in
-	# or the live database is untouched.
+	# or the live database is untouched. COMMIT is sent only once pg_restore has
+	# finished well, so a set that turns out to be cut short commits nothing.
 	pg_restore --list "$set_dir/db.dump" | grep -v ' EXTENSION ' >"$toc"
-	pg_restore --use-list="$toc" --clean --if-exists --no-owner --no-privileges \
-		--exit-on-error --single-transaction \
-		--dbname "$DATABASE_URL" "$set_dir/db.dump"
+	{
+		echo 'BEGIN;'
+		cat <<'SQL'
+DO $$
+DECLARE
+  drops text[];
+  stmt  text;
+BEGIN
+  -- Collected before the first drop: CASCADE takes later entries with it, and
+  -- IF EXISTS is what makes that harmless. Sequences after the tables, because
+  -- an identity column's own sequence can only go with its table.
+  SELECT array_agg(s ORDER BY ord) INTO drops FROM (
+    SELECT CASE c.relkind WHEN 'S' THEN 2 ELSE 1 END AS ord, format('DROP %s IF EXISTS %I.%I CASCADE',
+             CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+                            WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE'
+                            WHEN 'c' THEN 'TYPE' ELSE 'TABLE' END,
+             n.nspname, c.relname) AS s
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f', 'c')
+       AND NOT EXISTS (SELECT 1 FROM pg_depend d
+            WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+    UNION ALL
+    SELECT 3, format('DROP ROUTINE IF EXISTS %I.%I(%s) CASCADE',
+             n.nspname, p.proname, pg_get_function_identity_arguments(p.oid))
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND NOT EXISTS (SELECT 1 FROM pg_depend d
+            WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+    UNION ALL
+    SELECT 4, format('DROP TYPE IF EXISTS %I.%I CASCADE', n.nspname, t.typname)
+      FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+     WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'r')
+       AND NOT EXISTS (SELECT 1 FROM pg_depend d
+            WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype = 'e')
+  ) o;
+  FOREACH stmt IN ARRAY coalesce(drops, '{}') LOOP
+    EXECUTE stmt;
+  END LOOP;
+END
+$$;
+SQL
+		pg_restore --use-list="$toc" --no-owner --no-privileges --file=- "$set_dir/db.dump" &&
+			echo 'COMMIT;'
+	} | PGOPTIONS='--client-min-messages=warning' psql -X --quiet -v ON_ERROR_STOP=1 --output=/dev/null --dbname "$DATABASE_URL"
 	db_restored=true
 
 	say "Restoring $MEDIA_DIR"

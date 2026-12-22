@@ -17,8 +17,12 @@
 -- Writing the status a booking already has is allowed and changes nothing, so
 -- a confirmation that runs again on a confirmed stay (the T-7 balance landing)
 -- and a refund path that cancels an already-cancelled stay both still pass.
+--
+-- OR REPLACE, because the function can already be there: a database restored
+-- from a backup older than this file by a restore that dropped only what the
+-- backup names kept the function and lost the table its trigger was on.
 -- +goose StatementBegin
-CREATE FUNCTION booking_status_transition() RETURNS trigger AS $$
+CREATE OR REPLACE FUNCTION booking_status_transition() RETURNS trigger AS $$
 BEGIN
   IF NEW.status = OLD.status THEN
     RETURN NEW;
