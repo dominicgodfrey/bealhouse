@@ -82,7 +82,9 @@ RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-# Go does not generate code at runtime, so this costs nothing here.
+# Nothing here generates code at runtime, the WebP encoder included (libwebp
+# translated to Go, internal/media), so this costs nothing. A dependency that
+# compiles WebAssembly as it runs would panic under it.
 MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native

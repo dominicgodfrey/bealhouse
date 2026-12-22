@@ -55,9 +55,10 @@ say "Building the SPA"
 (cd web && npm ci --no-fund --no-audit && npm run build)
 
 say "Building the binary for linux/amd64"
-# CGO off so it is a static binary that does not care what libc the VPS has.
-# This project has no cgo anyway — which is also why `go test -race` does not
-# work on the development machine.
+# CGO off so it cross-compiles with no C compiler. The result still names the
+# system's libc: the WebP encoder's package can use an installed libwebp, and
+# the loader it brings for that is linked in. Any glibc distribution runs it,
+# and with no libwebp there it encodes with its own code.
 rm -f bin/bealhouse-linux
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 	go build -trimpath -ldflags "-s -w -X bealhouse/internal/config.revision=${REVISION}" \

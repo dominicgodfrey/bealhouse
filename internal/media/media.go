@@ -38,10 +38,16 @@
 // Adding AVIF later is still a job that walks the directory.
 //
 // **The encoder is `gen2brain/webp`, chosen for one property**: it is libwebp
-// compiled to WebAssembly and run under wazero, so it builds with `CGO_ENABLED=0`
-// on a machine with no C compiler — which is this one, and is also why
-// `go test -race` does not work here. The pure-Go alternatives encode lossless
-// VP8L only, which for a photograph is larger than the JPEG it replaces.
+// compiled to WebAssembly and translated from that to Go ahead of time, so it
+// builds with `CGO_ENABLED=0` on a machine with no C compiler — which is this
+// one, and is also why `go test -race` does not work here. The pure-Go
+// alternatives encode lossless VP8L only, which for a photograph is larger than
+// the JPEG it replaces.
+//
+// **It has to stay one that makes no machine code while it runs.** The service
+// runs with MemoryDenyWriteExecute=yes (deploy/bealhouse.service), and a
+// WebAssembly runtime such as wazero, which older releases of this package
+// used, panics under it on the first upload.
 //
 // # Content addressing
 //

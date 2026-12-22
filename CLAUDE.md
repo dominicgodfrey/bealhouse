@@ -835,8 +835,10 @@ report which variants exist *yet* so a `<picture>` never points at a file not
 written. JPEG plus WebP takes about half a second and needs none of that.
 
 **The encoder is `gen2brain/webp`, chosen for one property:** libwebp compiled
-to WebAssembly and run under wazero, so it builds with `CGO_ENABLED=0` on a
-machine with no C compiler — this one. The pure-Go alternatives encode lossless
+to WebAssembly and translated from that to Go, so it builds with
+`CGO_ENABLED=0` on a machine with no C compiler — this one. Do not swap it for
+one that runs WebAssembly under wazero: the unit's `MemoryDenyWriteExecute=yes`
+makes that panic on the first upload. The pure-Go alternatives encode lossless
 VP8L only, which for a photograph is larger than the JPEG it replaces. It costs
 about 5 MB on the binary.
 
