@@ -158,6 +158,7 @@ a hang with no output and nothing in any log.
 
 ```bash
 adduser --disabled-password --gecos "" inn
+adduser inn systemd-journal
 install -d -m 700 -o inn -g inn /home/inn/.ssh
 cp /root/.ssh/authorized_keys /home/inn/.ssh/ && chown inn:inn /home/inn/.ssh/authorized_keys
 ```
@@ -165,6 +166,10 @@ cp /root/.ssh/authorized_keys /home/inn/.ssh/ && chown inn:inn /home/inn/.ssh/au
 ```bash
 echo 'inn ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/inn && chmod 440 /etc/sudoers.d/inn && visudo -c
 ```
+
+The `systemd-journal` group is what lets this account read the service's log.
+Without it `journalctl -u bealhouse` answers "No entries", which reads as a
+quiet log; `sudo journalctl` works either way.
 
 Deploying as `root@` instead works and skips this entirely. The trade is that
 every deploy is then a root session, where this way the account with passwordless
@@ -421,7 +426,14 @@ from `new.thebealhouse.com` does not carry over, so each phone signs in once
 on `https://thebealhouse.com/admin` with the new passkey. Then revoke the old
 staging passkeys under Account, turn notifications on again from the bare
 domain (a push subscription belongs to the origin that made it), and add the
-home-screen app again from there.
+home-screen app again from there. The subscriptions made on
+`new.thebealhouse.com` keep working after the swap, so each phone would then get
+everything twice: once both phones have turned notifications on at the new
+address, drop the old ones.
+
+```sql
+DELETE FROM push_subscriptions WHERE created_at < '<time of the swap>';
+```
 
 Taking the line back out of the env file before the swap brings the old
 passkeys back and strands the new ones, so it is safe to try.
@@ -605,7 +617,36 @@ FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE p.created_at >= '<t
 ```
 
 Then start the binary that matches the set: a set taken before a migration
-needs the binary from before it.
+needs the binary from before it. `deploy.sh` keeps one previous binary, so
+after a second deploy that one is gone unless it was copied aside.
+
+**Take a set of the database as it is before restoring over it**, with the
+service stopped, unless the database cannot be read at all. It is the only copy
+of what the restore throws away, and rows can be put back from it:
+
+```bash
+sudo systemctl stop bealhouse
+sudo systemctl start --wait bealhouse-backup.service
+```
+
+**When the ledger is short of what Stripe has taken, hold the noon charge
+before starting the service.** It would ask again for a balance the restore
+forgot, and Stripe treats that as a new charge once a day has passed. A payment
+the site has lost comes back by pressing Resend on its
+`payment_intent.succeeded` event in the Stripe dashboard (up to 15 days after
+it happened), which is safe to repeat. A refund does not come back that way and
+has to be written in by hand.
+
+```sql
+UPDATE jobs SET run_at = now() + interval '7 days' WHERE kind = 'balance.charge';
+-- and once every payment is back:
+UPDATE jobs SET run_at = now() WHERE kind = 'balance.charge';
+```
+
+**On a new server the restore comes before the first deploy.** Provision as
+above, copy the set into `/var/backups/bealhouse` (owned by `bealhouse`), run
+`restore.sh restore`, then `deploy.sh`. The other way round the deploy stops:
+it takes a backup before migrating, and an empty database is refused as one.
 
 **A failed drill is a failed unit and nothing else** — it is in the journal and
 in `systemctl list-units --failed`, and nobody is told. That is the honest state
