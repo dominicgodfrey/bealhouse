@@ -115,9 +115,10 @@ type Letterhead struct {
 	SiteURL string
 }
 
-// payLinkGraceDays is how long after checkout an emailed payment link keeps
-// working: the manage link's month (payments.manageLinkGraceDays), so a guest
-// settling up after a late departure is not sent to a dead page.
+// payLinkGraceDays is how long an emailed payment link keeps working after
+// checkout, or after the day it is sent when the stay is already over: the
+// manage link's month (payments.manageLinkGraceDays), so a guest settling up
+// after a late departure is not sent to a dead page.
 const payLinkGraceDays = 30
 
 // PayURL is where a guest settles what is outstanding on a booking.
@@ -135,7 +136,11 @@ func (l Letterhead) PayURL(code string, checkout time.Time) string {
 		return ""
 	}
 	if l.PayLink != nil {
-		return l.PayLink(code, civil.AddDays(checkout, payLinkGraceDays))
+		from := checkout
+		if today := civil.Today(); today.After(from) {
+			from = today
+		}
+		return l.PayLink(code, civil.AddDays(from, payLinkGraceDays))
 	}
 	return strings.TrimSuffix(l.SiteURL, "/") + "/bookings/" + code + "/pay"
 }
