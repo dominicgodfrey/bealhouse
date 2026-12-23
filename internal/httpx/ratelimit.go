@@ -3,6 +3,7 @@ package httpx
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -23,6 +24,15 @@ const (
 	// calendar request per month browsed, so this has to be comfortable.
 	apiRate  = time.Second
 	apiBurst = 40
+
+	// consoleRate is the same for the owner's console, which has its own
+	// allowance rather than a share of the visitors'. Its search asks twice at
+	// every letter, so an owner typing one long email address spent all forty
+	// and was told to slow down; and the inn's guests, on the same Wi-Fi, are
+	// one address with it. Limited all the same, because a request with a
+	// made-up cookie still costs a look in the sessions table.
+	consoleRate  = 100 * time.Millisecond
+	consoleBurst = 120
 
 	// bookingRate is deliberately harsh. Ten holds an hour from one address is
 	// already more than any real guest does.
@@ -158,6 +168,21 @@ func rateLimit(l *limiter, behindProxy bool) func(http.Handler) http.Handler {
 				return
 			}
 			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// visitorsOrConsole sends a request for the console through one limit and
+// everything else through the other, so neither spends the other's allowance.
+func visitorsOrConsole(visitors, console func(http.Handler) http.Handler) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		forVisitors, forConsole := visitors(next), console(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/admin/") {
+				forConsole.ServeHTTP(w, r)
+				return
+			}
+			forVisitors.ServeHTTP(w, r)
 		})
 	}
 }

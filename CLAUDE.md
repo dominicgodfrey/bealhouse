@@ -910,7 +910,9 @@ only the last two steps need one.
   is about revenue rather than load.** It needs no account and no payment, and
   every call takes a real room off sale for `hold_ttl_minutes`. With seven rooms
   and no limit, a loop holds the whole inn indefinitely and the owner watches an
-  empty house show as fully booked. Reads share a much looser bucket.
+  empty house show as fully booked. Reads share a much looser bucket,
+  and the console has one of its own, looser still, so the owner and the guests on
+  the inn's Wi-Fi do not spend each other's.
 - **The limiter's key must not be client-chosen.** chi's `middleware.RealIP` was
   removed: it reads the *first* `X-Forwarded-For` entry, which is whatever the
   caller sent, because Caddy appends rather than replaces. `clientIP` reads the

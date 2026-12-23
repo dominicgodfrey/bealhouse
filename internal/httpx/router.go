@@ -127,12 +127,13 @@ func NewRouter(d Deps) http.Handler {
 	letters := letterhead{ownerEmail: d.OwnerEmail, links: d.Links, siteURL: d.SiteURL}
 
 	reads := newLimiter(apiRate, apiBurst)
+	owners := newLimiter(consoleRate, consoleBurst)
 	bookings := newLimiter(bookingRate, bookingBurst)
 	paying := newLimiter(paymentRate, paymentBurst)
 	inquiries := newLimiter(inquiryRate, inquiryBurst)
 
 	r.Route("/api", func(api chi.Router) {
-		api.Use(rateLimit(reads, d.BehindProxy))
+		api.Use(visitorsOrConsole(rateLimit(reads, d.BehindProxy), rateLimit(owners, d.BehindProxy)))
 
 		api.Get("/health", health(d.Pool))
 
