@@ -6,7 +6,8 @@ import { collectPayment, fetchStay, type CardPayment } from '../../lib/console'
 import { devPay } from '../../lib/api'
 import { formatCents } from '../../lib/money'
 import { alreadyTaken, stripeFor } from '../../lib/stripe'
-import { ErrorNote } from '../../components/Layout'
+import { CardFormDidNotLoad } from '../../components/CardFormDidNotLoad'
+import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsoleAsync } from './Console'
 import { Arriving, Aside, Button, ButtonLink, Card, Screen } from './ui'
 
@@ -78,10 +79,21 @@ function CardElements({ payment, code }: { payment: CardPayment; code: string })
   // once, and asking again on each render after a failed fetch would fetch
   // again each time.
   const [stripe] = useState(() => stripeFor(payment.publishableKey))
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    stripe.then((loaded) => live && !loaded && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [stripe])
+
+  if (failed) return <CardFormDidNotLoad />
 
   return (
     <Elements stripe={stripe} options={{ clientSecret: payment.clientSecret }}>
-      <CardForm code={code} payment={payment} />
+      <CardForm code={code} payment={payment} onLoadError={() => setFailed(true)} />
     </Elements>
   )
 }
@@ -123,7 +135,15 @@ async function recorded(
 /** What the booking screen is told when the card went through. */
 export type CardTaken = { cardTakenCents: number; recorded: boolean }
 
-function CardForm({ code, payment }: { code: string; payment: CardPayment }) {
+function CardForm({
+  code,
+  payment,
+  onLoadError,
+}: {
+  code: string
+  payment: CardPayment
+  onLoadError: () => void
+}) {
   const { amountCents, clientSecret } = payment
   const stripe = useStripe()
   const elements = useElements()
@@ -176,11 +196,16 @@ function CardForm({ code, payment }: { code: string; payment: CardPayment }) {
       return
     }
 
+    await taken()
+  }
+
+  async function taken() {
     // Nothing here confirms anything. The webhook records the money against the
     // booking, exactly as it does for a guest paying on the website, so a
     // browser closed at the wrong moment costs nothing. What this does is wait
     // for that to happen before showing the booking, so the screen it opens on
     // is not one still asking for the money.
+    setWorking(true)
     setRecording(true)
     const landed = await recorded(code, amountCents, () => here.current)
     if (!here.current) return
@@ -194,7 +219,14 @@ function CardForm({ code, payment }: { code: string; payment: CardPayment }) {
       {error && <ErrorNote error={error} />}
 
       <div className="rounded-lg border border-neutral-200 bg-white p-4">
-        <PaymentElement />
+        {!stripe && <Loading what="the card form" />}
+        <PaymentElement
+          onLoadError={async () => {
+            // Stripe also refuses to draw a form for a payment that is finished.
+            if (stripe && (await alreadyTaken(stripe, clientSecret))) await taken()
+            else onLoadError()
+          }}
+        />
       </div>
 
       <Button kind="primary" type="submit" disabled={!stripe || working}>

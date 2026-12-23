@@ -762,3 +762,34 @@ test('an email put back to the original opens on the original', async ({ browser
   await expect(page.getByLabel('Subject')).toHaveValue('Safe travels')
   await page.context().close()
 })
+
+/**
+ * With Stripe's script blocked, or slow, taking a card was an empty box over a
+ * dead button, and nothing to say why with the guest on the line.
+ */
+test('taking a card says when the card form did not load', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  await page.route('**/api/admin/bookings/BH-E2EAAA/collect', (route) =>
+    route.fulfill({
+      json: {
+        code: 'BH-E2EAAA',
+        clientSecret: 'pi_e2e_secret_e2e',
+        publishableKey: 'pk_test_e2e',
+        amountCents: 43400,
+        devPayment: false,
+      },
+    }),
+  )
+  const script = held()
+  await page.route('https://js.stripe.com/**', async (route) => {
+    await script.released
+    await route.abort()
+  })
+  await page.goto('/admin/bookings/BH-E2EAAA/collect')
+  await expect(page.getByText('Loading the card form')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Charge this card' })).toBeDisabled()
+  script.release()
+  await expect(page.getByRole('alert')).toContainText('The card form did not load, so nothing has been charged.')
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await page.context().close()
+})

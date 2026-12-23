@@ -2,7 +2,8 @@ import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { ErrorNote, ErrorPage, Layout, Loading, TryAgain } from '../components/Layout'
+import { CardFormDidNotLoad } from '../components/CardFormDidNotLoad'
+import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
 import { buttonPrimary, quietLink, reference } from '../components/ui'
 import {
   ApiError,
@@ -209,23 +210,6 @@ function CardElements({ code, payment }: { code: string; payment: PaymentIntent 
         onPaid={paid}
       />
     </Elements>
-  )
-}
-
-/**
- * The card form could not be put on the page. Nothing has been charged — the
- * form is what charges — and the hold is still running, so the useful things
- * to say are those two and how to try again.
- */
-function CardFormDidNotLoad() {
-  return (
-    <div role="alert" className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-      <p>
-        The card form did not load, so nothing has been charged. Check your connection, and if
-        your browser blocks content from other sites, allow js.stripe.com for this page.
-      </p>
-      <TryAgain onPress={() => window.location.reload()} />
-    </div>
   )
 }
 
