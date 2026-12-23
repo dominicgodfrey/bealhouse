@@ -211,3 +211,30 @@ test('a card form that did not load, and a declined card, still say so', async (
   await expect(declined).toHaveURL(/\/pay$/)
   await declined.context().close()
 })
+
+/**
+ * A phone locked on "Payment received" stops asking while it sleeps. On waking,
+ * more than the half minute the page waits had gone by, so it gave up without
+ * asking again, though the inn had confirmed the stay minutes before.
+ */
+test('a phone that slept through the confirmation wakes to a confirmed stay', async ({ browser, baseURL }) => {
+  const page = await guest(browser, baseURL!)
+  let answer = booking({ status: 'pending', paidCents: 0, outstandingCents: 43400 })
+  await page.route('**/api/bookings/BH-E2EAAA', (route) => route.fulfill({ json: answer }))
+
+  await page.clock.install()
+  await page.goto('/bookings/BH-E2EAAA?redirect_status=succeeded')
+  await expect(page.getByText('Payment received. Confirming your booking…')).toBeVisible()
+
+  // Asleep: the page's clock stops, and any question already asked is answered
+  // before the stay is confirmed.
+  await page.clock.pauseAt(Date.now() + 5_000)
+  await page.waitForTimeout(500)
+  answer = booking()
+
+  // Awake five minutes later. Each timer due fires once, as it does on a phone.
+  await page.clock.fastForward('05:00')
+  await expect(page.getByText('Your stay is confirmed.')).toBeVisible()
+  await expect(page.getByText(/still finishing your booking/)).toHaveCount(0)
+  await page.context().close()
+})

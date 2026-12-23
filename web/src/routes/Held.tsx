@@ -299,11 +299,12 @@ function usePollUntilSettled(code: string, active: boolean) {
     const timer = setInterval(async () => {
       if (!running) return
 
-      if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
-        setTimedOut(true)
-        clearInterval(timer)
-        return
-      }
+      // Past the limit it asks once more before giving up. A phone that locked
+      // on "Payment received" wakes long past it, having asked nothing since,
+      // and the stay was usually confirmed while it slept. Stopped first, so a
+      // slow answer to the last question does not let another start.
+      const last = Date.now() - startedAt > POLL_TIMEOUT_MS
+      if (last) clearInterval(timer)
 
       try {
         const latest = await fetchBooking(code)
@@ -314,8 +315,9 @@ function usePollUntilSettled(code: string, active: boolean) {
       } catch {
         // Swallowed on purpose. The guest has already been charged, so a
         // transient failure to read the booking back is worth another try
-        // rather than an error page; the timeout above is what ends the wait.
+        // rather than an error page; the limit above is what ends the wait.
       }
+      if (last && running) setTimedOut(true)
     }, POLL_MS)
 
     return () => {
