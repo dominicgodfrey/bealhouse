@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 
 import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { inlineLink } from '../components/ui'
@@ -46,10 +46,16 @@ function Results({
   stay: NonNullable<ReturnType<typeof parseStay>>
   onAnnounce: (text: string) => void
 }) {
+  // The key as well as the stay: it is new with each press of Search, so
+  // pressing it again for the same dates asks again. Without it a guest whose
+  // search failed, and who was told to try again, pressed Search and nothing
+  // happened, however many times.
+  const { key } = useLocation()
   const search = useAsync(() => searchRooms(stay), [
     stay.checkin,
     stay.checkout,
     stay.guests,
+    key,
   ])
 
   const found = search.data?.rooms.length
@@ -63,7 +69,7 @@ function Results({
   }, [found, search.data, onAnnounce])
 
   if (search.loading) return <Loading what="rooms" page />
-  if (search.error) return <ErrorNote error={search.error} />
+  if (search.error) return <ErrorNote error={search.error} onAgain={search.reload} />
   if (!search.data) return null
 
   const { rooms, nights, accessibilityNotice } = search.data
