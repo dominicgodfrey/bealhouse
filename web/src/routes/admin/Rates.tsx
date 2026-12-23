@@ -126,8 +126,9 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
                   </div>
 
                   <p className="text-sm text-neutral-600">
-                    Minimum stay {season.minStay ?? board.defaultMinStay} nights
-                    {season.minStay ? '' : ' (the house default)'} · priority {season.priority}
+                    {/* A season raises the house's minimum or changes nothing. */}
+                    Minimum stay {Math.max(season.minStay ?? 0, board.defaultMinStay)} nights
+                    {(season.minStay ?? 0) > board.defaultMinStay ? '' : ' (the house default)'} · priority {season.priority}
                   </p>
 
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">

@@ -242,7 +242,8 @@ rate_calendar       room_id, date, price_cents, min_stay   -- generated; what se
   higher priority wins for those dates. Without this, overlapping seasons are undefined behaviour
   and the owner gets silently wrong prices.
 - **`min_stay` falls back to `settings.default_min_stay` (2)** when a season leaves it null. Seasons
-  may raise it; nothing lowers it below the global default without changing that setting. Every night
+  may raise it; nothing lowers it below the global default without changing that setting, and the
+  generator takes the longer of the two (migration 00035). Every night
   of `rate_calendar` carries the number, so saving the settings rebuilds it in the same transaction.
 - **Rebuild is future-only and non-destructive.** `rates.rebuild` regenerates `rate_calendar` from
   today forward. It **cannot** change what a guest already owes: `booking_rooms.nightly_prices`
