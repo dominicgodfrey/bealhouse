@@ -43,9 +43,11 @@ export function About() {
           // Two columns only when there is a photograph for one of them. With
           // none the words sat in the left half of a wide screen beside an
           // empty right half, and are centred under the heading instead, as
-          // every other page's are.
+          // every other page's are. grid-cols-1 on a phone, or the column is as
+          // wide as the row of thumbnails under the photograph, and the page
+          // with it.
           <section
-            className={`grid items-center gap-8 ${copy.data.photos.length > 0 ? 'sm:grid-cols-2' : ''}`}
+            className={`grid grid-cols-1 items-center gap-8 ${copy.data.photos.length > 0 ? 'sm:grid-cols-2' : ''}`}
           >
             {copy.data.photos.length > 0 && (
               <Gallery photos={fromPagePhotos(copy.data.photos)} eager aspect="aspect-[4/5]" />
@@ -64,7 +66,7 @@ export function About() {
           not going to scroll past a form to find it.
         */}
         {!copy.loading && (
-          <section className="grid gap-10 lg:grid-cols-2 lg:items-start">
+          <section className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:items-start">
             <FindUs />
             <ContactForm />
           </section>

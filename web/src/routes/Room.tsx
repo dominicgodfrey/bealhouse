@@ -101,7 +101,7 @@ export function Room() {
             was the most cramped thing on the page. Stacked below that, with
             the panel under the description where a thumb reaches it.
           */}
-          <div className="grid gap-8 lg:grid-cols-[2fr_1fr]">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[2fr_1fr]">
             <div className="flex flex-col gap-4">
               <p className="max-w-prose text-neutral-700">{room.data.description}</p>
 

@@ -78,7 +78,7 @@ export function Restaurant() {
           in one row instead, in the order the owner arranged them.
         */}
         {!ready ? null : hasMenu ? (
-          <div className="grid gap-8 lg:grid-cols-[1fr_minmax(0,26rem)_1fr] lg:items-start lg:gap-10">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_minmax(0,26rem)_1fr] lg:items-start lg:gap-10">
             <SideColumn photos={sides.left} />
 
             {/*

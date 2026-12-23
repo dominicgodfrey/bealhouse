@@ -60,7 +60,7 @@ export function LocalArea() {
               stopped being one when entries got a sentence each: an entry
               nobody has described yet would be a <dt> with no <dd>.
             */}
-            <div className="grid w-full max-w-3xl gap-x-10 gap-y-5 sm:grid-cols-2">
+            <div className="grid w-full max-w-3xl grid-cols-1 gap-x-10 gap-y-5 sm:grid-cols-2">
               {nearby.data.map((place) => (
                 <Nearby key={place.name} place={place} />
               ))}

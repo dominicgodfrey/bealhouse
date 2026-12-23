@@ -34,7 +34,7 @@ export function Rooms() {
         {ready && rooms.error && <ErrorNote error={rooms.error} onAgain={rooms.reload} />}
 
         {ready && (
-          <div className="grid gap-6 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             {rooms.data?.map((room, i) => <Card key={room.slug} room={room} top={i < 2} first={i === 0} />)}
           </div>
         )}

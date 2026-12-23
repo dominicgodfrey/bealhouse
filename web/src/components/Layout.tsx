@@ -122,10 +122,13 @@ export function Layout({
       {/* Focusable from script only: a client-side navigation puts focus here
           (main.tsx), so a screen reader starts reading the new page. No ring —
           nothing was activated, and a frame round the whole page would look
-          like a fault. */}
+          like a fault.
+
+          break-words: a web address in the owner's words can be longer than a
+          phone is wide, and with nowhere to break it pushed the page sideways. */}
       <main
         tabIndex={-1}
-        className={`outline-none ${
+        className={`break-words outline-none ${
           fills
             ? // isolate, or the backdrop's -z-10 stacks against the page and
               // disappears behind the white body.
@@ -230,7 +233,8 @@ export function Prose({
         // break and a blank line is still a new paragraph. That is what lets the
         // owner type a list — the local area's eleven attractions and their
         // distances — without a markdown parser in this bundle.
-        <p key={i} className="max-w-prose whitespace-pre-line text-neutral-700">
+        // w-full, or a centred paragraph is as wide as its longest word.
+        <p key={i} className="w-full max-w-prose whitespace-pre-line text-neutral-700">
           {linkify(paragraph)}
         </p>
       ))}

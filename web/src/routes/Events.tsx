@@ -48,7 +48,7 @@ export function Events() {
         {ready && events.data && events.data.length > 0 && (
           <section className="flex flex-col gap-6">
             <h2 className="text-center text-2xl font-semibold tracking-tight">Coming up</h2>
-            <div className="grid gap-6 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
               {events.data.map((event, i) => <Card key={i} event={event} />)}
             </div>
           </section>

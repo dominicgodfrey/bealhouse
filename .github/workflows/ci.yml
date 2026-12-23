@@ -136,15 +136,17 @@ jobs:
   e2e:
     name: e2e (${{ matrix.half }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - half: main
-            specs: '^(?!.*/(phones|slow)\.spec)'
+            minutes: 20
+            specs: '^(?!.*/(phones|slow)[^/]*\.spec)'
           - half: rough
-            specs: '/(phones|slow)\.spec'
+            minutes: 30
+            specs: '/(phones|slow)[^/]*\.spec'
 
     services:
       postgres:
