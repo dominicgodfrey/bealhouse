@@ -32,7 +32,13 @@ export function LocalArea() {
             read as a page with nothing on it rather than one that did not
             load (SWEEPWEB-19). */}
         {ready && (copy.error ?? nearby.error) && (
-          <ErrorNote error={(copy.error ?? nearby.error)!} />
+          <ErrorNote
+            error={(copy.error ?? nearby.error)!}
+            onAgain={() => {
+              copy.reload()
+              nearby.reload()
+            }}
+          />
         )}
 
         {ready && copy.data && (

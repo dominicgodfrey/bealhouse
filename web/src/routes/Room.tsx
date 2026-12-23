@@ -47,7 +47,7 @@ export function Room() {
           text="It may have been renamed, or the address may have a typo in it."
         />
       ) : (
-        room.error && <ErrorNote error={room.error} />
+        room.error && <ErrorNote error={room.error} onAgain={room.reload} />
       )}
 
       {room.data && (

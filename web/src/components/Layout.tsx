@@ -318,9 +318,10 @@ function mayPass(error: Error): boolean {
   return error.status === 0 || error.status === 429 || error.status >= 500
 }
 
+/** As wide as its words, wherever its column puts it. */
 export function TryAgain({ onPress }: { onPress: () => void }) {
   return (
-    <button type="button" onClick={onPress} className={`self-start ${buttonPrimary}`}>
+    <button type="button" onClick={onPress} className={`w-fit ${buttonPrimary}`}>
       Try again
     </button>
   )

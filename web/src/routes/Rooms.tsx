@@ -31,7 +31,7 @@ export function Rooms() {
         </div>
 
         {!ready && <Loading what="the rooms" page />}
-        {ready && rooms.error && <ErrorNote error={rooms.error} />}
+        {ready && rooms.error && <ErrorNote error={rooms.error} onAgain={rooms.reload} />}
 
         {ready && (
           <div className="grid gap-6 sm:grid-cols-2">

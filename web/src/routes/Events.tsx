@@ -43,7 +43,7 @@ export function Events() {
         {ready && copy.data && <Gallery photos={fromPagePhotos(copy.data.photos)} eager />}
 
         {!ready && <Loading what="the events" page />}
-        {ready && events.error && <ErrorNote error={events.error} />}
+        {ready && events.error && <ErrorNote error={events.error} onAgain={events.reload} />}
 
         {ready && events.data && events.data.length > 0 && (
           <section className="flex flex-col gap-6">

@@ -1,7 +1,11 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page, type PlaywrightWorkerArgs } from '@playwright/test'
+import { Client } from 'pg'
 
-import { answered, Complaints, lostBefore, strike, together, wrong } from './support/faults'
-import { told, visitors } from './support/screen'
+import { paidStay } from './support/booked'
+import { ALL, answered, Complaints, LATE, late, lostBefore, strike, together, wrong } from './support/faults'
+import { databaseURL } from './support/owner'
+import { at, told, visitors } from './support/screen'
+import { stayFor, staySearch } from './support/window'
 
 /**
  * The site on a bad connection.
@@ -26,6 +30,248 @@ test.describe.configure({ retries: 0 })
 
 const PHONE = { width: 390, height: 844 }
 const visit = visitors(95)
+
+let db: Client
+
+test.beforeAll(async () => {
+  db = new Client({ connectionString: databaseURL() })
+  await db.connect()
+})
+
+test.afterAll(async () => {
+  await db?.end()
+})
+
+async function freshHold(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  baseURL: string,
+  offset: number,
+  visitor: string,
+): Promise<{ code: string; payToken: string }> {
+  const stay = stayFor(offset, 2)
+  await db.query('DELETE FROM bookings WHERE checkin = $1', [stay.checkin])
+  const api = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { 'X-Forwarded-For': visitor } })
+  try {
+    const rooms = (await (await api.get('/api/rooms')).json()) as { slug: string }[]
+    const made = await api.post('/api/bookings', {
+      data: {
+        roomSlug: rooms[0].slug,
+        checkin: stay.checkin,
+        checkout: stay.checkout,
+        guests: 2,
+        guest: { name: 'E2E Slow', email: 'slow@example.test', phone: '603 555 0105' },
+        acceptedPolicies: true,
+      },
+    })
+    expect(made.ok(), await made.text()).toBeTruthy()
+    return (await made.json()) as { code: string; payToken: string }
+  } finally {
+    await api.dispose()
+  }
+}
+
+type Read = {
+  name: string
+  path: string
+  /** The one request that goes wrong. */
+  asks: string
+  method?: string
+  /** What the page shows when it has its answer. */
+  shown: (page: Page) => Locator
+  /** What it must not say when it has not. */
+  untrue?: RegExp
+  /**
+   * The person is in the middle of something, or has been told to try again,
+   * so there has to be something on the page that does: found by its name.
+   */
+  again?: RegExp
+}
+
+async function read(browser: Browser, baseURL: string, reads: Read[]): Promise<string[]> {
+  const heard = new Complaints()
+  const all = reads.flatMap((r) => ALL.map((fault) => ({ r, fault })))
+  await together(all, async ({ r, fault }) => {
+    const where = `${r.name}, ${fault.name}`
+    const page = await visit(browser, baseURL, PHONE)
+    page.setDefaultTimeout(8000)
+    try {
+      await strike(page, r.method ?? 'GET', r.asks, fault)
+      await page.goto(r.path)
+
+      if (fault === late) {
+        // Two seconds in, somebody is looking at this.
+        await page.waitForTimeout(2000)
+        for (const w of await wrong(page)) heard.add(`while waiting, ${w}`, where)
+        const said = (await page.locator('main').innerText()).match(r.untrue ?? /$^/)
+        if (said) heard.add(`while waiting, untrue: “${said[0]}”`, where)
+        await expect(r.shown(page)).toBeVisible({ timeout: LATE + 5000 })
+        return
+      }
+
+      // Either the page got over it, or it says something about it.
+      const outcome = r.shown(page).or(page.getByRole('alert')).first()
+      await outcome.waitFor({ timeout: 8000 }).catch(() => heard.add('neither the page nor a word about why', where))
+      await page.waitForTimeout(300)
+      for (const w of await wrong(page)) heard.add(w, where)
+      const main = page.locator('main')
+      const said = (await main.count()) ? (await main.innerText()).match(r.untrue ?? /$^/) : null
+      if (said) heard.add(`untrue: “${said[0]}”`, where)
+
+      if (await r.shown(page).isVisible()) return
+
+      if (r.again) {
+        // Back to the booking is as good: it is where the way on is.
+        if (await main.getByRole('link', { name: 'See your booking' }).isVisible()) return
+        const press = main
+          .getByRole('button', { name: r.again })
+          .or(main.getByRole('link', { name: r.again }))
+          .first()
+        if (!(await press.isVisible())) {
+          heard.add('nothing on the page tries again', where)
+        } else {
+          await press.click()
+          await r
+            .shown(page)
+            .waitFor({ timeout: 5000 })
+            .catch(() => heard.add('pressing it again does nothing', where))
+          if (await r.shown(page).isVisible()) return
+        }
+      }
+
+      // Whatever else, the next load is a good one.
+      await page.reload()
+      await expect(r.shown(page)).toBeVisible()
+    } catch (err) {
+      heard.add(`did not recover: ${(err as Error).message.split('\n')[0]}`, where)
+    } finally {
+      await page.context().close()
+    }
+  })
+  return heard.list()
+}
+
+const AGAIN = /try again|check again/i
+
+test('every page of the booking journey survives its request going wrong', async ({ browser, baseURL, playwright }) => {
+  test.setTimeout(300_000)
+  const paid = await paidStay(playwright, baseURL!, 7, '10.95.250.1')
+  const hold = await freshHold(playwright, baseURL!, 4, '10.95.250.2')
+  const free = staySearch(stayFor(14, 2))
+  const manage = `/booking/${paid.code}?t=${encodeURIComponent(paid.token)}`
+
+  const found = await read(browser, baseURL!, [
+    {
+      name: 'home',
+      path: '/',
+      asks: '/api/copy/home',
+      shown: (page) => page.getByRole('button', { name: 'Search' }),
+    },
+    {
+      name: 'rooms',
+      path: '/rooms',
+      asks: '/api/rooms',
+      shown: (page) => page.getByText(/^Sleeps \d/).first(),
+    },
+    {
+      name: 'search',
+      path: `/search?${free}`,
+      asks: '/api/availability',
+      shown: (page) => page.getByRole('heading', { name: /rooms? available/ }),
+      untrue: /Nothing available/,
+      // The button a guest told to try again will press.
+      again: /^Search$/,
+    },
+    {
+      name: 'a room',
+      path: `/rooms/${paid.slug}?${free}`,
+      asks: `/api/rooms/${paid.slug}`,
+      shown: (page) => page.getByRole('link', { name: 'Book this room' }),
+      untrue: /Not available|could not find/,
+      again: AGAIN,
+    },
+    {
+      name: 'confirm',
+      path: `/book/${paid.slug}?${free}`,
+      asks: `/api/rooms/${paid.slug}`,
+      shown: (page) => page.getByRole('button', { name: 'Hold this room' }),
+      untrue: /no longer available|already started/,
+      again: AGAIN,
+    },
+    {
+      name: 'the hold',
+      path: `/bookings/${hold.code}`,
+      asks: `/api/bookings/${hold.code}`,
+      shown: (page) => page.getByRole('link', { name: /^Pay / }),
+      untrue: /run out|expired|could not find/,
+      again: AGAIN,
+    },
+    {
+      name: 'pay',
+      path: `/bookings/${hold.code}/pay?t=${encodeURIComponent(hold.payToken)}`,
+      asks: `/api/bookings/${hold.code}/payment-intent`,
+      method: 'POST',
+      shown: (page) => page.getByRole('button', { name: 'Pretend the card was accepted' }),
+      untrue: /run out|expired|not valid/,
+      again: AGAIN,
+    },
+    {
+      // The guest's card has just been charged. Of all pages this one should
+      // keep asking by itself.
+      name: 'back from paying',
+      path: `/bookings/${paid.code}?redirect_status=succeeded`,
+      asks: `/api/bookings/${paid.code}`,
+      shown: (page) => page.getByText(/Your stay is confirmed/),
+      untrue: /not charged|nothing has been charged|run out/i,
+      again: AGAIN,
+    },
+    {
+      name: 'manage',
+      path: manage,
+      asks: `/api/bookings/${paid.code}/manage`,
+      shown: (page) => page.getByRole('button', { name: 'Cancel this booking' }),
+      untrue: /has been cancelled|not valid|expired/,
+      again: AGAIN,
+    },
+  ])
+  expect(found).toEqual([])
+})
+
+test('the calendar can be asked again after it fails to load', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  const heard = new Complaints()
+  await together(ALL, async (fault) => {
+    const page = await visit(browser, baseURL!, PHONE)
+    page.setDefaultTimeout(8000)
+    try {
+      await strike(page, 'GET', '/api/calendar', fault)
+      await page.goto('/')
+      const dates = page.getByRole('button', { name: /^Dates/ })
+      await dates.click()
+      const day = page.locator('button[data-date][aria-disabled="false"]').first()
+      const grid = page.locator('button[data-date]').first()
+      if (fault === late) {
+        await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toBeVisible()
+      } else {
+        await grid.or(page.getByRole('alert')).first().waitFor()
+        for (const w of await wrong(page)) heard.add(w, `calendar, ${fault.name}`)
+        if ((await page.locator('main').innerText()).includes('Nothing is available')) {
+          heard.add('untrue: “Nothing is available”', `calendar, ${fault.name}`)
+        }
+        await dates.click()
+        await dates.click()
+      }
+      // A day of this month or the next, whatever today is.
+      await grid.waitFor({ timeout: LATE + 5000 })
+      if ((await day.count()) === 0) await page.getByRole('button', { name: 'Next month' }).click()
+      await expect(day).toBeVisible()
+    } catch (err) {
+      heard.add(`did not recover: ${(err as Error).message.split('\n')[0]}`, `calendar, ${fault.name}`)
+    } finally {
+      await page.context().close()
+    }
+  })
+  expect(heard.list()).toEqual([])
+})
 
 /**
  * The policies page falls back to the wording the site came with for a section
@@ -58,4 +304,28 @@ test('the policies never show the shipped terms in place of the inn’s own', as
     await page.context().close()
   })
   expect(heard.list()).toEqual([])
+})
+
+/**
+ * Stripe has the money and the inn cannot be reached to ask. The page goes on
+ * asking, and when it stops says the true thing.
+ */
+test('back from paying, a page that cannot reach the inn never says it failed', async ({ browser, baseURL, playwright }) => {
+  test.setTimeout(90_000)
+  const hold = await freshHold(playwright, baseURL!, 4, '10.95.250.4')
+  const page = await visit(browser, baseURL!, PHONE)
+  let asked = 0
+  await page.route(at(`/api/bookings/${hold.code}`), async (route) => {
+    asked += 1
+    if (asked === 1) return route.fallback()
+    if (asked % 3 === 0) return route.abort('connectionreset')
+    return route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' })
+  })
+  await page.goto(`/bookings/${hold.code}?redirect_status=succeeded`)
+  await expect(page.getByText('Payment received. Confirming your booking…')).toBeVisible()
+  await expect(page.getByText(/Your payment went through and we are still finishing/)).toBeVisible({ timeout: 40_000 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^Pay / })).toHaveCount(0)
+  expect(asked).toBeGreaterThan(5)
+  await page.context().close()
 })

@@ -12,8 +12,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router'
 
 import './index.css'
-import { Layout, Loading } from './components/Layout'
-import { buttonPrimary, inlineLink } from './components/ui'
+import { Layout, Loading, TryAgain } from './components/Layout'
+import { inlineLink } from './components/ui'
 import { inn } from './lib/contact'
 import { session } from './lib/storage'
 import { About } from './routes/About'
@@ -93,13 +93,7 @@ class ChunkBoundary extends Component<{ path: string; children: ReactNode }, { f
             </a>
             .
           </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className={buttonPrimary}
-          >
-            Try again
-          </button>
+          <TryAgain onPress={() => window.location.reload()} />
         </div>
       </Layout>
     )

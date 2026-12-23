@@ -45,7 +45,12 @@ export function Held() {
   // payment is in flight and worth waiting for; without it a pending booking is
   // just a hold somebody has not paid yet.
   const returning = params.get('redirect_status') === 'succeeded'
-  const settled = usePollUntilSettled(code, returning && !!booking.data && awaitingMoney(booking.data))
+  // Nor is the first answer needed to start: a guest whose card has just been
+  // charged and whose connection dropped is waiting for the same thing. Only a
+  // booking that does not exist is not worth waiting for.
+  const notFound = booking.error instanceof ApiError && booking.error.status === 404
+  const waiting = returning && !notFound && (booking.data ? awaitingMoney(booking.data) : !!booking.error)
+  const settled = usePollUntilSettled(code, waiting)
 
   // The address says "a payment was just made" for as long as anybody keeps it,
   // and a phone reopens old tabs. Left there, a guest whose balance was refused
@@ -73,7 +78,7 @@ export function Held() {
   // A reference that names no booking — mistyped, or a link cut short — gets
   // the same page as any other address that names nothing, with a way on,
   // rather than "No such booking." and nothing else (SWEEPWEB-21).
-  if (booking.error instanceof ApiError && booking.error.status === 404) {
+  if (notFound) {
     return (
       <Layout title="Booking not found">
         <NotFoundNote
@@ -83,19 +88,35 @@ export function Held() {
       </Layout>
     )
   }
-  if (booking.error)
+  // Back from paying, and the booking cannot be read yet: what happens after
+  // paying, without the booking under it, until a read works.
+  if (!latest && returning)
     return (
       <Layout title="Your booking">
-        <ErrorPage heading="Your booking" error={booking.error}>
+        <div className="flex max-w-2xl flex-col gap-6">
+          <BookingHeader heading="Finishing your booking" code={code} />
+          <div role="status" className="flex flex-col">
+            <PaymentReceived timedOut={settled.timedOut} text="Payment received. Updating your booking…" />
+          </div>
+          <Link to="/" className={`self-start ${quietLink}`}>
+            Back to the inn
+          </Link>
+        </div>
+      </Layout>
+    )
+  if (!latest && booking.error)
+    return (
+      <Layout title="Your booking">
+        <ErrorPage heading="Your booking" error={booking.error} onAgain={booking.reload}>
           <Link to="/" className={`self-start ${quietLink}`}>
             Back to the inn
           </Link>
         </ErrorPage>
       </Layout>
     )
-  if (!booking.data) return null
+  if (!latest) return null
 
-  const held = settled.booking ?? booking.data
+  const held = latest
   const room = held.rooms[0]
   const awaitingWebhook = returning && awaitingMoney(held)
   // Still pending, with its hold past its expiry or gone altogether. Only a
@@ -109,14 +130,10 @@ export function Held() {
   return (
     <Layout title="Your booking">
       <div className="flex max-w-2xl flex-col gap-6">
-        <header className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {lapsed ? 'Your hold has run out' : heading(held, awaitingWebhook)}
-          </h1>
-          <p className="text-sm text-neutral-600">
-            Booking reference <span className={reference}>{held.code}</span>
-          </p>
-        </header>
+        <BookingHeader
+          heading={lapsed ? 'Your hold has run out' : heading(held, awaitingWebhook)}
+          code={held.code}
+        />
 
         {/*
           One status region for what happens after paying, there from the
@@ -125,24 +142,16 @@ export function Held() {
           neither applies.
         */}
         <div role="status" className="flex flex-col empty:hidden">
-          {awaitingWebhook &&
-            (settled.timedOut ? (
-              // Deliberately not an error. The payment succeeded — Stripe said so
-              // on the way back — and the booking will catch up when the webhook
-              // is delivered or retried. Telling a guest who has just been charged
-              // that something went wrong would be both alarming and untrue.
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                Your payment went through and we are still finishing your booking. Nothing more
-                is needed from you. Your confirmation email will arrive shortly. Keep the
-                reference above if you would like to check with us.
-              </p>
-            ) : (
-              <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm">
-                {held.status === 'pending'
+          {awaitingWebhook && (
+            <PaymentReceived
+              timedOut={settled.timedOut}
+              text={
+                held.status === 'pending'
                   ? 'Payment received. Confirming your booking…'
-                  : 'Payment received. Updating your booking…'}
-              </p>
-            ))}
+                  : 'Payment received. Updating your booking…'
+              }
+            />
+          )}
 
           {held.status === 'confirmed' && !awaitingWebhook && (
             <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900">
@@ -213,6 +222,35 @@ export function Held() {
   )
 }
 
+function BookingHeader({ heading, code }: { heading: string; code: string }) {
+  return (
+    <header className="flex flex-col gap-2">
+      <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
+      <p className="text-sm text-neutral-600">
+        Booking reference <span className={reference}>{code}</span>
+      </p>
+    </header>
+  )
+}
+
+/** Between paying and the booking catching up. `text` while still asking. */
+function PaymentReceived({ timedOut, text }: { timedOut: boolean; text: string }) {
+  if (!timedOut)
+    return <p className="rounded-lg border border-sienna-line bg-sienna px-4 py-3 text-sm">{text}</p>
+
+  // Deliberately not an error. The payment succeeded — Stripe said so on the
+  // way back — and the booking will catch up when the webhook is delivered or
+  // retried. Telling a guest who has just been charged that something went
+  // wrong would be both alarming and untrue.
+  return (
+    <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      Your payment went through and we are still finishing your booking. Nothing more is needed
+      from you. Your confirmation email will arrive shortly. Keep the reference above if you would
+      like to check with us.
+    </p>
+  )
+}
+
 /**
  * Whether a payment the guest has just made is still to show on the booking.
  *
@@ -270,10 +308,9 @@ function usePollUntilSettled(code: string, active: boolean) {
       try {
         const latest = await fetchBooking(code)
         if (!running) return
-        if (!awaitingMoney(latest)) {
-          setBooking(latest)
-          clearInterval(timer)
-        }
+        // Two answers can cross on a slow connection; the caught-up one stays.
+        setBooking((was) => (was && !awaitingMoney(was) ? was : latest))
+        if (!awaitingMoney(latest)) clearInterval(timer)
       } catch {
         // Swallowed on purpose. The guest has already been charged, so a
         // transient failure to read the booking back is worth another try

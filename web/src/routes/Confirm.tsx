@@ -37,7 +37,7 @@ export function Confirm() {
       {!stay && <p className="text-neutral-600">Those dates are incomplete. Start from the search.</p>}
       {/* Not while asking again: the form stays, with what the guest typed. */}
       {stay && room.loading && !room.data && <Loading what="your stay" />}
-      {stay && room.error && <ErrorNote error={room.error} />}
+      {stay && room.error && <ErrorNote error={room.error} onAgain={room.reload} />}
       {stay && room.data && (
         <ConfirmForm
           // A press whose answer was lost may be what holds the room now. The

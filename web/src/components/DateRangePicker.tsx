@@ -13,6 +13,7 @@ import {
 } from '../lib/dates'
 import { indexSpans } from '../lib/spans'
 import { useAsync } from '../lib/useAsync'
+import { TryAgain } from './Layout'
 import { quietLink } from './ui'
 
 /**
@@ -273,9 +274,12 @@ export function DateRangePicker({
       )}
 
       {calendar.error && (
-        <p role="alert" className="py-8 text-center text-sm text-red-700">
-          The calendar could not be loaded. {calendar.error.message}
-        </p>
+        <div className="flex flex-col items-center gap-4 py-8">
+          <p role="alert" className="text-center text-sm text-red-700">
+            The calendar could not be loaded. {calendar.error.message}
+          </p>
+          <TryAgain onPress={calendar.reload} />
+        </div>
       )}
 
       {/* Not while a new party size is being asked about: the old grid's free

@@ -40,7 +40,7 @@ export function Manage() {
   if (managed.error)
     return (
       <Layout title="Your booking">
-        <ErrorPage heading="Your booking" error={managed.error}>
+        <ErrorPage heading="Your booking" error={managed.error} onAgain={managed.reload}>
           <Link to="/" className={`self-start ${quietLink}`}>
             Back to the inn
           </Link>

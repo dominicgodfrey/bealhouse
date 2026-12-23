@@ -49,7 +49,7 @@ export function Restaurant() {
         </div>
 
         {!ready && <Loading what="the menu" page />}
-        {ready && menu.error && <ErrorNote error={menu.error} />}
+        {ready && menu.error && <ErrorNote error={menu.error} onAgain={menu.reload} />}
 
         {ready && menu.data?.length === 0 && (
           <p className="rounded-lg border border-dashed border-neutral-300 px-6 py-10 text-center text-neutral-500">

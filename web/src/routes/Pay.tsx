@@ -2,7 +2,7 @@ import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { ErrorNote, ErrorPage, Layout, Loading } from '../components/Layout'
+import { ErrorNote, ErrorPage, Layout, Loading, TryAgain } from '../components/Layout'
 import { buttonPrimary, quietLink, reference } from '../components/ui'
 import {
   ApiError,
@@ -54,21 +54,16 @@ export function Pay() {
   }
   if (page.error) {
     // A 403 is a payment link that has expired, or this page opened in a
-    // browser that did not make the hold. The booking's own page says where the
-    // stay stands, so the guest is not left on a sentence with nowhere to go.
-    const known = page.error instanceof ApiError && page.error.status === 403
+    // browser that did not make the hold. Anything else may pass, and the hold
+    // is running meanwhile. Either way the booking's own page says where the
+    // stay stands, so the guest is not left on a sentence with nowhere to go,
+    // or led away from a room they are holding.
     return (
       <Layout title="Payment">
-        <ErrorPage heading="Payment" error={page.error}>
-          {known ? (
-            <Link to={`/bookings/${code}`} className={`self-start ${quietLink}`}>
-              See your booking
-            </Link>
-          ) : (
-            <Link to="/" className={`self-start ${quietLink}`}>
-              Back to the inn
-            </Link>
-          )}
+        <ErrorPage heading="Payment" error={page.error} onAgain={page.reload}>
+          <Link to={`/bookings/${code}`} className={`self-start ${quietLink}`}>
+            See your booking
+          </Link>
         </ErrorPage>
       </Layout>
     )
@@ -229,13 +224,7 @@ function CardFormDidNotLoad() {
         The card form did not load, so nothing has been charged. Check your connection, and if
         your browser blocks content from other sites, allow js.stripe.com for this page.
       </p>
-      <button
-        type="button"
-        onClick={() => window.location.reload()}
-        className={`self-start ${buttonPrimary}`}
-      >
-        Try again
-      </button>
+      <TryAgain onPress={() => window.location.reload()} />
     </div>
   )
 }
