@@ -131,9 +131,11 @@ export class ApiError extends Error {
 
 /**
  * What a guest reads when the request never reached the inn at all — a dropped
- * connection, a phone between masts. The browser's own words for this are
- * "Failed to fetch" in Chrome and "Load failed" in Safari, which say nothing
- * a guest can act on.
+ * connection, a phone between masts — or its answer never came back whole. The
+ * browser's own words for this are "Failed to fetch" in Chrome and "Load
+ * failed" in Safari, which say nothing a guest can act on. Nor does a proxy's
+ * 502 in the seconds a restart takes, or a hotel network's sign-in page where
+ * the answer should be.
  */
 const unreachable =
   "We could not reach the inn just now. Check your connection and try again."
@@ -185,7 +187,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new ApiError(response.status, body?.error ?? `Request failed (${response.status})`)
+    const said = typeof body?.error === 'string' ? body.error : ''
+    // The inn's own refusals always come with a sentence. Without one it was
+    // the proxy answering for a server that is not there.
+    if (!said && response.status >= 502) throw new ApiError(response.status, unreachable)
+    throw new ApiError(response.status, said || 'Something went wrong. Please try again.')
   }
 
   // Some answers to a request that did exactly what was asked have no body:
@@ -194,8 +200,17 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // Parsing an empty body as JSON throws, and only the 204 was let through, so
   // every refund the console sent and every message a guest sent was shown as
   // a failure after it had worked (P7-WEB-7).
-  const body = await response.text()
-  return (body === '' ? undefined : JSON.parse(body)) as T
+  //
+  // A 200 always has one. Empty, cut short or not JSON, it is not the inn's
+  // answer, and must not be read as "nothing there" or as done.
+  try {
+    const text = await response.text()
+    if (text === '' && response.status !== 200) return undefined as T
+    return JSON.parse(text) as T
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new ApiError(0, unreachable)
+  }
 }
 
 export type Stay = {
