@@ -1,12 +1,11 @@
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
-import type { PaymentIntentResult } from '@stripe/stripe-js'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 
 import { collectPayment, fetchStay, type CardPayment } from '../../lib/console'
 import { devPay } from '../../lib/api'
 import { formatCents } from '../../lib/money'
-import { stripeFor } from '../../lib/stripe'
+import { alreadyTaken, stripeFor } from '../../lib/stripe'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsoleAsync } from './Console'
 import { Aside, Button, ButtonLink, Card, Screen } from './ui'
@@ -83,7 +82,7 @@ function CardElements({ payment, code }: { payment: CardPayment; code: string })
 
   return (
     <Elements stripe={stripe} options={{ clientSecret: payment.clientSecret }}>
-      <CardForm code={code} amountCents={payment.amountCents} />
+      <CardForm code={code} payment={payment} />
     </Elements>
   )
 }
@@ -125,7 +124,8 @@ async function recorded(
 /** What the booking screen is told when the card went through. */
 export type CardTaken = { cardTakenCents: number; recorded: boolean }
 
-function CardForm({ code, amountCents }: { code: string; amountCents: number }) {
+function CardForm({ code, payment }: { code: string; payment: CardPayment }) {
+  const { amountCents, clientSecret } = payment
   const stripe = useStripe()
   const elements = useElements()
   const navigate = useNavigate()
@@ -156,20 +156,23 @@ function CardForm({ code, amountCents }: { code: string; amountCents: number }) 
     // standing at this screen with a guest on the telephone. Nothing here should
     // navigate away to a bank's page — and with a telephone order there is
     // nobody at the far end who could complete one if it did.
-    let result: PaymentIntentResult
+    let failed: Error | null = null
     try {
-      result = await stripe.confirmPayment({ elements, redirect: 'if_required' })
+      const { error } = await stripe.confirmPayment({ elements, redirect: 'if_required' })
+      if (error && !(await alreadyTaken(stripe, clientSecret, error))) {
+        failed = new Error(error.message ?? 'That card was refused.')
+      }
     } catch (err) {
       // Thrown rather than returned when the request to Stripe never got
       // there. Left uncaught, the button stayed on "Taking the payment…" for
       // good with the guest still on the line (P7-WEB-3).
-      setError(err instanceof Error ? err : new Error('That did not work.'))
-      setWorking(false)
-      return
+      if (!(await alreadyTaken(stripe, clientSecret))) {
+        failed = err instanceof Error ? err : new Error('That did not work.')
+      }
     }
 
-    if (result.error) {
-      setError(new Error(result.error.message ?? 'That card was refused.'))
+    if (failed) {
+      setError(failed)
       setWorking(false)
       return
     }

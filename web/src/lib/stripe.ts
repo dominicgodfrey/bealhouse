@@ -2,7 +2,7 @@ import { loadStripe } from '@stripe/stripe-js/pure'
 // The type only: `import type` is erased at compile time, so this is not the
 // side-effecting import the line above exists to avoid. /pure exports the
 // function and not the types.
-import type { Stripe } from '@stripe/stripe-js'
+import type { Stripe, StripeError } from '@stripe/stripe-js'
 
 /**
  * Stripe.js, loaded once per publishable key, for the two card forms: the
@@ -57,4 +57,32 @@ export function stripeFor(publishableKey: string): Promise<Stripe | null> {
   })
   stripeByKey.set(publishableKey, loading)
   return loading
+}
+
+/**
+ * Whether the payment behind a card form has gone through, for a form that has
+ * just been handed an error.
+ *
+ * An error is not always a refusal. When the answer to a charge that worked is
+ * lost on the way back, Stripe.js reports a connection error; and pressing
+ * again is refused because the payment has already succeeded. Shown as they
+ * come, both send somebody who has paid to look for another card.
+ *
+ * The error carries the payment when Stripe answered at all, and otherwise it
+ * is asked for. False when it cannot be found out: the error stands.
+ */
+export async function alreadyTaken(
+  stripe: Pick<Stripe, 'retrievePaymentIntent'>,
+  clientSecret: string,
+  error?: Pick<StripeError, 'type' | 'payment_intent'>,
+): Promise<boolean> {
+  if (error?.payment_intent) return error.payment_intent.status === 'succeeded'
+  // The form was not filled in, so nothing was sent.
+  if (error?.type === 'validation_error') return false
+  try {
+    const { paymentIntent } = await stripe.retrievePaymentIntent(clientSecret)
+    return paymentIntent?.status === 'succeeded'
+  } catch {
+    return false
+  }
 }

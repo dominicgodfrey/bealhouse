@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 
 import { detail } from './support/answers'
 import { openConsole } from './support/owner'
+import { fakeStripe } from './support/stripe'
 
 /**
  * The console's forms when something happens in the middle: an answer that is
@@ -211,5 +212,46 @@ test('typing the check-in keeps the length of the stay', async ({ browser, baseU
   await page.getByLabel('Name', { exact: true }).focus()
   await expect(checkin).toHaveValue('2027-01-16')
   await expect(checkout).toHaveValue('2027-01-22')
+  await page.context().close()
+})
+
+/**
+ * A card charged over the telephone whose answer was lost: the owner presses
+ * again and Stripe refuses, because the payment has already gone through. It was
+ * shown as the card being refused, over "nothing has been taken", with the guest
+ * on the line reaching for another card.
+ */
+test('a card already charged is not reported as refused', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  await fakeStripe(page, {
+    form: 'ready',
+    paymentStatus: 'succeeded',
+    confirm: {
+      error: {
+        type: 'invalid_request_error',
+        code: 'payment_intent_unexpected_state',
+        message: 'You cannot confirm this PaymentIntent because it has already succeeded.',
+        payment_intent: { id: 'pi_e2e', status: 'succeeded' },
+      },
+    },
+  })
+  await page.route('**/api/admin/bookings/BH-E2EAAA/collect', (route) =>
+    route.fulfill({
+      json: {
+        code: 'BH-E2EAAA',
+        clientSecret: 'pi_e2e_secret_e2e',
+        publishableKey: 'pk_test_e2e',
+        amountCents: 43400,
+        devPayment: false,
+      },
+    }),
+  )
+  await page.route('**/api/admin/bookings/BH-E2EAAA', (route) => route.fulfill({ json: detail() }))
+
+  await page.goto('/admin/bookings/BH-E2EAAA/collect')
+  await page.getByRole('button', { name: 'Charge this card' }).click()
+  await expect(page.getByText(/taken on the card and recorded/)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/admin\/bookings\/BH-E2EAAA$/)
   await page.context().close()
 })
