@@ -322,6 +322,65 @@ test('the policies never show the shipped terms in place of the inn’s own', as
   expect(heard.list()).toEqual([])
 })
 
+test('a room is held once, whatever happens to the request', async ({ browser, baseURL, request }) => {
+  test.setTimeout(180_000)
+  const heard = new Complaints()
+  const stay = stayFor(2, 2)
+  const rooms = (await (await request.get('/api/rooms')).json()) as { slug: string; maxOccupancy: number }[]
+  await db.query('DELETE FROM bookings WHERE checkin = $1', [stay.checkin])
+
+  // A room each, so they can all be tried at once.
+  expect(rooms.length).toBeGreaterThanOrEqual(ALL.length)
+  await together(ALL.map((fault, i) => ({ fault, slug: rooms[i].slug })), async ({ fault, slug }) => {
+    const where = `hold, ${fault.name}`
+    const page = await visit(browser, baseURL!, PHONE)
+    page.setDefaultTimeout(8000)
+    try {
+      await strike(page, 'POST', '/api/bookings', fault)
+      await page.goto(`/book/${slug}?${staySearch(stay)}`)
+      await page.getByLabel('Name').fill('E2E Slow')
+      await page.getByLabel('Email').fill('slow@example.test')
+      await page.getByLabel('Phone').fill('603 555 0105')
+      await page.getByRole('checkbox').check()
+      await page.getByRole('button', { name: 'Hold this room' }).click()
+
+      const isHeld = page.getByRole('heading', { name: 'Your room is held' })
+      if (fault === late) {
+        await expect(page.getByRole('button', { name: 'Holding the room…' })).toBeDisabled()
+        await page.waitForTimeout(2000)
+        for (const w of await wrong(page)) heard.add(`while waiting, ${w}`, where)
+        await expect(isHeld).toBeVisible({ timeout: LATE + 5000 })
+      } else {
+        await expect(alert(page)).toBeVisible()
+        for (const w of await wrong(page)) heard.add(w, where)
+        if (await isHeld.isVisible()) heard.add('untrue: “Your room is held”', where)
+        if ((await page.getByLabel('Name').inputValue()) !== 'E2E Slow') heard.add('what was typed is gone', where)
+
+        await page.getByRole('button', { name: 'Hold this room' }).click()
+        // Theirs, or the way back to it. Not "no longer available" about a
+        // room nobody but this guest is holding.
+        const theirs = isHeld.or(page.getByRole('link', { name: 'Go to your booking' })).first()
+        const lost = page.getByRole('heading', { name: 'That room is no longer available' })
+        await theirs.or(lost).first().waitFor()
+        if (await lost.isVisible()) heard.add('the guest is shut out by their own hold', where)
+      }
+    } catch (err) {
+      heard.add(`stopped: ${(err as Error).message.split('\n')[0]}`, where)
+    } finally {
+      await page.context().close()
+    }
+    const holds = await count(
+      `SELECT count(*) AS n FROM bookings b JOIN booking_rooms br ON br.booking_id = b.id
+         JOIN rooms r ON r.id = br.room_id
+        WHERE b.checkin = $1 AND r.slug = $2`,
+      [stay.checkin, slug],
+    )
+    if (holds !== 1) heard.add(`held ${holds} times`, where)
+  })
+  await db.query('DELETE FROM bookings WHERE checkin = $1', [stay.checkin])
+  expect(heard.list()).toEqual([])
+})
+
 /**
  * Stripe's own script is the slowest thing on the pay page, and on a phone in
  * the mountains it can be ten seconds behind the page. What is there meanwhile
