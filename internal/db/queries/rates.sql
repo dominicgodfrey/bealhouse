@@ -30,3 +30,9 @@ ON CONFLICT (season_id, room_id) DO UPDATE SET price_cents = EXCLUDED.price_cent
 
 -- name: DeleteAllRateSeasons :execrows
 DELETE FROM rate_seasons;
+
+-- The longest minimum any season still to come asks for, 0 when none does.
+-- name: LongestSeasonMinimum :one
+SELECT coalesce(max(min_stay), 0)::int AS nights
+FROM rate_seasons
+WHERE ends_on >= sqlc.arg(today)::date;

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"bealhouse/internal/availability"
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/rates"
@@ -298,8 +297,14 @@ func applySeason(ctx context.Context, q *db.Queries, in SaveSeason) (time.Time, 
 		if *in.MinStay < 1 {
 			return time.Time{}, time.Time{}, badf("a minimum stay of fewer than one night is not a minimum stay")
 		}
-		if *in.MinStay > availability.OwnerMaxStayNights {
-			return time.Time{}, time.Time{}, badf("a minimum stay can be at most %d nights", availability.OwnerMaxStayNights)
+		// Over the longest stay the website sells, no departure is both long
+		// enough and short enough, and the season's nights cannot be booked.
+		settings, err := q.GetSettings(ctx)
+		if err != nil {
+			return time.Time{}, time.Time{}, fmt.Errorf("console: loading settings: %w", err)
+		}
+		if *in.MinStay > int(settings.MaxStayNights) {
+			return time.Time{}, time.Time{}, badf("a minimum stay can be at most %d nights", settings.MaxStayNights)
 		}
 		n := int32(*in.MinStay)
 		minStay = &n

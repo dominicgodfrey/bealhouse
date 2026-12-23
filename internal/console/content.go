@@ -369,6 +369,23 @@ func (o *Ops) SaveSettings(ctx context.Context, in Settings) error {
 	}
 
 	return o.tx(ctx, func(q *db.Queries) error {
+		// A season's own minimum over the longest stay takes its nights off the
+		// website with nothing said. Asked only when the longest stay comes
+		// down, or one such season would refuse every other change here.
+		now, err := q.GetSettings(ctx)
+		if err != nil {
+			return fmt.Errorf("console: loading settings: %w", err)
+		}
+		if in.MaxStayNights < int(now.MaxStayNights) {
+			longest, err := q.LongestSeasonMinimum(ctx, dateOf(civil.Today()))
+			if err != nil {
+				return fmt.Errorf("console: reading the seasons' minimum stays: %w", err)
+			}
+			if in.MaxStayNights < int(longest) {
+				return badf("the longest stay cannot be shorter than the shortest one")
+			}
+		}
+
 		if err := q.UpdateSettings(ctx, db.UpdateSettingsParams{
 			DefaultMinStay:             int32(in.DefaultMinStay),
 			MaxStayNights:              int32(in.MaxStayNights),

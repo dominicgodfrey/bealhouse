@@ -116,6 +116,20 @@ func (q *Queries) ListNightlyRates(ctx context.Context, arg ListNightlyRatesPara
 	return items, nil
 }
 
+const longestSeasonMinimum = `-- name: LongestSeasonMinimum :one
+SELECT coalesce(max(min_stay), 0)::int AS nights
+FROM rate_seasons
+WHERE ends_on >= $1::date
+`
+
+// The longest minimum any season still to come asks for, 0 when none does.
+func (q *Queries) LongestSeasonMinimum(ctx context.Context, today pgtype.Date) (int32, error) {
+	row := q.db.QueryRow(ctx, longestSeasonMinimum, today)
+	var nights int32
+	err := row.Scan(&nights)
+	return nights, err
+}
+
 const rebuildRateCalendar = `-- name: RebuildRateCalendar :one
 SELECT rebuild_rate_calendar($1, $2)
 `
