@@ -344,3 +344,22 @@ func TestTheDeployGuideListsTheWebhookEvents(t *testing.T) {
 		t.Errorf("deploy/README.md lists %v, the code acts on %v", got, want)
 	}
 }
+
+// Stripe lists a refund made in its dashboard ahead of the payment it came off,
+// which two events of the same second may be, or the payment could not be
+// recorded at that reading. The refund is of money nobody here has heard of,
+// this time: the next reading has to look at it again.
+func TestADashboardRefundListedBeforeItsPaymentIsReadAgain(t *testing.T) {
+	c := newChaosRun(t)
+	made := c.book("rose-chamber", "Ada Lovelace")
+	intent := c.open(made.Code).IntentID
+	c.sim.pay(intent, "4242")
+	c.sim.dashboardRefund(intent, 2000)
+	slices.Reverse(c.sim.record)
+
+	c.catchUp()
+	c.catchUp()
+	if got := c.read(made.Code); got.Paid != made.Quote.DepositCents || got.RefundedNet != 2000 {
+		t.Errorf("the ledger has %d paid and %d given back, want %d and 2000", got.Paid, got.RefundedNet, made.Quote.DepositCents)
+	}
+}
