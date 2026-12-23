@@ -402,7 +402,8 @@ screen, because every endpoint under `/api/admin` is already closed, so a forged
 empty boxes. A 401 renders the sign-in **in place of** the screen that was asked for rather than
 redirecting to a login address: the URL survives, so signing in lands where the owner was going, and
 a session expiring under an open console is a prompt rather than a page that navigated out from
-under them.
+under them. The screen waits behind the prompt, hidden, and what was typed into it is still there
+when the same person is back; signing out lets it go.
 
 `/admin/enroll` sits **outside** the gate, because a phone accepting an invitation is by definition
 not signed in yet — the single-use token in the fragment is what authorises it. The page takes that

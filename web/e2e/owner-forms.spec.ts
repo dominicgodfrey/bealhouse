@@ -673,3 +673,65 @@ test('the Today board is today’s when the owner comes back to it', async ({ br
   await expect(page.getByText(/Oct 6/)).toBeVisible()
   await page.context().close()
 })
+
+/**
+ * A session that ends with a booking half taken. The gate closes and asks for
+ * the passkey, as it should, and the form behind it was rebuilt empty: the guest
+ * was still on the line, and their name, their number and their dates had to be
+ * asked for again.
+ *
+ * The passkey itself is answered here, since a headless browser has none.
+ */
+test('signing in again gives back the form that was being filled in', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'PublicKeyCredential', {
+      configurable: true,
+      value: {
+        parseCreationOptionsFromJSON: () => ({}),
+        parseRequestOptionsFromJSON: () => ({}),
+      },
+    })
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { create: async () => null, get: async () => ({ toJSON: () => ({}) }) },
+    })
+  })
+  await page.route('**/api/admin/auth/login/begin', (route) => route.fulfill({ json: { publicKey: {} } }))
+  await page.route('**/api/admin/auth/login/finish', async (route) => {
+    // The session a real sign-in would have made.
+    await owner.signIn(page.context(), baseURL!)
+    await route.fulfill({ json: { name: 'The Beal House' } })
+  })
+
+  await page.goto('/admin/bookings/new')
+  const room = page.getByRole('combobox')
+  await expect.poll(() => room.locator('option').count()).toBeGreaterThan(1)
+  await room.selectOption({ index: 1 })
+  await page.getByLabel('Name', { exact: true }).fill('E2E Caller')
+  await page.getByRole('textbox', { name: /^Email/ }).fill('caller@example.test')
+  await page.getByRole('textbox', { name: /^Phone/ }).fill('603 555 0109')
+
+  // The session ends on the server; "Book it" is what finds out. Refused at the
+  // gate, so nothing is booked.
+  await page.context().clearCookies()
+  await page.getByRole('button', { name: 'Book it' }).click()
+  await expect(page.getByRole('heading', { name: 'The Beal House console' })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+
+  await expect(page.getByRole('heading', { name: 'Take a booking' })).toBeVisible()
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('E2E Caller')
+  await expect(page.getByRole('textbox', { name: /^Phone/ })).toHaveValue('603 555 0109')
+  await expect(page.getByRole('button', { name: 'Book it' })).toBeEnabled()
+
+  // Signing out on purpose lets it all go. Answered here, since the session is
+  // the one every test in this file uses.
+  await page.route('**/api/admin/auth/logout', async (route) => {
+    await page.context().clearCookies()
+    await route.fulfill({ status: 204, body: '' })
+  })
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'The Beal House console' })).toBeVisible()
+  await expect(page.locator('input')).toHaveCount(0)
+  await page.context().close()
+})

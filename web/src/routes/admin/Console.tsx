@@ -20,7 +20,8 @@ import { Button } from './ui'
  * address. That keeps the URL the owner was heading for intact, so signing in
  * lands them where they were going, and it means a session expiring under an
  * open console is a prompt rather than a page that navigated out from under
- * them.
+ * them. The screen stays there behind the prompt, hidden, so that a booking
+ * half taken with the guest on the line is still filled in when they are back.
  */
 export function Console() {
   const [nonce, setNonce] = useState(0)
@@ -37,35 +38,33 @@ export function Console() {
     }
   }, [nonce])
 
-  if (session.loading) {
-    return (
-      <Shell>
-        <Loading what="the console" />
-      </Shell>
-    )
-  }
+  // Whose console it is, kept while the session is asked about again. Another
+  // person's name draws the screens afresh, and signing out lets them go.
+  const [known, setKnown] = useState<Identity | null>(null)
+  if (session.data && session.data.name !== known?.name) setKnown(session.data)
+  const signedIn = session.data !== null
 
-  // A console with no origin to verify a passkey against answers 503 with a
-  // sentence saying so, and it is the one worth putting on screen unchanged.
-  if (session.error) {
-    return (
-      <Shell>
-        <ErrorNote error={session.error} onAgain={refresh} />
-      </Shell>
-    )
-  }
-
-  if (!session.data) {
-    return (
-      <Shell>
-        <SignIn onSignedIn={refresh} />
-      </Shell>
-    )
+  const leave = () => {
+    setKnown(null)
+    refresh()
   }
 
   return (
-    <Shell identity={session.data} onSignedOut={refresh}>
-      <Outlet context={{ identity: session.data, refresh } satisfies ConsoleContext} />
+    <Shell identity={session.data ?? undefined} onSignedOut={leave}>
+      {session.loading ? (
+        <Loading what="the console" />
+      ) : session.error ? (
+        // A console with no origin to verify a passkey against answers 503 with
+        // a sentence saying so, worth putting on screen unchanged.
+        <ErrorNote error={session.error} onAgain={refresh} />
+      ) : (
+        !signedIn && <SignIn onSignedIn={refresh} />
+      )}
+      {known && (
+        <div key={known.name} hidden={!signedIn}>
+          <Outlet context={{ identity: known, signedIn, refresh, leave } satisfies ConsoleContext} />
+        </div>
+      )}
     </Shell>
   )
 }
@@ -78,6 +77,10 @@ export type ConsoleContext = {
    * session has gone.
    */
   refresh: () => void
+  /** False while the gate is shut and the screen is waiting, hidden, behind it. */
+  signedIn: boolean
+  /** Closes the gate and lets the screens go, for signing out on purpose. */
+  leave: () => void
 }
 
 export function useConsole(): ConsoleContext {
@@ -92,21 +95,29 @@ export function useConsole(): ConsoleContext {
  * but a screen *loading* behind a lapsed session put "Not signed in." in a red
  * box: a phone left open past its session, or signed out from another phone
  * with "Sign out everywhere", met that on the next tab it opened rather than
- * the passkey prompt (P7-WEB-1). The error is never shown; the gate takes over.
+ * the passkey prompt (P7-WEB-1). The error is never shown; the gate takes over,
+ * and what was refused is asked for again once it opens. Only that: a form is
+ * filled in over what its screen had loaded, and loading it again would put the
+ * typing back.
  */
 export function useConsoleAsync<T>(
   load: () => Promise<T>,
   deps: unknown[],
   options?: { keep?: boolean },
 ): Async<T> {
-  const { refresh } = useConsole()
+  const { refresh, signedIn } = useConsole()
   const answer = useAsync(load, deps, options)
   const lapsed = answer.error instanceof ApiError && answer.error.status === 401
 
   useEffect(() => {
-    if (lapsed) refresh()
+    if (lapsed && signedIn) refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lapsed])
+
+  useEffect(() => {
+    if (lapsed && signedIn) answer.reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn])
 
   return lapsed ? { ...answer, error: null } : answer
 }

@@ -31,7 +31,7 @@ import { Arriving, Button, Card, ConfirmButton, Field, Input, Screen, Section, r
  * see both to be sure they have done both.
  */
 export function Account() {
-  const { identity, refresh } = useConsole()
+  const { identity, refresh, leave } = useConsole()
 
   const passkeys = useConsoleAsync(fetchPasskeys, [])
   const devices = useConsoleAsync(fetchDevices, [])
@@ -72,7 +72,7 @@ export function Account() {
         ))}
 
         {devices.data && devices.data.length > 0 && (
-          <SignOutEverywhere onSignedOut={refresh} />
+          <SignOutEverywhere onSignedOut={refresh} onDone={leave} />
         )}
       </Section>
     </Screen>
@@ -276,7 +276,13 @@ function DeviceRow({ device }: { device: Device }) {
  * phone they still have — which is also why it ends this session too, and says
  * so before it does.
  */
-function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
+function SignOutEverywhere({
+  onSignedOut,
+  onDone,
+}: {
+  onSignedOut: () => void
+  onDone: () => void
+}) {
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
 
@@ -285,7 +291,7 @@ function SignOutEverywhere({ onSignedOut }: { onSignedOut: () => void }) {
     setError(null)
     try {
       await signOutEverywhere()
-      onSignedOut()
+      onDone()
     } catch (err) {
       report(err, onSignedOut, setError)
       setWorking(false)
