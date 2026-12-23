@@ -24,6 +24,9 @@ const POLL_MS = 1500
  */
 const POLL_TIMEOUT_MS = 30_000
 
+/** What Stripe adds to the address when it sends a guest back here. */
+const STRIPE_RETURN = ['redirect_status', 'payment_intent', 'payment_intent_client_secret']
+
 /**
  * The booking, at every stage it can be in.
  *
@@ -35,7 +38,7 @@ const POLL_TIMEOUT_MS = 30_000
  */
 export function Held() {
   const { code = '' } = useParams()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const booking = useAsync(() => fetchBooking(code), [code])
 
   // Stripe appends this on its way back. Its presence is what tells the page a
@@ -43,12 +46,28 @@ export function Held() {
   // just a hold somebody has not paid yet.
   const returning = params.get('redirect_status') === 'succeeded'
   const settled = usePollUntilSettled(code, returning && !!booking.data && awaitingMoney(booking.data))
+
+  // The address says "a payment was just made" for as long as anybody keeps it,
+  // and a phone reopens old tabs. Left there, a guest whose balance was refused
+  // weeks later opened the same tab and read that their payment had gone through
+  // and nothing more was needed. So once the booking has caught up, what Stripe
+  // added comes off, the payment's client secret with it. Not before: a reload
+  // while the webhook is late must go on waiting for it.
+  const latest = settled.booking ?? booking.data
+  const caughtUp = returning && !!latest && !awaitingMoney(latest)
+  useEffect(() => {
+    if (!caughtUp) return
+    const rest = new URLSearchParams(params)
+    for (const name of STRIPE_RETURN) rest.delete(name)
+    setParams(rest, { replace: true })
+  }, [caughtUp, params, setParams])
+
   // Ticks here rather than in the countdown, because a hold running out
   // changes the heading, the button and the money panel together (WALK-2).
   // Every second while there is a hold, so the countdown moves. What is left
   // is read fresh from the clock below rather than kept in state, so the first
   // render with the booking in it is never a stale zero.
-  useEverySecond(!!(settled.booking ?? booking.data)?.holdExpiresAt)
+  useEverySecond(!!latest?.holdExpiresAt)
 
   if (booking.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
   // A reference that names no booking — mistyped, or a link cut short — gets

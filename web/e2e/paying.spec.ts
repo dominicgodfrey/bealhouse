@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 
 import { Client } from 'pg'
 
+import { booking } from './support/answers'
 import { databaseURL } from './support/owner'
 import { stayFor } from './support/window'
 
@@ -79,4 +80,34 @@ test('a hold that has gone is not shown as holding the room', async ({ browser, 
     await db.end()
     await page.context().close()
   }
+})
+
+/**
+ * Stripe sends a guest back with "succeeded" in the address, and the address
+ * stays in the tab and in the history. A week before the stay the card is
+ * refused, the guest is emailed that the balance is still owed, and they go
+ * back to that tab: the page took the old address for a payment just made, hid
+ * what was owed and said "Nothing more is needed from you."
+ */
+test('a payment made weeks ago is not announced when the balance is refused', async ({ browser, baseURL }) => {
+  const page = await guest(browser, baseURL!)
+  let answer = booking()
+  await page.route('**/api/bookings/BH-E2EAAA', (route) => route.fulfill({ json: answer }))
+
+  await page.goto(
+    '/bookings/BH-E2EAAA?payment_intent=pi_e2e&payment_intent_client_secret=pi_e2e_secret_e2e&redirect_status=succeeded',
+  )
+  await expect(page.getByText('Your stay is confirmed.')).toBeVisible()
+  // The secret reads the payment back, the guest's email with it, and has no
+  // business in the history once the payment has settled.
+  await expect.soft(page).not.toHaveURL(/client_secret/)
+
+  // Refused: still confirmed, still owing, and no date left to charge it on.
+  answer = booking({ balanceChargeOn: undefined })
+  await page.reload()
+
+  await expect(page.getByText('BH-E2EAAA')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your booking', level: 1 })).toBeVisible()
+  await expect(page.getByText(/Payment received|Your payment went through/)).toHaveCount(0)
+  await page.context().close()
 })
