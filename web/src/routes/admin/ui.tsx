@@ -32,7 +32,7 @@ export function Screen({
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
           {subtitle && <p className="text-sm text-neutral-600">{subtitle}</p>}
         </div>
@@ -565,7 +565,7 @@ export function StayCard({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <Link
           to={`/admin/bookings/${stay.code}`}
-          className="font-medium underline underline-offset-2 decoration-neutral-300 hover:decoration-neutral-900"
+          className="min-w-0 font-medium underline underline-offset-2 decoration-neutral-300 hover:decoration-neutral-900"
         >
           {stay.guestName}
         </Link>
@@ -595,7 +595,7 @@ export function StayCard({
 
       {contact && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <a href={`mailto:${stay.guestEmail}`} className="text-neutral-700 underline">
+          <a href={`mailto:${stay.guestEmail}`} className="min-w-0 text-neutral-700 underline">
             {stay.guestEmail}
           </a>
           {stay.guestPhone && (

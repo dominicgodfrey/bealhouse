@@ -151,7 +151,7 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
         <p className="mb-1 font-medium">What this message knows about the booking</p>
         <p className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-neutral-600">
           {copy.fields.map((field) => (
-            <span key={field.name}>
+            <span key={field.name} className="min-w-0">
               {field.list
                 ? `{{range .Data.${field.name}}}…{{end}}`
                 : `{{.Data.${field.name}}}`}

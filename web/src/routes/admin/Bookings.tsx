@@ -197,7 +197,7 @@ function GuestRow({ guest }: { guest: GuestCard }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <Link
           to={`/admin/guests/${guest.id}`}
-          className="font-medium underline-offset-2 hover:underline"
+          className="min-w-0 font-medium underline-offset-2 hover:underline"
         >
           {guest.name}
         </Link>

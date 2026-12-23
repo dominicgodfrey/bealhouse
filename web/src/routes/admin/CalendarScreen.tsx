@@ -113,6 +113,9 @@ export function CalendarScreen() {
             The room names are the one column that has to stay put, or the owner
             loses track of which row they are reading on a phone.
 
+            isolate, so that the pinned names stay in here: they are lifted off
+            the page as the console's header is, and slid over it.
+
             Focusable and named, so the arrow keys can scroll it: a month with
             nothing booked has no link inside to tab to, and the second half of
             it was then out of reach of a keyboard (A11Y-8).
@@ -122,7 +125,7 @@ export function CalendarScreen() {
             tabIndex={0}
             role="region"
             aria-label="The month by room"
-            className="overflow-x-auto rounded-lg border border-neutral-200 bg-white"
+            className="isolate overflow-x-auto rounded-lg border border-neutral-200 bg-white"
           >
             {/* Fixed narrow nights on a phone, where it scrolls; on a laptop
                 the month fits the page, where it used to stop at the 26th. */}

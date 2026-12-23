@@ -141,7 +141,10 @@ function Shell({
         {identity && <Nav />}
       </header>
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6">{children}</main>
+      {/* break-words: a guest's email address or a word in a message can be
+          longer than a phone is wide, and would take the page with it. Inside
+          a flex row it needs min-w-0 as well. */}
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 break-words">{children}</main>
     </div>
   )
 }

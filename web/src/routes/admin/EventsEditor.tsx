@@ -240,8 +240,8 @@ function InquiryCard({ inquiry, onChanged }: { inquiry: Inquiry; onChanged: () =
       {error && <ErrorNote error={error} />}
 
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="flex items-baseline gap-2">
-          <span className="font-medium">{inquiry.name}</span>
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="min-w-0 font-medium">{inquiry.name}</span>
           <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
             {inquiry.kind === 'contact' ? 'Contact form' : 'Events'}
           </span>
