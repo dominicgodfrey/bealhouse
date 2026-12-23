@@ -5,8 +5,8 @@ import type { RateChange, Season } from './console'
  * season with a higher priority covers the same dates, or they are over, and
  * then this season's prices are not on the site however well it saved.
  *
- * The dates and not only the count, because a save also prices the days the
- * calendar has gained at its far end since it was last rebuilt.
+ * The dates and not only the count, because a season moved somewhere it is
+ * covered still changes the nights it has left.
  */
 export function reaches(
   change: Pick<RateChange, 'nights' | 'firstNight' | 'lastNight'>,

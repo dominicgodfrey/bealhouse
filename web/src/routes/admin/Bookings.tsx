@@ -76,7 +76,7 @@ export function Bookings() {
       return { rows, more: rows.length === limit }
     },
     [filter.from, filter.to, filter.status, filter.q, filter.flagged],
-    // The search runs at every keystroke, and the list it is narrowing is the
+    // The search runs as somebody types, and the list it is narrowing is the
     // thing to read until the narrower one arrives.
     { keep: true },
   )
@@ -222,6 +222,52 @@ function GuestRow({ guest }: { guest: GuestCard }) {
   )
 }
 
+/** How long the typing has to stop for before it is searched. */
+const PAUSE_MS = 250
+
+/**
+ * The box itself, which searches once the typing pauses rather than at every
+ * key. Each search is two requests, and an email address typed straight through
+ * spent the console's whole allowance for the minute: near its end the results
+ * were replaced by "too many requests".
+ */
+function SearchBox({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
+  const [text, setText] = useState(value)
+
+  // The last search asked for from here. A value that is not it came from the
+  // address, by a link or the back button, and belongs in the box.
+  const asked = useRef(value)
+  useEffect(() => {
+    if (value === asked.current) return
+    asked.current = value
+    setText(value)
+  }, [value])
+
+  // As it is when the pause ends: another filter may have changed meanwhile,
+  // and searching writes them all to the address together.
+  const search = useRef(onSearch)
+  useEffect(() => {
+    search.current = onSearch
+  })
+
+  useEffect(() => {
+    if (text === asked.current) return
+    const pause = setTimeout(() => {
+      asked.current = text
+      search.current(text)
+    }, PAUSE_MS)
+    return () => clearTimeout(pause)
+  }, [text])
+
+  return (
+    <Input
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      placeholder="K3F9QX, or Sarah, or sarah@…"
+    />
+  )
+}
+
 function Search({
   filter,
   set,
@@ -237,11 +283,7 @@ function Search({
         label="Find a booking or a guest"
         hint="A booking code, a name, an email address or a phone number."
       >
-        <Input
-          value={filter.q}
-          onChange={(e) => set('q', e.target.value)}
-          placeholder="K3F9QX, or Sarah, or sarah@…"
-        />
+        <SearchBox value={filter.q} onSearch={(q) => set('q', q)} />
       </Field>
 
       <button

@@ -600,3 +600,30 @@ test('a block put back on sale is gone though the answer was lost', async ({ bro
   await expect(page.getByRole('button', { name: 'Put it back on sale' })).toHaveCount(0)
   await page.context().close()
 })
+
+/**
+ * Each search is two requests, and the console is allowed so many a minute. An
+ * email address typed straight through asked at every letter, and near its end
+ * the results gave way to "too many requests".
+ */
+test('the search asks when the typing stops, not at every letter', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const asked: string[] = []
+  await page.route('**/api/admin/guests?*', (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get('q')!)
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/admin/bookings')
+  const box = page.getByLabel('Find a booking or a guest')
+  await box.pressSequentially('bartholomew@example.test', { delay: 40 })
+  await expect(page.getByText('Nothing matches that: no bookings and nobody.')).toBeVisible()
+  expect(asked.at(-1)).toBe('bartholomew@example.test')
+  // One, but for a slow machine's own pauses.
+  expect(asked.length).toBeLessThan(6)
+  await expect(page).toHaveURL(/q=bartholomew%40example\.test/)
+
+  // And what the address says is what the box says.
+  await page.goto('/admin/bookings?q=Sarah')
+  await expect(box).toHaveValue('Sarah')
+  await page.context().close()
+})

@@ -13,7 +13,7 @@ test('a save that changed the season’s own nights is on the site', () => {
 
 test('a season that another covers is not', () => {
   assert.equal(reaches({ nights: 0 }, weekend), false)
-  // The days the calendar gained at its far end since it was last rebuilt.
+  // Nights somewhere else altogether.
   assert.equal(reaches({ nights: 35, firstNight: '2028-12-19', lastNight: '2028-12-23' }, weekend), false)
   // Moved off nights it did price, onto nights it does not.
   assert.equal(reaches({ nights: 14, firstNight: '2027-10-01', lastNight: '2027-10-07' }, weekend), false)
