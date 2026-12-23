@@ -135,6 +135,58 @@ func (r *Renderer) stayOff(ctx context.Context, code string) (bool, error) {
 	return !stay.IsLive(b.Status), nil
 }
 
+// owed names, for each message that says what a stay still owes, the field that
+// says it, and whether the message is about nothing else.
+//
+// By template rather than on the envelope, so that a new caller cannot forget
+// it and a message queued by an older version is held to it too.
+var owed = map[string]struct {
+	field string
+	only  bool
+}{
+	BookingConfirmation: {"BalanceDue", false},
+	CheckoutReminder:    {"Outstanding", false},
+	BalanceFailed:       {"Outstanding", true},
+	OwnerBalanceFailed:  {"Outstanding", true},
+	PaymentRequest:      {"Amount", true},
+}
+
+// refreshOwed puts what the stay owes now in place of what it owed when the
+// message was queued, and reports whether that leaves nothing to say: a request
+// for money that has since been paid is dropped, and a letter that is also about
+// something else goes without the figure, which is how it says a stay is paid.
+//
+// Only ever a figure the message already carries. One queued with none says the
+// stay is paid, and nothing makes a paid stay owe again.
+func (r *Renderer) refreshOwed(ctx context.Context, env Envelope) (paid bool, err error) {
+	lookup, ok := r.store.(StayStatus)
+	says, about := owed[env.Template]
+	data, isMap := env.Data.(map[string]any)
+	if !ok || !about || !isMap {
+		return false, nil
+	}
+	// The code from the data, not env.Stay: the departure note names no Stay,
+	// since it is still true of a stay cancelled partway.
+	code, _ := data["Code"].(string)
+	if figure, _ := data[says.field].(string); code == "" || figure == "" {
+		return false, nil
+	}
+	b, err := lookup.GetBookingForPayment(ctx, code)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("email: reading what %s owes: %w", code, err)
+	}
+	left := stay.Owed(b.Status, b.TotalCents, b.AmountPaidCents)
+	if left == 0 {
+		data[says.field] = ""
+		return says.only, nil
+	}
+	data[says.field] = Money(left)
+	return false, nil
+}
+
 // RefundStatus is how the sender learns whether a refund a message announces
 // has since failed. *db.Queries satisfies it. Optional, like StayStatus.
 type RefundStatus interface {
@@ -210,6 +262,16 @@ func (r *Renderer) Handler(sender Sender) func(context.Context, []byte) error {
 		}
 		if off {
 			slog.Warn("email dropped: the stay it is about has been cancelled",
+				"template", env.Template, "booking", env.Stay)
+			return nil
+		}
+
+		paid, err := r.refreshOwed(ctx, env)
+		if err != nil {
+			return err
+		}
+		if paid {
+			slog.Warn("email dropped: what it asks for has been paid",
 				"template", env.Template, "booking", env.Stay)
 			return nil
 		}

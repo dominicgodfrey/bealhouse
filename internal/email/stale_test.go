@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ func (s stays) GetBookingForPayment(_ context.Context, code string) (db.GetBooki
 	if !ok {
 		return db.GetBookingForPaymentRow{}, pgx.ErrNoRows
 	}
-	return db.GetBookingForPaymentRow{Code: code, Status: status}, nil
+	return db.GetBookingForPaymentRow{Code: code, Status: status, TotalCents: 32550}, nil
 }
 
 func handle(t *testing.T, r *Renderer, env Envelope) *recorder {
@@ -136,5 +137,27 @@ func TestARefundEmailForARefundThatFailedIsDropped(t *testing.T) {
 		Refunds: []string{"re_fine"},
 	}); len(got.sent) != 1 {
 		t.Error("a refund email for a refund still sent was not sent")
+	}
+}
+
+// Every message that says what a stay still owes says what it owes when it
+// goes, not when it was queued. A new one that names an amount owed has to be
+// listed beside the others, or it can ask for money that has been paid.
+func TestEveryMessageNamingWhatIsOwedIsReadAgain(t *testing.T) {
+	for _, name := range Names() {
+		data := reflect.TypeOf(Sample(name))
+		if data == nil {
+			continue
+		}
+		for _, field := range []string{"BalanceDue", "Outstanding"} {
+			if _, has := data.FieldByName(field); has && owed[name].field != field {
+				t.Errorf("%s names %s and is not read again before it goes", name, field)
+			}
+		}
+		if says, listed := owed[name]; listed {
+			if _, has := data.FieldByName(says.field); !has {
+				t.Errorf("%s has no field %s to read again", name, says.field)
+			}
+		}
 	}
 }
