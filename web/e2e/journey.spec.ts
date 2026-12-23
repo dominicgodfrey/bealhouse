@@ -161,36 +161,41 @@ test('back from the hold finds the guest\'s own booking, not a room gone', async
  * available" about the guest's own room.
  */
 for (const [again, offset] of [['straight away', 6], ['after a reload', 7]] as const) {
-  test(`a hold whose answer was lost is found by pressing again ${again}`, async ({ page }) => {
-    const stay = stayFor(offset)
+  test.describe(`a hold whose answer was lost, pressed again ${again}`, () => {
+    // Their own address: two holds each, and the limit on holds counts by it.
+    test.use({ extraHTTPHeaders: { 'X-Forwarded-For': `10.97.0.${offset}` } })
 
-    async function fillAndHold() {
-      await page.getByLabel('Name').fill('E2E Guest')
-      await page.getByLabel('Email').fill('e2e@example.test')
-      await page.getByLabel('Phone').fill('603 555 0100')
-      await page.getByRole('checkbox').check()
-      await page.getByRole('button', { name: 'Hold this room' }).click()
-    }
+    test('finds the hold already made', async ({ page }) => {
+      const stay = stayFor(offset)
 
-    await page.goto(`/search?${staySearch(stay)}`)
-    await page.getByRole('link', { name: 'Book this room' }).first().click()
-    await expect(page.getByRole('heading', { name: 'Confirm your stay' })).toBeVisible()
+      async function fillAndHold() {
+        await page.getByLabel('Name').fill('E2E Guest')
+        await page.getByLabel('Email').fill('e2e@example.test')
+        await page.getByLabel('Phone').fill('603 555 0100')
+        await page.getByRole('checkbox').check()
+        await page.getByRole('button', { name: 'Hold this room' }).click()
+      }
 
-    let lost = ''
-    await page.route('**/api/bookings', async (route) => {
-      const answer = await route.fetch()
-      lost = ((await answer.json()) as { code: string }).code
-      await route.abort()
-    }, { times: 1 })
-    await fillAndHold()
-    await expect(page.getByText('We could not reach the inn just now.')).toBeVisible()
-    expect(lost).toMatch(/^BH-/)
+      await page.goto(`/search?${staySearch(stay)}`)
+      await page.getByRole('link', { name: 'Book this room' }).first().click()
+      await expect(page.getByRole('heading', { name: 'Confirm your stay' })).toBeVisible()
 
-    if (again === 'after a reload') await page.reload()
-    await fillAndHold()
+      let lost = ''
+      await page.route('**/api/bookings', async (route) => {
+        const answer = await route.fetch()
+        lost = ((await answer.json()) as { code: string }).code
+        await route.abort()
+      }, { times: 1 })
+      await fillAndHold()
+      await expect(page.getByText('We could not reach the inn just now.')).toBeVisible()
+      expect(lost).toMatch(/^BH-/)
 
-    await expect(page.getByRole('heading', { name: 'Your room is held' })).toBeVisible()
-    await expect(page).toHaveURL(new RegExp(`/bookings/${lost}$`))
+      if (again === 'after a reload') await page.reload()
+      await fillAndHold()
+
+      await expect(page.getByRole('heading', { name: 'Your room is held' })).toBeVisible()
+      await expect(page).toHaveURL(new RegExp(`/bookings/${lost}$`))
+    })
   })
 }
 
