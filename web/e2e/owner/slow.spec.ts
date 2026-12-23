@@ -1,25 +1,25 @@
 import { expect, test, type Page } from '@playwright/test'
 import { Client } from 'pg'
 
-import { paidStay, type Paid } from './support/booked'
-import { ALL, Complaints, LATE, late, strike, together, wait, wrong } from './support/faults'
-import { databaseURL, openConsole } from './support/owner'
-import { visitors } from './support/screen'
-import { stayFor } from './support/window'
+import { paidStay, type Paid } from '../support/booked'
+import { ALL, Complaints, LATE, late, strike, together, wait, wrong } from '../support/faults'
+import { databaseURL, openConsole } from '../support/owner'
+import { visitors } from '../support/screen'
+import { stayFor } from '../support/window'
 
 /**
- * The console's money and its bookings on a bad connection: what slow.spec.ts
- * asks of a guest's pages, asked of the owner's. Whatever happens to the one
- * request, and however many times it is pressed after, a refund goes once, a
- * stay is cancelled once and a caller is booked once, and the screen never says
- * otherwise.
+ * The console's money and its bookings on a bad connection: what the other
+ * slow.spec.ts asks of a guest's pages, asked of the owner's. Whatever happens
+ * to the one request, and however many times it is pressed after, a refund goes
+ * once, a stay is cancelled once and a caller is booked once, and the screen
+ * never says otherwise.
  */
 
 // The list is complete the first time, and each entry is made fresh.
 test.describe.configure({ retries: 0 })
 
 const PHONE = { width: 390, height: 844 }
-const visit = visitors(97)
+const visit = visitors(99)
 
 let owner: Awaited<ReturnType<typeof openConsole>>
 let db: Client
@@ -76,7 +76,7 @@ test('the owner’s cancel and refund happen once and are told as they are', asy
     // empty one is not a fault the page could tell.
     if (fault.name !== 'an empty 200') {
       const where = `refund, ${fault.name}`
-      const paid = await paidStay(playwright, baseURL!, 7, `10.97.253.${i + 1}`)
+      const paid = await paidStay(playwright, baseURL!, 7, `10.99.253.${i + 1}`)
       const { page, path } = await open(paid)
       try {
         await strike(page, 'POST', `/api/admin/bookings/${paid.code}/refund`, fault)
@@ -109,7 +109,7 @@ test('the owner’s cancel and refund happen once and are told as they are', asy
     // Cancelling.
     {
       const where = `owner’s cancel, ${fault.name}`
-      const paid = await paidStay(playwright, baseURL!, 7, `10.97.254.${i + 1}`)
+      const paid = await paidStay(playwright, baseURL!, 7, `10.99.254.${i + 1}`)
       const { page, path } = await open(paid)
       try {
         await strike(page, 'POST', `/api/admin/bookings/${paid.code}/cancel`, fault)

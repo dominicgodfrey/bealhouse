@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { paidStay, type Paid } from './support/booked'
-import { SCREENS, settle, walk, type State } from './support/fits'
-import { openConsole } from './support/owner'
-import { at, told, visitors } from './support/screen'
-import { stayFor } from './support/window'
+import { paidStay, type Paid } from '../support/booked'
+import { SCREENS, settle, walk, type State } from '../support/fits'
+import { openConsole } from '../support/owner'
+import { at, told, visitors } from '../support/screen'
+import { stayFor } from '../support/window'
 
 /**
  * Every console screen, in every state it gets into, on the screens people hold.

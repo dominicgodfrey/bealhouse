@@ -31,7 +31,7 @@ async function consolePage(browser: Browser, baseURL: string): Promise<Page> {
   const context = await browser.newContext({
     baseURL,
     // Its own address to the rate limiter, as a11y.spec.ts does.
-    extraHTTPHeaders: { 'X-Forwarded-For': `10.95.0.${(visitor % 250) + 1}` },
+    extraHTTPHeaders: { 'X-Forwarded-For': `10.98.0.${(visitor % 250) + 1}` },
     locale: 'en-US',
     timezoneId: 'America/New_York',
   })
@@ -764,10 +764,10 @@ test('an email put back to the original opens on the original', async ({ browser
 })
 
 /**
- * With Stripe's script blocked, or slow, taking a card was an empty box over a
+ * While Stripe's script was on its way, taking a card was an empty box over a
  * dead button, and nothing to say why with the guest on the line.
  */
-test('taking a card says when the card form did not load', async ({ browser, baseURL }) => {
+test('taking a card says that the card form is on its way', async ({ browser, baseURL }) => {
   const page = await consolePage(browser, baseURL!)
   await page.route('**/api/admin/bookings/BH-E2EAAA/collect', (route) =>
     route.fulfill({
