@@ -39,7 +39,8 @@ import { Search } from './routes/Search'
  * A tab left open across a deploy asks for a chunk that no longer exists (the
  * server answers 404 for it). Reloading once fetches the new document and its
  * new chunks; the flag stops a chunk that is genuinely missing from reloading
- * forever.
+ * forever. A browser that refuses storage keeps no flag, so there it does not
+ * reload by itself at all: the page that says it did not load has the button.
  */
 function deferred<M, K extends keyof M>(load: () => Promise<M>, name: K) {
   const flag = 'bh-chunk-reload'
@@ -52,8 +53,10 @@ function deferred<M, K extends keyof M>(load: () => Promise<M>, name: K) {
       (error: unknown) => {
         if (!session.get(flag)) {
           session.set(flag, '1')
-          window.location.reload()
-          return new Promise<never>(() => {})
+          if (session.get(flag)) {
+            window.location.reload()
+            return new Promise<never>(() => {})
+          }
         }
         throw error
       },

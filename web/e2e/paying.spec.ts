@@ -293,3 +293,33 @@ test('the calendar reaches the last arrival it says can be booked', async ({ bro
   await expect(page.getByRole('button', { name: /Dec 22.*Dec 29/ })).toBeVisible()
   await page.context().close()
 })
+
+/**
+ * A page's code that cannot be fetched is asked for again with one reload, and
+ * a note in session storage is what makes it one. Where storage is refused the
+ * note is never kept, so the page reloaded itself for as long as it was open
+ * instead of saying that it had not loaded.
+ */
+test('a page whose code is missing says so in a browser that refuses storage', async ({ browser, baseURL }) => {
+  const page = await guest(browser, baseURL!)
+  await page.addInitScript(() => {
+    for (const name of ['localStorage', 'sessionStorage']) {
+      Object.defineProperty(window, name, {
+        configurable: true,
+        get() {
+          throw new DOMException('The site may not store data here.', 'SecurityError')
+        },
+      })
+    }
+  })
+  await page.route('**/assets/Pay-*.js', (route) => route.abort())
+  let documents = 0
+  page.on('request', (request) => {
+    if (request.isNavigationRequest()) documents += 1
+  })
+
+  await page.goto('/bookings/BH-E2EAAA/pay')
+  await expect(page.getByRole('heading', { name: 'This page did not load' })).toBeVisible()
+  expect(documents).toBeLessThanOrEqual(2)
+  await page.context().close()
+})
