@@ -12,6 +12,7 @@ import (
 
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
+	"bealhouse/internal/gateway"
 	"bealhouse/internal/jobs"
 	"bealhouse/internal/payments"
 )
@@ -87,6 +88,11 @@ func crowds() []crowd {
 			func(w *world, a *account) []happening {
 				return []happening{hears(w, a, 2), hears(w, a, 3), hears(w, a, 2), cancels(w, a)}
 			}},
+		{"two servers read Stripe's list as the webhook comes and the guest cancels", 9,
+			then(day, step{verb: "T-7 job", who: -1, n: int(cardSettlesLate)}, step{verb: "debit clears"}),
+			func(w *world, a *account) []happening {
+				return []happening{hears(w, a, 1), reads(w, a, 1), reads(w, a, 1), cancels(w, a)}
+			}},
 		{"a payment arrives three times as somebody else takes the room", 9,
 			[]step{{verb: "open"}, {verb: "hold runs out mid-payment"}, {verb: "pay"}},
 			func(w *world, a *account) []happening {
@@ -139,6 +145,31 @@ func hears(w *world, _ *account, n int) happening {
 		real:  func(w *world) { w.deliver(e) },
 		means: []func(*books, *account){func(b *books, a *account) { b.take(a, p.ID, p.Cents) }},
 	}
+}
+
+// listed is Stripe's own list of what it reported.
+type listed []tillEvent
+
+func (l listed) Events(context.Context, time.Time) ([]gateway.Event, error) {
+	out := make([]gateway.Event, len(l))
+	for i, e := range l {
+		var err error
+		if out[i], err = gateway.ReadEvent(e.body); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// reads is a server's minute coming round: it reads the whole list, and event n
+// is the one in it nobody has brought yet.
+func reads(w *world, a *account, n int) happening {
+	h, events := hears(w, a, n), listed(slices.Clone(w.till.events))
+	h.name = "read the list"
+	h.real = func(w *world) {
+		w.must(NewMissedEvents(db.New(store{w}), store{w}, events, worldOwner, nil, "").CatchUp(w.ctx))
+	}
+	return h
 }
 
 func charges(a *account) happening {
