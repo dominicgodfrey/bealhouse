@@ -173,6 +173,7 @@ SELECT
   b.balance_charge_at,
   b.balance_charge_failed_at,
   b.created_at,
+  g.id    AS guest_id,
   g.email AS guest_email,
   coalesce(b.guest_name, g.name)::text  AS guest_name,
   coalesce(b.guest_phone, g.phone)::text AS guest_phone,
@@ -206,6 +207,7 @@ type GetBookingByCodeRow struct {
 	BalanceChargeAt       pgtype.Date
 	BalanceChargeFailedAt pgtype.Timestamptz
 	CreatedAt             time.Time
+	GuestID               int64
 	GuestEmail            string
 	GuestName             string
 	GuestPhone            string
@@ -242,6 +244,7 @@ func (q *Queries) GetBookingByCode(ctx context.Context, code string) (GetBooking
 		&i.BalanceChargeAt,
 		&i.BalanceChargeFailedAt,
 		&i.CreatedAt,
+		&i.GuestID,
 		&i.GuestEmail,
 		&i.GuestName,
 		&i.GuestPhone,

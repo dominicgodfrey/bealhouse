@@ -353,6 +353,7 @@ func (o *Ops) Booking(ctx context.Context, code string, on time.Time) (BookingDe
 			Nights:          full.Nights,
 			Guests:          full.Guests,
 			Rooms:           roomNames(full.Rooms),
+			GuestID:         row.GuestID,
 			GuestName:       row.GuestName,
 			GuestEmail:      row.GuestEmail,
 			GuestPhone:      row.GuestPhone,

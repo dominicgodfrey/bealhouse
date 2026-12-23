@@ -81,6 +81,7 @@ SELECT
   b.balance_charge_at,
   b.balance_charge_failed_at,
   b.created_at,
+  g.id    AS guest_id,
   g.email AS guest_email,
   coalesce(b.guest_name, g.name)::text  AS guest_name,
   coalesce(b.guest_phone, g.phone)::text AS guest_phone,
