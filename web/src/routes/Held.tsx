@@ -167,7 +167,7 @@ export function Held() {
           <HoldAndPay held={held} remaining={remaining} />
         )}
 
-        {held.status === 'expired' && (
+        {held.status === 'expired' && !awaitingWebhook && (
           // Not "nothing was charged": a payment still on its way when the hold
           // ran out can land later and confirm the stay if the room is still
           // free (decision #24), and the confirmation email is what says so.
@@ -258,9 +258,14 @@ function PaymentReceived({ timedOut, text }: { timedOut: boolean; text: string }
  * with no charge scheduled to take it: a telephone booking or a refused
  * balance, paid from an emailed link that brings the guest back here. Without
  * the second, a guest who has just paid would read that it is still to pay.
+ *
+ * An expired hold too. A guest can be so long over the card form that the
+ * booking has lapsed by the time they pay, and the payment then confirms it or
+ * is sent back (decision #24): never does it stay expired. Told that the hold
+ * ran out and offered other rooms, somebody just charged might book twice.
  */
 function awaitingMoney(booking: Booking): boolean {
-  if (booking.status === 'pending') return true
+  if (booking.status === 'pending' || booking.status === 'expired') return true
   return (
     booking.status === 'confirmed' &&
     !booking.balanceChargeOn &&

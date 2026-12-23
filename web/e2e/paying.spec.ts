@@ -245,6 +245,27 @@ test('the pay page brought back by the Back button can be used again', async ({ 
 })
 
 /**
+ * Somebody a long time over the card form pays after the booking has lapsed,
+ * and comes back a moment before the inn has heard. They were told the hold had
+ * run out and offered other rooms, and the page asked nothing more.
+ */
+test('a payment that lands after the hold lapsed is waited for', async ({ browser, baseURL }) => {
+  const page = await guest(browser, baseURL!)
+  let answer = booking({ status: 'expired', paidCents: 0, outstandingCents: 43400 })
+  await page.route('**/api/bookings/BH-E2EAAA', (route) => route.fulfill({ json: answer }))
+
+  await page.goto('/bookings/BH-E2EAAA?redirect_status=succeeded')
+  await expect(page.getByText('Payment received. Updating your booking…')).toBeVisible()
+  await expect(page.getByText(/This hold ran out/)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'See what is free for these dates' })).toHaveCount(0)
+
+  answer = booking()
+  await expect(page.getByText('Your stay is confirmed.')).toBeVisible()
+  await expect(page).toHaveURL(/BH-E2EAAA$/)
+  await page.context().close()
+})
+
+/**
  * A phone locked on "Payment received" stops asking while it sleeps. On waking,
  * more than the half minute the page waits had gone by, so it gave up without
  * asking again, though the inn had confirmed the stay minutes before.
