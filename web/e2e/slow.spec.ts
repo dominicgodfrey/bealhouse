@@ -42,6 +42,22 @@ test.afterAll(async () => {
   await db?.end()
 })
 
+async function count(sql: string, values: unknown[]): Promise<number> {
+  const { rows } = await db.query<{ n: string }>(sql, values)
+  return Number(rows[0].n)
+}
+
+/** Refunds sent or waiting to be sent for a booking. */
+const refunds = (code: string) =>
+  count(
+    `SELECT (SELECT count(*) FROM payments p JOIN bookings b ON b.id = p.booking_id
+              WHERE b.code = $1 AND p.kind = 'refund')
+          + (SELECT count(*) FROM jobs WHERE kind = 'payment.refund' AND payload::text LIKE '%' || $1 || '%') AS n`,
+    [code],
+  )
+
+const alert = (page: Page) => page.locator('main').getByRole('alert').first()
+
 async function freshHold(
   playwright: PlaywrightWorkerArgs['playwright'],
   baseURL: string,
@@ -357,4 +373,70 @@ test('back from paying, a page that cannot reach the inn never says it failed', 
   await expect(page.getByRole('link', { name: /^Pay / })).toHaveCount(0)
   expect(asked).toBeGreaterThan(5)
   await page.context().close()
+})
+
+test('a guest’s cancellation happens once and is told as it is', async ({ browser, baseURL, playwright }) => {
+  test.setTimeout(240_000)
+  const heard = new Complaints()
+  // One stay after another: each is the same nights of the same room.
+  for (const [i, fault] of ALL.entries()) {
+    const where = `cancel, ${fault.name}`
+    const paid = await paidStay(playwright, baseURL!, 7, `10.95.251.${i + 1}`)
+    const page = await visit(browser, baseURL!, PHONE)
+    page.setDefaultTimeout(8000)
+    try {
+      await strike(page, 'POST', `/api/bookings/${paid.code}/cancel`, fault)
+      // After a press the page may read the stay again. Slowly, so that what it
+      // says meanwhile is there to be seen.
+      let reads = 0
+      await page.route(at(`/api/bookings/${paid.code}/manage`), async (route) => {
+        reads += 1
+        if (reads > 1) await wait(2500)
+        await route.fallback().catch(() => {})
+      })
+      await page.goto(`/booking/${paid.code}?t=${encodeURIComponent(paid.token)}`)
+      await page.getByRole('button', { name: 'Cancel this booking' }).click()
+      const yes = page.getByRole('button', { name: /^Yes, cancel and refund/ })
+      await yes.click()
+
+      const done = page
+        .getByText(/Your booking is cancelled\.|This booking has been cancelled/)
+        .first()
+      if (fault === late) {
+        await expect(page.getByRole('button', { name: 'Cancelling…' })).toBeDisabled()
+        await expect(done).toBeVisible({ timeout: LATE + 5000 })
+      } else {
+        await done.or(alert(page)).first().waitFor()
+        for (const w of await wrong(page)) heard.add(w, where)
+        const cancelled = (await count(`SELECT count(*) AS n FROM bookings WHERE code = $1 AND status = 'cancelled'`, [paid.code])) === 1
+        const text = await page.locator('main').innerText()
+        if (!cancelled && /booking is cancelled|has been cancelled|Download cancellation record/.test(text)) {
+          heard.add('untrue: says it is cancelled', where)
+        }
+
+        // Again, as they were told to.
+        if (!(await done.isVisible())) {
+          if (await yes.isVisible()) await yes.click()
+          else await page.getByRole('button', { name: 'Cancel this booking' }).click().then(() => yes.click())
+          await page.waitForTimeout(1000)
+          if (cancelled && (await page.getByText(/Nothing has been cancelled/).isVisible())) {
+            heard.add('untrue: “Nothing has been cancelled”', where)
+          }
+          await done.waitFor()
+        }
+      }
+    } catch (err) {
+      heard.add(`stopped: ${(err as Error).message.split('\n')[0]}`, where)
+    } finally {
+      await page.context().close()
+    }
+    // Its job goes a moment after the refund it sent is written down.
+    let sent = await refunds(paid.code)
+    for (let i = 0; i < 20 && sent !== 1; i++) {
+      await wait(250)
+      sent = await refunds(paid.code)
+    }
+    if (sent !== 1) heard.add(`refunded ${sent} times`, where)
+  }
+  expect(heard.list()).toEqual([])
 })

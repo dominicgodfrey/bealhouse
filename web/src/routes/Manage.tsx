@@ -10,6 +10,7 @@ import {
   cancelBooking,
   confirmationPdfUrl,
   fetchManagedBooking,
+  type ManagedBooking,
   type RefundPreview,
 } from '../lib/api'
 import { useConfirmFocus } from '../lib/focus'
@@ -33,10 +34,10 @@ export function Manage() {
 
   const managed = useAsync(() => fetchManagedBooking(code, token), [code, token])
   const [cancelled, setCancelled] = useState<RefundPreview | null>(null)
+  // The booking as it stood after a cancel that did not answer, or was refused.
+  const [reread, setReread] = useState<ManagedBooking | null>(null)
 
-  // Not while reading it again: the page stays, and the cancel panel keeps the
-  // note saying why the figures moved.
-  if (managed.loading && !managed.data) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
+  if (managed.loading) return <Layout title="Your booking"><Loading what="your booking" /></Layout>
   if (managed.error)
     return (
       <Layout title="Your booking">
@@ -47,9 +48,10 @@ export function Manage() {
         </ErrorPage>
       </Layout>
     )
-  if (!managed.data) return null
+  const current = reread ?? managed.data
+  if (!current) return null
 
-  const { booking, refund } = managed.data
+  const { booking, refund } = current
   const room = booking.rooms[0]
 
   // Only a stay that is still going ahead has a payment schedule to show. A
@@ -71,11 +73,7 @@ export function Manage() {
         {cancelled ? (
           <Cancelled refund={cancelled} />
         ) : (
-          managed.data.reason && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-              {managed.data.reason}
-            </p>
-          )
+          current.reason && <Reason text={current.reason} announced={reread !== null} />
         )}
 
         <section className="flex flex-col gap-4 rounded-lg border border-sienna-line bg-sienna p-4">
@@ -123,15 +121,13 @@ export function Manage() {
           {isCancelled ? 'Download cancellation record (PDF)' : 'Download confirmation (PDF)'}
         </a>
 
-        {managed.data.cancellable && !cancelled && (
+        {current.cancellable && !cancelled && (
           <CancelPanel
             code={code}
             token={token}
             refund={refund}
             onCancelled={setCancelled}
-            // Read again when a cancel was refused because the figures on the
-            // page had gone out of date.
-            onStale={managed.reload}
+            onReread={setReread}
           />
         )}
 
@@ -155,14 +151,14 @@ function CancelPanel({
   token,
   refund,
   onCancelled,
-  onStale,
+  onReread,
 }: {
   code: string
   token: string
   refund: RefundPreview
   onCancelled: (r: RefundPreview) => void
-  /** The server refused because this page is out of date: read it again. */
-  onStale: () => void
+  /** What the booking says now, read again because cancelling it failed. */
+  onReread: (now: ManagedBooking) => void
 }) {
   const [confirming, setConfirming] = useState(false)
   const [working, setWorking] = useState(false)
@@ -175,14 +171,20 @@ function CancelPanel({
     try {
       onCancelled(await cancelBooking(code, token, refund.refundCents))
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        // The refund moved since the page loaded (the clock crossed into the
-        // last seven days, or the inn sent a refund), or the stay stopped being
-        // cancellable. The server's own sentence says to reload; doing that for
-        // the guest puts the current figures here, and taking the confirmation
-        // away means the new amount is read before it can be agreed to. Before,
-        // the old figure stayed and every further press was refused the same
-        // way (SWEEPWEB-4).
+      // Whether it was cancelled is not in the failure: the answer to a cancel
+      // that worked can be lost, and the next press is then refused as already
+      // done. Nothing is said before the booking has been read again. If it is
+      // cancelled the page says so and this panel goes.
+      const now = await fetchManagedBooking(code, token).catch(() => null)
+      if (now) onReread(now)
+      if (now && !now.cancellable) return
+
+      if (now && err instanceof ApiError && err.status === 409) {
+        // The refund moved since the page loaded: the clock crossed into the
+        // last seven days, or the inn sent a refund. The current figures are
+        // here now, and taking the confirmation away means the new amount is
+        // read before it can be agreed to. Before, the old figure stayed and
+        // every further press was refused the same way (SWEEPWEB-4).
         press()
         setConfirming(false)
         setError(
@@ -191,7 +193,6 @@ function CancelPanel({
               'was opened, and the figures here are the current ones.',
           ),
         )
-        onStale()
       } else {
         setError(err instanceof Error ? err : new Error('The booking could not be cancelled'))
       }
@@ -268,6 +269,31 @@ function CancelPanel({
         )}
       </div>
     </section>
+  )
+}
+
+/**
+ * Why a stay cannot be cancelled, one already cancelled included.
+ *
+ * `announced` when it has just replaced the cancel panel, after a cancel whose
+ * answer was lost: the button that was pressed has gone, so focus comes here, as
+ * it does to the note below (SWEEPWEB-4).
+ */
+function Reason({ text, announced }: { text: string; announced: boolean }) {
+  const note = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (announced) note.current?.focus()
+  }, [announced])
+
+  return (
+    <p
+      ref={note}
+      role="status"
+      tabIndex={-1}
+      className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 outline-none"
+    >
+      {text}
+    </p>
   )
 }
 
