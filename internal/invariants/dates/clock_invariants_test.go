@@ -448,7 +448,7 @@ func TestCancellingAndTheBalanceTurnOverOnTheStroke(t *testing.T) {
 
 // A stay booked for tonight and paid for late, a moment before midnight and as
 // midnight strikes, with its hold still there, swept with a payment under way,
-// and expired.
+// and expired. Nor is the payment opened, once the night has gone.
 func TestALatePaymentIsNeverGivenANightThatIsOver(t *testing.T) {
 	pool := ownHouse(t)
 	tried := 0
@@ -507,6 +507,13 @@ func TestALatePaymentIsNeverGivenANightThatIsOver(t *testing.T) {
 					sp, err := tx.Begin(ctx)
 					if err != nil {
 						t.Fatal(err)
+					}
+					// Opened is what would be kept: never money only to be sent back.
+					_, refusal := payments.Open(ctx, db.New(sp), cards{}, b.Code)
+					if opens := i < 2 && want == payments.Confirmed; opens != (refusal == nil) ||
+						!opens && !errors.Is(refusal, payments.ErrNotPayable) {
+						t.Fatalf("at %s, opening a payment for tonight, %s, for booking %d (held, swept, expired): %v",
+							time.Now().UTC(), tonight, i+1, refusal)
 					}
 					res, err := payments.RecordCharge(ctx, sp, payments.Charge{
 						BookingCode: b.Code, StripeID: "pi_" + b.Code, Kind: payments.KindFull, AmountCents: b.ChargeNowCents,

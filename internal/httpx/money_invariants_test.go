@@ -140,6 +140,8 @@ func openings() []opening {
 		{name: "two balances due today", arrives: 8, nightly: 10_001, taxRate: 8500, keeps: 3000, two: true,
 			steps: then(step{verb: "open", who: 1}, step{verb: "pay", who: 1}, step{verb: "event", n: 1}, step{verb: "days pass", n: 1})},
 		{name: "phone booking", arrives: 6, phone: true, nightly: 10_001, taxRate: 8500, keeps: 3000},
+		{name: "tonight's hold run out, and midnight past", arrives: 0, nightly: 10_001, taxRate: 8500, keeps: 3000,
+			steps: []step{{verb: "open"}, {verb: "hold runs out mid-payment"}, {verb: "days pass", n: 1}}},
 		{name: "a cent a night", arrives: 9, nightly: 1, taxRate: 0, keeps: 3000, steps: deposit},
 	}
 }
