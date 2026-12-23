@@ -94,22 +94,29 @@ function Nearby() {
   const [draft, setDraft] = useState<Attraction[] | null>(null)
   const saving = useSaving(refresh)
 
-  const list = draft ?? loaded.data ?? []
   const { root, moved } = useFollowMove()
 
-  function set(index: number, next: Attraction) {
-    setDraft(list.map((a, i) => (i === index ? next : a)))
+  // Null until the list has arrived. The save replaces the whole list with
+  // what is here, so with nothing loaded there is nothing to edit and no
+  // button: an empty list saved in its place empties the public page.
+  const list = draft ?? loaded.data
+
+  function update(next: Attraction[]) {
+    setDraft(next)
     saving.clear()
   }
 
-  function move(from: number, by: number) {
+  function set(places: Attraction[], index: number, next: Attraction) {
+    update(places.map((a, i) => (i === index ? next : a)))
+  }
+
+  function move(places: Attraction[], from: number, by: number) {
     const to = from + by
-    if (to < 0 || to >= list.length) return
-    const next = [...list]
+    if (to < 0 || to >= places.length) return
+    const next = [...places]
     ;[next[from], next[to]] = [next[to], next[from]]
     moved(by < 0 ? placeUp : placeDown, to)
-    setDraft(next)
-    saving.clear()
+    update(next)
   }
 
   return (
@@ -126,7 +133,7 @@ function Nearby() {
       {loaded.error && <ErrorNote error={loaded.error} />}
       {/* contents: the box is only there to find the buttons in. */}
       <div ref={root} className="contents">
-        {list.map((place, i) => (
+        {list?.map((place, i) => (
           // Two rows now rather than one: the name, the distance and the link
           // still sit on one line, and the sentence about the place gets the full
           // width under them. It is the only field here long enough to need it.
@@ -139,21 +146,21 @@ function Nearby() {
                 <Input
                   value={place.name}
                   placeholder="Franconia Notch State Park"
-                  onChange={(e) => set(i, { ...place, name: e.target.value })}
+                  onChange={(e) => set(list, i, { ...place, name: e.target.value })}
                 />
               </Field>
               <Field label="How far">
                 <Input
                   value={place.distance}
                   placeholder="15 minutes away"
-                  onChange={(e) => set(i, { ...place, distance: e.target.value })}
+                  onChange={(e) => set(list, i, { ...place, distance: e.target.value })}
                 />
               </Field>
               <Field label="Website (optional)">
                 <Input
                   value={place.url}
                   placeholder="https://…"
-                  onChange={(e) => set(i, { ...place, url: e.target.value })}
+                  onChange={(e) => set(list, i, { ...place, url: e.target.value })}
                 />
               </Field>
             </div>
@@ -163,23 +170,18 @@ function Nearby() {
                 rows={2}
                 value={place.description}
                 placeholder="What this place is, in a sentence or two."
-                onChange={(e) => set(i, { ...place, description: e.target.value })}
+                onChange={(e) => set(list, i, { ...place, description: e.target.value })}
               />
             </Field>
 
             <div className="flex flex-wrap gap-2">
-              <Button label={placeUp} onClick={() => move(i, -1)}>
+              <Button label={placeUp} onClick={() => move(list, i, -1)}>
                 ↑
               </Button>
-              <Button label={placeDown} onClick={() => move(i, 1)}>
+              <Button label={placeDown} onClick={() => move(list, i, 1)}>
                 ↓
               </Button>
-              <Button
-                onClick={() => {
-                  setDraft(list.filter((_, j) => j !== i))
-                  saving.clear()
-                }}
-              >
+              <Button onClick={() => update(list.filter((_, j) => j !== i))}>
                 Remove this place
               </Button>
             </div>
@@ -187,23 +189,24 @@ function Nearby() {
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        <Button
-          onClick={() => {
-            setDraft([...list, { name: '', distance: '', description: '', url: '' }])
-            saving.clear()
-          }}
-        >
-          Add a place
-        </Button>
-        <Button
-          kind="primary"
-          onClick={() => saving.run(() => saveAttractions(list))}
-          disabled={saving.working}
-        >
-          {saving.working ? 'Saving…' : 'Save the list'}
-        </Button>
-      </div>
+      {list && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={() =>
+              update([...list, { name: '', distance: '', description: '', url: '' }])
+            }
+          >
+            Add a place
+          </Button>
+          <Button
+            kind="primary"
+            onClick={() => saving.run(() => saveAttractions(list))}
+            disabled={saving.working}
+          >
+            {saving.working ? 'Saving…' : 'Save the list'}
+          </Button>
+        </div>
+      )}
 
       <SaveOutcome saving={saving} saved="Saved. The local area page shows it now." />
     </Card>
