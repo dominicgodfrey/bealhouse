@@ -328,6 +328,9 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
             <Field label="First night blocked">
               <Input
                 type="date"
+                // So the phone's own calendar does not offer last March for next
+                // March: a block in the past takes nothing off sale.
+                min={today()}
                 value={form.from}
                 onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))}
               />
@@ -335,6 +338,7 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
             <Field label="Back on sale" hint="The morning it frees up, not the last night.">
               <Input
                 type="date"
+                min={addDays(today(), 1)}
                 value={form.to}
                 onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))}
               />

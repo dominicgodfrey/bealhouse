@@ -342,3 +342,20 @@ test('the bookings list goes on to the oldest stay as it is scrolled', async ({ 
 
   await page.context().close()
 })
+
+/**
+ * A block for next March, picked with this year still in the box, went into
+ * last March: the inn stayed on sale and the screen said it was blocked.
+ */
+test('the block form does not offer days that are over', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  await page.goto('/admin/calendar')
+
+  const from = page.getByLabel('First night blocked')
+  const to = page.getByLabel('Back on sale')
+  // Both open on the first dates that can be blocked: today, and tomorrow.
+  expect(await from.inputValue()).toMatch(/^\d{4}-\d\d-\d\d$/)
+  await expect(from).toHaveAttribute('min', await from.inputValue())
+  await expect(to).toHaveAttribute('min', await to.inputValue())
+  await page.context().close()
+})
