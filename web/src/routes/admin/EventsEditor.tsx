@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   fetchEvents,
@@ -33,6 +33,13 @@ import {
 } from './ui'
 
 /**
+ * An event, and a name of its own while the screen is open. Known by its place
+ * in the list, a photograph that finished uploading after an event above was
+ * removed would go to whichever event had moved into that place.
+ */
+type Kept = { key: number; event: EventItem }
+
+/**
  * The events business: what is on, and its gallery.
  *
  * Drafting and publishing are different acts, so an unpublished event is
@@ -44,14 +51,16 @@ export function EventsEditor() {
   const loaded = useConsoleAsync(fetchEvents, [])
   const saving = useSaving(refresh)
 
-  const [events, setEvents] = useState<EventItem[] | null>(null)
+  const [events, setEvents] = useState<Kept[] | null>(null)
+  const named = useRef(0)
+  const name = (event: EventItem) => ({ key: named.current++, event })
 
   useEffect(() => {
-    if (loaded.data) setEvents(loaded.data)
+    if (loaded.data) setEvents(loaded.data.map(name))
   }, [loaded.data])
 
-  function update(next: EventItem[]) {
-    setEvents(next)
+  function update(change: (now: Kept[]) => Kept[]) {
+    setEvents((now) => now && change(now))
     saving.clear()
   }
 
@@ -67,30 +76,36 @@ export function EventsEditor() {
 
       {events?.length === 0 && <Empty>No events yet.</Empty>}
 
-      {events?.map((event, ei) => (
+      {events?.map(({ key, event }) => (
         <EventCard
-          key={ei}
+          key={key}
           event={event}
-          onChange={(next) => update(events.map((e, i) => (i === ei ? next : e)))}
-          onRemove={() => update(events.filter((_, i) => i !== ei))}
+          onChange={(change) =>
+            update((now) => now.map((e) => (e.key === key ? { key, event: change(e.event) } : e)))
+          }
+          onRemove={() => update((now) => now.filter((e) => e.key !== key))}
         />
       ))}
 
       {events && (
         <div className="flex flex-wrap gap-2">
           <Button
-            onClick={() =>
-              update([
-                ...events,
-                { title: '', happensOn: '', description: '', published: false, photos: [] },
-              ])
-            }
+            onClick={() => {
+              const added = name({
+                title: '',
+                happensOn: '',
+                description: '',
+                published: false,
+                photos: [],
+              })
+              update((now) => [...now, added])
+            }}
           >
             Add an event
           </Button>
           <Button
             kind="primary"
-            onClick={() => saving.run(() => saveEvents(events))}
+            onClick={() => saving.run(() => saveEvents(events.map((e) => e.event)))}
             disabled={saving.working}
           >
             {saving.working ? 'Saving…' : 'Save events'}
@@ -109,20 +124,23 @@ function EventCard({
   onRemove,
 }: {
   event: EventItem
-  onChange: (event: EventItem) => void
+  /** Given what to do to the event, as Photos is, since an upload can end late. */
+  onChange: (change: (event: EventItem) => EventItem) => void
   onRemove: () => void
 }) {
+  const set = (fields: Partial<EventItem>) => onChange((now) => ({ ...now, ...fields }))
+
   return (
     <Card>
       <Field label="Title">
-        <Input value={event.title} onChange={(e) => onChange({ ...event, title: e.target.value })} />
+        <Input value={event.title} onChange={(e) => set({ title: e.target.value })} />
       </Field>
 
       <Field label="Date" hint="Leave empty for something that runs all season.">
         <Input
           type="date"
           value={event.happensOn ?? ''}
-          onChange={(e) => onChange({ ...event, happensOn: e.target.value })}
+          onChange={(e) => set({ happensOn: e.target.value })}
         />
       </Field>
 
@@ -130,20 +148,20 @@ function EventCard({
         <Textarea
           rows={4}
           value={event.description}
-          onChange={(e) => onChange({ ...event, description: e.target.value })}
+          onChange={(e) => set({ description: e.target.value })}
         />
       </Field>
 
       <Photos
         photos={event.photos}
-        onChange={(change) => onChange({ ...event, photos: change(event.photos) })}
+        onChange={(change) => onChange((now) => ({ ...now, photos: change(now.photos) }))}
       />
 
       <label className="flex items-center gap-2 text-sm font-medium">
         <input
           type="checkbox"
           checked={event.published}
-          onChange={(e) => onChange({ ...event, published: e.target.checked })}
+          onChange={(e) => set({ published: e.target.checked })}
         />
         Published, visible on the site
       </label>

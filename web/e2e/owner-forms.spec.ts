@@ -453,6 +453,47 @@ test('what is written while a photograph uploads is kept', async ({ browser, bas
 })
 
 /**
+ * The same on the events screen, where an event above can be removed while the
+ * picture goes up. That moves the one it is for to another place in the list.
+ */
+test('a photograph stays with its event when another is removed', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const upload = held()
+  await page.route('**/api/admin/events', (route) =>
+    route.fulfill({
+      json: ['Wine dinner', 'Jazz night'].map((title) => ({
+        title,
+        description: '',
+        published: false,
+        photos: [],
+      })),
+    }),
+  )
+  await page.route('**/api/admin/photos', async (route) => {
+    await upload.released
+    await route.fulfill({ status: 201, json: { path: '/logo.svg?new' } })
+  })
+
+  await page.goto('/admin/events')
+  await page
+    .locator('input[type="file"]')
+    .nth(1)
+    .setInputFiles({ name: 'jazz.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('jazz') })
+  await expect(page.getByRole('button', { name: 'Uploading 1…' })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove this event' }).first().click()
+  await page.getByRole('button', { name: 'Yes, remove Wine dinner' }).click()
+  const written = page.getByLabel(/^Description(?! of)/)
+  await written.fill('Eight in the bar')
+
+  upload.release()
+  await expect(page.getByLabel('Description of the photograph')).toHaveCount(1)
+  await expect(page.getByLabel('Title')).toHaveCount(1)
+  await expect(page.getByLabel('Title')).toHaveValue('Jazz night')
+  await expect(written).toHaveValue('Eight in the bar')
+  await page.context().close()
+})
+
+/**
  * The box a note is written in is emptied when the note has been saved, so what
  * is typed into it on the way would be emptied with it.
  */
