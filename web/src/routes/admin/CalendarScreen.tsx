@@ -16,6 +16,7 @@ import {
   dayOfMonth,
   formatDay,
   formatMonth,
+  isValidDate,
   nights,
   startOfMonth,
   today,
@@ -66,6 +67,13 @@ export function CalendarScreen() {
     const names = box?.querySelector<HTMLElement>('th')
     if (box && cell && names) box.scrollLeft = cell.offsetLeft - names.offsetWidth
   }, [loaded, month])
+
+  // The rooms as last read, for the form below. It stays on the screen while
+  // another month is on its way, with whatever has been filled in.
+  const [rooms, setRooms] = useState<CalendarRoom[] | null>(null)
+  useEffect(() => {
+    if (grid.data) setRooms(grid.data.rooms)
+  }, [grid.data])
 
   const days = useMemo(() => {
     const out: string[] = []
@@ -147,9 +155,23 @@ export function CalendarScreen() {
               </tbody>
             </table>
           </div>
-
-          <Blocks rooms={grid.data.rooms} onChanged={grid.reload} />
         </>
+      )}
+
+      {rooms && (
+        <Blocks
+          rooms={rooms}
+          shown={grid.data?.rooms ?? []}
+          onChanged={(from) => {
+            // To the month it was about, which is often not the one on screen:
+            // there the block shows, or whatever already has the room. Not to
+            // a month gone by, which is a year mistyped.
+            if (from && isValidDate(from) && from >= startOfMonth(today())) {
+              setMonth(startOfMonth(from))
+            }
+            grid.reload()
+          }}
+        />
       )}
     </Screen>
   )
@@ -237,7 +259,18 @@ const ALL_ROOMS = -1
  * morning it frees up, not the last night blocked — and the form says so rather
  * than leaving the owner to discover it by blocking one night too few.
  */
-function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => void }) {
+function Blocks({
+  rooms,
+  shown,
+  onChanged,
+}: {
+  /** The rooms to choose from. */
+  rooms: CalendarRoom[]
+  /** The rooms with what they hold in the month on screen, once that is known. */
+  shown: CalendarRoom[]
+  /** Something may have changed; `from` is the first night it was about. */
+  onChanged: (from?: string) => void
+}) {
   const { refresh } = useConsole()
 
   const [form, setForm] = useState({
@@ -250,7 +283,7 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
   const [error, setError] = useState<Error | null>(null)
   const [outcome, setOutcome] = useState<BlockedAll | null>(null)
 
-  const blocks = rooms.flatMap((room) =>
+  const blocks = shown.flatMap((room) =>
     room.occupancy.filter((o) => o.kind === 'block').map((o) => ({ room, block: o })),
   )
 
@@ -274,7 +307,7 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
       report(err, refresh, setError)
     } finally {
       // Whatever happened, the grid shows what is true now.
-      onChanged()
+      onChanged(form.from)
       setWorking(false)
     }
   }
@@ -289,10 +322,11 @@ function Blocks({ rooms, onChanged }: { rooms: CalendarRoom[]; onChanged: () => 
     setDropping(id)
     try {
       await removeBlock(id)
-      onChanged()
     } catch (err) {
       report(err, refresh, setError)
     } finally {
+      // After a failure too: the block may be gone and only the answer lost.
+      onChanged()
       setDropping(null)
     }
   }

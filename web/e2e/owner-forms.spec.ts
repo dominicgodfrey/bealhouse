@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 
-import type { RateChange } from '../src/lib/console'
+import type { AdminCalendar, RateChange } from '../src/lib/console'
 import { detail, rateBoard } from './support/answers'
 import { openConsole } from './support/owner'
 import { fakeStripe } from './support/stripe'
@@ -493,5 +493,110 @@ test('every console screen that fails to load can be asked again', async ({ brow
     await expect(page.getByRole('alert')).toHaveCount(0)
     expect(struck).toBe(i + 1)
   }
+  await page.context().close()
+})
+
+/**
+ * Blocking a room for a month that is not the one on screen. Nothing on the
+ * page changed, so the owner pressed again and was told something already had the
+ * room: their own block.
+ */
+test('a block outside the month on screen can be seen once it is made', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  await page.clock.setFixedTime(new Date('2026-12-22T17:00:00Z'))
+
+  const rooms = [
+    { id: 7, slug: 'blue-room', name: 'Blue Room' },
+    { id: 8, slug: 'rose-chamber', name: 'Rose Chamber' },
+  ]
+  const blocks: { id: number; roomId: number; startsOn: string; endsOn: string; reason: string }[] = []
+  await page.route('**/api/admin/calendar?*', (route) => {
+    const asked = new URL(route.request().url()).searchParams
+    const from = asked.get('from')!
+    const to = asked.get('to')!
+    const grid: AdminCalendar = {
+      from,
+      to,
+      rooms: rooms.map((room) => ({
+        ...room,
+        occupancy: blocks
+          .filter((b) => b.roomId === room.id && b.startsOn < to && b.endsOn > from)
+          .map((b) => ({ ...b, kind: 'block' as const, source: 'direct' })),
+      })),
+    }
+    return route.fulfill({ json: grid })
+  })
+  type Asked = { roomId: number; from: string; to: string; reason: string }
+  const make = (roomId: number, b: Asked) => {
+    blocks.push({ id: blocks.length + 1, roomId, startsOn: b.from, endsOn: b.to, reason: b.reason })
+    return blocks.length
+  }
+  await page.route('**/api/admin/blocks', (route) => {
+    const asked = route.request().postDataJSON() as Asked
+    return route.fulfill({ status: 201, json: { id: make(asked.roomId, asked) } })
+  })
+  await page.route('**/api/admin/blocks/all', (route) => {
+    const asked = route.request().postDataJSON() as Asked
+    return route.fulfill({
+      json: {
+        blocked: rooms.map((r) => ({ roomId: r.id, name: r.name, id: make(r.id, asked) })),
+        skipped: [],
+      },
+    })
+  })
+
+  async function block(room: string, from: string, to: string, why: string) {
+    await page.getByRole('combobox').selectOption({ label: room })
+    await page.getByLabel('First night blocked').fill(from)
+    await page.getByLabel('Back on sale').fill(to)
+    await page.getByLabel('Why?').fill(why)
+    await page.getByRole('button', { name: 'Take it off sale' }).click()
+  }
+
+  await page.goto('/admin/calendar')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('December 2026')
+  await block('Blue Room', '2027-03-08', '2027-03-15', 'Chimney')
+  await expect(page.getByText('Chimney', { exact: true })).toBeVisible()
+
+  // Every room at once has a line of its own saying what it did, which has to
+  // be there still when the screen has gone to the blocks.
+  await block('Every room', '2027-04-05', '2027-04-12', 'Closed')
+  await expect(page.getByText('Blocked every room.')).toBeVisible()
+  await expect(page.getByText('Closed', { exact: true }).first()).toBeVisible()
+  await page.context().close()
+})
+
+/**
+ * Something taken away, and the answer lost. The block stayed on the screen, and
+ * each further press was refused about something that no longer existed.
+ */
+test('a block put back on sale is gone though the answer was lost', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  let gone = false
+  await page.route('**/api/admin/calendar?*', (route) => {
+    const asked = new URL(route.request().url()).searchParams
+    const from = asked.get('from')!
+    const to = asked.get('to')!
+    const block = { id: 41, roomId: 7, startsOn: from, endsOn: to, kind: 'block' as const, source: 'direct' }
+    return route.fulfill({
+      json: {
+        from,
+        to,
+        rooms: [
+          { id: 7, slug: 'blue-room', name: 'Blue Room', occupancy: gone ? [] : [{ ...block, reason: 'The boiler' }] },
+        ],
+      } satisfies AdminCalendar,
+    })
+  })
+  await page.route('**/api/admin/blocks/41', (route) => {
+    gone = true
+    return route.abort('connectionreset')
+  })
+
+  await page.goto('/admin/calendar')
+  await page.getByRole('button', { name: 'Put it back on sale' }).click()
+  await expect(page.getByRole('alert')).toContainText('We could not reach the inn just now')
+  await expect(page.getByText('The boiler')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Put it back on sale' })).toHaveCount(0)
   await page.context().close()
 })

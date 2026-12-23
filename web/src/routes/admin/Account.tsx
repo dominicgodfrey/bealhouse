@@ -96,13 +96,15 @@ function PasskeyRow({
     setError(null)
     try {
       await revokePasskey(passkey.id)
-      onChanged()
     } catch (err) {
       // Removing the only passkey answers 409 with a sentence explaining that
       // it would leave a console nobody can open. It is the server's to word,
       // and it is already the right words.
       report(err, onSignedOut, setError)
       setWorking(false)
+    } finally {
+      // After a failure too: the phone may be gone and only the answer lost.
+      onChanged()
     }
   }
 

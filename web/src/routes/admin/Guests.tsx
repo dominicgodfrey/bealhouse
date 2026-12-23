@@ -119,10 +119,12 @@ function Notes({
     try {
       await addNote(guestId, body)
       setBody('')
-      onChanged()
     } catch (err) {
       report(err, refresh, setError)
     } finally {
+      // After a failure too: it may have been done and only the answer lost,
+      // and then the note is in the list under the box still holding it.
+      onChanged()
       setWorking(false)
     }
   }
@@ -131,9 +133,10 @@ function Notes({
     setError(null)
     try {
       await deleteNote(guestId, noteId)
-      onChanged()
     } catch (err) {
       report(err, refresh, setError)
+    } finally {
+      onChanged()
     }
   }
 
