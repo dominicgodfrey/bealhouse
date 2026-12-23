@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
+import { detail } from './support/answers'
 import { openConsole } from './support/owner'
 
 /**
@@ -92,5 +93,76 @@ test('the nearby list cannot be saved before it has loaded', async ({ browser, b
   expect(saved.map((list) => list.map((p) => p.name))).toEqual([
     ['Franconia Notch', 'Chutters', 'The new bakery'],
   ])
+  await page.context().close()
+})
+
+/**
+ * Two owners, one refund each. The server refuses the second because what is
+ * left has changed, and the screen kept the old figure: it went on offering "At
+ * most $434.00" and sent it again on every press, so no refund of any size could
+ * be made until the page was reloaded, which nothing said to do.
+ */
+test('a refund refused as out of date can be sent at the new figure', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  let left = 43400
+  await page.route('**/api/admin/bookings/BH-E2EAAA', (route) =>
+    route.fulfill({ json: detail({ refundableCents: left }) }),
+  )
+  const sent: string[] = []
+  await page.route('**/api/admin/bookings/BH-E2EAAA/refund', (route) => {
+    // The rule RefundAsShown keeps.
+    const asked = route.request().postDataJSON() as {
+      amountCents: number
+      requestId: string
+      refundableCents: number
+    }
+    if (asked.refundableCents !== left) {
+      return route.fulfill({
+        status: 400,
+        json: { error: `only $${(left / 100).toFixed(2)} is left to refund on this booking` },
+      })
+    }
+    sent.push(asked.requestId)
+    left -= asked.amountCents
+    return route.fulfill({ status: 202, body: '' })
+  })
+
+  await page.goto('/admin/bookings/BH-E2EAAA')
+  await expect(page.getByText(/At most \$434\.00/)).toBeVisible()
+  await page.getByLabel('How much?').fill('50')
+  await page.getByRole('button', { name: 'Send this back' }).click()
+
+  // The other phone, meanwhile.
+  left = 33400
+  await page.getByRole('button', { name: 'Yes, send it back' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText(/At most \$334\.00/)).toBeVisible()
+
+  // Asked for afresh, at the figure now on the screen.
+  await page.getByRole('button', { name: 'Send this back' }).click()
+  await page.getByRole('button', { name: 'Yes, send it back' }).click()
+  await expect(page.getByText(/queued to go back to the guest/)).toBeVisible()
+  expect(sent).toHaveLength(1)
+  await page.context().close()
+})
+
+/** And after a lost answer the same request goes again, by the same name. */
+test('a refund whose answer was lost is sent again as the same one', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  await page.route('**/api/admin/bookings/BH-E2EAAA', (route) => route.fulfill({ json: detail() }))
+  const sent: string[] = []
+  await page.route('**/api/admin/bookings/BH-E2EAAA/refund', (route) => {
+    sent.push((route.request().postDataJSON() as { requestId: string }).requestId)
+    return sent.length === 1 ? route.abort('connectionreset') : route.fulfill({ status: 202, body: '' })
+  })
+
+  await page.goto('/admin/bookings/BH-E2EAAA')
+  await page.getByLabel('How much?').fill('50')
+  await page.getByRole('button', { name: 'Send this back' }).click()
+  await page.getByRole('button', { name: 'Yes, send it back' }).click()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText(/queued to go back to the guest/)).toBeVisible()
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toBe(sent[0])
   await page.context().close()
 })

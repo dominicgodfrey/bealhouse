@@ -29,6 +29,7 @@ import {
   Section,
   StatusPill,
   inputToCents,
+  refused,
   report,
 } from './ui'
 
@@ -288,6 +289,8 @@ function Collecting({
       setSent(true)
     } catch (err) {
       report(err, onSignedOut, setError)
+      // Paid, or cancelled, since this screen was read: show what is true now.
+      if (refused(err)) onCheckAgain()
     } finally {
       setWorking(false)
     }
@@ -554,7 +557,8 @@ function Refund({
   const [requestId, setRequestId] = useState<string | null>(null)
   const { root, press } = useConfirmFocus(requestId !== null)
 
-  if (detail.refundableCents <= 0 && sent === null) return null
+  // A refusal stays readable when the reload it causes finds nothing left.
+  if (detail.refundableCents <= 0 && sent === null && !error) return null
 
   const cents = inputToCents(amount)
   const tooMuch = cents > detail.refundableCents
@@ -577,6 +581,16 @@ function Refund({
       onDone()
     } catch (err) {
       report(err, onSignedOut, setError)
+      // Refused, usually because what is left has moved since this screen was
+      // read (the other phone sent a refund), so the screen reads it again and
+      // the next press is a new request at the figure it shows. After a lost
+      // answer nothing changes: the same name has to go again, or the money
+      // could go twice.
+      if (refused(err)) {
+        press()
+        setRequestId(null)
+        onDone()
+      }
     } finally {
       setWorking(false)
     }
@@ -653,6 +667,7 @@ function Refund({
               onClick={() => {
                 press()
                 setSent(null)
+                setError(null)
                 setRequestId(newRequestId())
               }}
               disabled={cents <= 0 || tooMuch}

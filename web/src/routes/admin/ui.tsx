@@ -595,6 +595,24 @@ export function report(err: unknown, onSignedOut: () => void, setError: (e: Erro
 }
 
 /**
+ * Whether the inn read this request and said no to it, so nothing was done and
+ * asking the same again gets the same answer.
+ *
+ * Not so for an answer that was lost, or a server that fell over partway: the
+ * thing may have been done, and the only safe second press is the same request.
+ * Nor for "slow down" (429), which is about the asking.
+ */
+export function refused(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    err.status !== 401 &&
+    err.status !== 429
+  )
+}
+
+/**
  * A save button that reports what happened next to itself.
  *
  * Used by every editor here. `save` throws to report a failure, which is what
