@@ -56,7 +56,7 @@ func paidByPhone(t *testing.T, tx pgx.Tx, code string, cents int64) {
 
 // The owner takes a booking on the telephone and chooses "card": the stay is
 // written, its confirmation queued, and the next screen is the card form. The
-// runner sends mail once a minute, so a guest who reads their card out promptly
+// runner sends mail when it next looks, so a guest who reads their card out promptly
 // has often paid before the confirmation leaves. It must not then tell them the
 // total is still to pay. The confirmation itself still has to go: it is the
 // message they keep, and it carries the manage link.

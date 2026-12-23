@@ -33,9 +33,11 @@ import (
 
 const (
 	// PollInterval is how often the runner looks for work. The tightest
-	// deadline in the table is hold.sweep's minute, and ARCHITECTURE.md sizes
-	// the poll to match.
-	PollInterval = time.Minute
+	// deadline in the table is hold.sweep's minute, and this is well inside it
+	// on purpose: a job put back for a minute from when it finished is not due
+	// yet at a tick exactly a minute on, so polling every minute ran it every
+	// other one. A poll that finds nothing is one indexed read.
+	PollInterval = 15 * time.Second
 
 	// Lease is how long a claimed job is hidden from other runners. Comfortably
 	// longer than any handler here should take, and short enough that a crashed

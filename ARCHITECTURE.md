@@ -185,7 +185,7 @@ to** the nightly backup and its off-box copy — a provider snapshot is not a te
 
 ## The job runner
 
-An in-process goroutine polling a durable `jobs` table every 60s with `FOR UPDATE SKIP LOCKED`.
+An in-process goroutine polling a durable `jobs` table every 15s with `FOR UPDATE SKIP LOCKED`.
 Survives restarts, idempotent by design, no external scheduler.
 
 Built in `internal/jobs`. A claimed job is **leased, not deleted** — the claim
