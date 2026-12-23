@@ -45,6 +45,22 @@ export function nights(checkin: string, checkout: string): number {
   return Math.round((utc(checkout) - utc(checkin)) / DAY_MS)
 }
 
+/**
+ * The check-out that goes with a new check-in: the one already chosen while it
+ * is still after it, and otherwise moved along to keep the length of the stay,
+ * which is one night if there was none to keep.
+ *
+ * `was` is the stay as it stood before the check-in began to change, not the
+ * last thing the date box reported. Typing 30 over the day reports the 3rd and
+ * then the 30th, and a stay measured from the 3rd is weeks long.
+ */
+export function followCheckin(was: { checkin: string; checkout: string }, checkin: string): string {
+  if (!isValidDate(was.checkout)) return addDays(checkin, 1)
+  if (was.checkout > checkin) return was.checkout
+  const stay = isValidDate(was.checkin) ? nights(was.checkin, was.checkout) : 0
+  return addDays(checkin, Math.max(stay, 1))
+}
+
 export function isValidDate(date: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(utc(date))
 }

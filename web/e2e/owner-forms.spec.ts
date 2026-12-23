@@ -166,3 +166,50 @@ test('a refund whose answer was lost is sent again as the same one', async ({ br
   expect(sent[1]).toBe(sent[0])
   await page.context().close()
 })
+
+/**
+ * Check-out follows check-in when check-in moves past it, keeping the length of
+ * the stay. A date box reports a date at every digit typed into it, though, so
+ * "30" arrives as the 3rd and then the 30th, and the length kept was the one
+ * from the 3rd: two nights became five, or twenty-two, or a check-out in the
+ * year 3851, on a form whose button books the room and emails the guest.
+ *
+ * Typed a key at a time, because `fill` sets the whole date at once and passes.
+ */
+test('typing the check-in keeps the length of the stay', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  // The form opens on tomorrow for two nights: October 6th to the 8th.
+  await page.clock.setFixedTime(new Date('2026-10-05T16:00:00Z'))
+  await page.goto('/admin/bookings/new')
+
+  const checkin = page.getByLabel('Check-in')
+  const checkout = page.getByLabel('Check-out')
+  await expect(checkin).toHaveValue('2026-10-06')
+  await expect(checkout).toHaveValue('2026-10-08')
+
+  // Over the day alone: from the month, one Tab along.
+  await checkin.focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('30')
+  await page.getByLabel('Name', { exact: true }).focus()
+  await expect(checkin).toHaveValue('2026-10-30')
+  await expect(checkout).toHaveValue('2026-11-01')
+
+  // The whole date, into next year.
+  await checkin.focus()
+  await page.keyboard.type('01152027')
+  await page.getByLabel('Name', { exact: true }).focus()
+  await expect(checkin).toHaveValue('2027-01-15')
+  await expect(checkout).toHaveValue('2027-01-17')
+
+  // A check-out the owner has set for themselves, and still after the new
+  // check-in, stays where they put it.
+  await checkout.fill('2027-01-22')
+  await checkin.focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('16')
+  await page.getByLabel('Name', { exact: true }).focus()
+  await expect(checkin).toHaveValue('2027-01-16')
+  await expect(checkout).toHaveValue('2027-01-22')
+  await page.context().close()
+})

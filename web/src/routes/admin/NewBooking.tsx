@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { createStay, fetchRates, type ManualBooking, type Settlement } from '../../lib/console'
-import { addDays, isValidDate, nights, today } from '../../lib/dates'
+import { addDays, followCheckin, isValidDate, nights, today } from '../../lib/dates'
 import { ErrorNote } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import { Aside, Button, Card, Field, Input, Screen, Select, report } from './ui'
@@ -82,18 +82,20 @@ export function NewBooking() {
    * keeping the length of stay. The form opens on two nights from tomorrow, so
    * without this every booking arriving more than a couple of days out was sent
    * with check-out before check-in unless the owner remembered to change both.
+   *
+   * Worked out from the stay as it was when the box was entered, because a
+   * date box reports every date passed through on the way to the one meant.
    */
+  const entered = useRef<{ checkin: string; checkout: string } | null>(null)
+
   function setCheckin(checkin: string) {
+    const was = entered.current ?? form
     setError(null)
-    setForm((f) => {
-      if (!isValidDate(checkin)) return { ...f, checkin }
-      const stay = isValidDate(f.checkout) ? nights(f.checkin, f.checkout) : 0
-      const checkout =
-        isValidDate(f.checkout) && f.checkout > checkin
-          ? f.checkout
-          : addDays(checkin, stay >= 1 ? stay : 1)
-      return { ...f, checkin, checkout }
-    })
+    setForm((f) =>
+      isValidDate(checkin)
+        ? { ...f, checkin, checkout: followCheckin(was, checkin) }
+        : { ...f, checkin },
+    )
   }
 
   const wrong = problem(form)
@@ -146,6 +148,14 @@ export function NewBooking() {
               type="date"
               min={today()}
               value={form.checkin}
+              onFocus={() => {
+                // Only the first: moving between the month and the day inside
+                // the box can report focus again, with the date half typed.
+                entered.current ??= { checkin: form.checkin, checkout: form.checkout }
+              }}
+              onBlur={() => {
+                entered.current = null
+              }}
               onChange={(e) => setCheckin(e.target.value)}
             />
           </Field>
