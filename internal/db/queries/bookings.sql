@@ -4,12 +4,13 @@
 
 -- A returning guest is matched on email, case-insensitively, and their name and
 -- phone are refreshed from the booking they just made — that is the most recent
--- thing they have told us.
+-- thing they have told us. Their address is not: it can only differ in capitals,
+-- and one already given to Stripe has to go on being spelled the same way, or
+-- opening the same payment again is refused as a different request.
 -- name: UpsertGuest :one
 INSERT INTO guests (email, name, phone)
 VALUES (sqlc.arg(email), sqlc.arg(name), sqlc.arg(phone))
 ON CONFLICT (lower(email)) DO UPDATE SET
-  email      = EXCLUDED.email,
   name       = EXCLUDED.name,
   phone      = EXCLUDED.phone,
   updated_at = now()

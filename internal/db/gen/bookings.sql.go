@@ -475,7 +475,6 @@ const upsertGuest = `-- name: UpsertGuest :one
 INSERT INTO guests (email, name, phone)
 VALUES ($1, $2, $3)
 ON CONFLICT (lower(email)) DO UPDATE SET
-  email      = EXCLUDED.email,
   name       = EXCLUDED.name,
   phone      = EXCLUDED.phone,
   updated_at = now()
@@ -493,7 +492,9 @@ type UpsertGuestParams struct {
 // float64. The division below is numeric arithmetic, not floating point.
 // A returning guest is matched on email, case-insensitively, and their name and
 // phone are refreshed from the booking they just made — that is the most recent
-// thing they have told us.
+// thing they have told us. Their address is not: it can only differ in capitals,
+// and one already given to Stripe has to go on being spelled the same way, or
+// opening the same payment again is refused as a different request.
 func (q *Queries) UpsertGuest(ctx context.Context, arg UpsertGuestParams) (int64, error) {
 	row := q.db.QueryRow(ctx, upsertGuest, arg.Email, arg.Name, arg.Phone)
 	var id int64
