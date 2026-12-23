@@ -132,7 +132,9 @@ export async function faults(page: Page, over?: string): Promise<string[]> {
         let { left, top, right, bottom } = box
         for (const f of frames(el)) {
           if (!f.scrolls) {
-            const cut = Math.max(f.box.left - box.left, box.right - f.box.right, f.box.top - box.top, box.bottom - f.box.bottom)
+            // What a box inside this one already scrolls out of sight is not
+            // cut off by this one.
+            const cut = Math.max(f.box.left - left, right - f.box.right, f.box.top - top, bottom - f.box.bottom)
             if (cut > 1) out.push(`cut off by ${Math.round(cut)}px: ${name(el)}`)
           }
           left = Math.max(left, f.box.left)

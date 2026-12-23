@@ -131,8 +131,10 @@ export function Layout({
         className={`break-words outline-none ${
           fills
             ? // isolate, or the backdrop's -z-10 stacks against the page and
-              // disappears behind the white body.
-              'relative isolate min-h-0 flex-1'
+              // disappears behind the white body. z-10, or the footer's links
+              // lie over the open calendar where it reaches down to them: on a
+              // phone, a tap on a day there rang the inn instead.
+              'relative isolate z-10 min-h-0 flex-1'
             : 'mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6'
         }`}
       >
