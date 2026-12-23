@@ -281,6 +281,10 @@ function CardForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
+      {/* Stripe's form shows its own outline while it fills in, but only once
+          its script is here. Until then, on a slow connection, there was a dead
+          button under an empty space, with the hold running. */}
+      {!stripe && <Loading what="the payment form" />}
       <PaymentElement onLoadError={onLoadError} />
 
       {/* An alert, like every other error on the site: a declined card is the

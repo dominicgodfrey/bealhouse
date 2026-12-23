@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Locator, type Page, type PlaywrightWor
 import { Client } from 'pg'
 
 import { paidStay } from './support/booked'
-import { ALL, answered, Complaints, LATE, late, lostBefore, strike, together, wrong } from './support/faults'
+import { ALL, answered, Complaints, LATE, late, lostBefore, strike, together, wait, wrong } from './support/faults'
 import { databaseURL } from './support/owner'
 import { at, told, visitors } from './support/screen'
 import { stayFor, staySearch } from './support/window'
@@ -304,6 +304,35 @@ test('the policies never show the shipped terms in place of the inn’s own', as
     await page.context().close()
   })
   expect(heard.list()).toEqual([])
+})
+
+/**
+ * Stripe's own script is the slowest thing on the pay page, and on a phone in
+ * the mountains it can be ten seconds behind the page. What is there meanwhile
+ * must not be a dead grey button under an empty space.
+ */
+test('the pay page says so while the card form is on its way', async ({ browser, baseURL, playwright }) => {
+  const hold = await freshHold(playwright, baseURL!, 4, '10.95.250.3')
+  const page = await visit(browser, baseURL!, PHONE)
+  await page.route(at(`/api/bookings/${hold.code}/payment-intent`), (route) =>
+    route.fulfill({
+      json: { clientSecret: 'pi_e2e_secret_e2e', publishableKey: 'pk_test_e2e', amountCents: 1000, devPayment: false },
+    }),
+  )
+  await page.route('https://js.stripe.com/**', async (route) => {
+    await wait(LATE)
+    await route.abort().catch(() => {})
+  })
+  await page.goto(`/bookings/${hold.code}/pay?t=${encodeURIComponent(hold.payToken)}`)
+  await expect(page.getByRole('heading', { name: 'Payment', level: 1 })).toBeVisible()
+  await page.waitForTimeout(2000)
+  await expect(page.getByRole('button', { name: 'Pay and confirm' })).toBeDisabled()
+  const waiting = page.getByRole('status').filter({ hasText: /Loading/ })
+  expect.soft(await waiting.isVisible(), 'a word that the card form is loading').toBe(true)
+
+  await expect(page.getByText(/The card form did not load/)).toBeVisible({ timeout: LATE + 5000 })
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await page.context().close()
 })
 
 /**
