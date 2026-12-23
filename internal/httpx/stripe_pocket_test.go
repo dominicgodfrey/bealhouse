@@ -211,7 +211,10 @@ func (p *pocket) refundObject(r *pRefund) map[string]any {
 	o["charge"] = r.Charge
 	o["payment_intent"] = r.Intent
 	o["status"] = r.Status
-	o["metadata"] = map[string]any{"booking_code": r.Code}
+	o["metadata"] = map[string]any{}
+	if r.Code != "" {
+		o["metadata"] = map[string]any{"booking_code": r.Code}
+	}
 	if r.Status == "failed" {
 		o["failure_reason"] = r.FailureReason
 		o["failure_balance_transaction"] = "txn_" + r.ID
@@ -544,12 +547,10 @@ func (p *pocket) settleDebit(how string) {
 // It carries none of this site's metadata.
 func (p *pocket) dashboardRefund(intentID string, amount int64) {
 	pi := p.intents[intentID]
-	r := &pRefund{ID: p.id("re"), Intent: pi.ID, Charge: pi.Charge, Amount: amount, Status: "succeeded"}
+	r := &pRefund{ID: p.id("re"), Intent: pi.ID, Charge: pi.Charge, Amount: amount, Status: "pending"}
 	p.refunds[r.ID] = r
 	pi.RefundedFromIntent += amount
-	refund := p.refundObject(r)
-	refund["metadata"] = map[string]any{}
-	p.emit("refund.created", refund, nil, "")
+	p.emit("refund.created", p.refundObject(r), nil, "")
 	p.emit("charge.refunded", p.chargeObject(pi, "succeeded"), map[string]any{"amount_refunded": pi.RefundedFromIntent - amount}, "")
 }
 
@@ -601,7 +602,7 @@ func (p *pocket) held(code string) heldMoney {
 		}
 	}
 	for _, r := range p.refunds {
-		if r.Code != code {
+		if p.intents[r.Intent].Code != code {
 			continue
 		}
 		if r.Status == "failed" || r.Status == "canceled" {

@@ -59,6 +59,24 @@ func (q *Queries) AnyRefundFailed(ctx context.Context, stripeIds []string) (bool
 	return failed, err
 }
 
+const bookingCodeOfPayment = `-- name: BookingCodeOfPayment :one
+SELECT b.code
+FROM payments p
+JOIN bookings b ON b.id = p.booking_id
+WHERE p.stripe_id = $1
+  AND p.kind <> 'refund'
+  AND p.status = 'succeeded'
+`
+
+// Whose payment this is, for a refund made outside the site, which names only
+// the payment it came off.
+func (q *Queries) BookingCodeOfPayment(ctx context.Context, stripeID string) (string, error) {
+	row := q.db.QueryRow(ctx, bookingCodeOfPayment, stripeID)
+	var code string
+	err := row.Scan(&code)
+	return code, err
+}
+
 const bookingRoomTakenByAnother = `-- name: BookingRoomTakenByAnother :one
 SELECT EXISTS (
   SELECT 1

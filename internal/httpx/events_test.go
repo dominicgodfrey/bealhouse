@@ -146,9 +146,24 @@ func TestEventsThatAreNotOursDoNotHoldUpTheRest(t *testing.T) {
 	broken := &pIntent{ID: "pi_broken", Code: "BH-NOSUCH", Kind: "nonsense", Amount: 500, Received: 500, Status: "succeeded"}
 	c.sim.emit("payment_intent.succeeded", c.sim.intentObject(broken), nil, "")
 
+	// And money given back for a payment the site never took.
+	c.sim.intents["pi_stranger"] = stranger
+	c.sim.dashboardRefund("pi_stranger", 100)
+	c.sim.refundsFail = true
+	c.sim.settle()
+
 	made := c.book("rose-chamber", "Ada Lovelace")
 	c.sim.pay(c.open(made.Code).IntentID, "4242")
-	c.sim.take()
+	for _, ev := range c.sim.take() {
+		// The webhook answers 200 to all of them but the unreadable one, which
+		// is the job's to carry on past below.
+		if !strings.Contains(string(ev.Body), "pi_broken") && !strings.Contains(string(ev.Body), made.Code) {
+			c.deliverAll([]pEvent{ev})
+		}
+	}
+	if len(c.backlog) > 0 {
+		t.Errorf("Stripe is asked to send %d events again that will never be ours", len(c.backlog))
+	}
 
 	logged := captureLog(t)
 	for range 3 {

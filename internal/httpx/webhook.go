@@ -84,7 +84,7 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 		}
 
 		err = record(r.Context(), beginner, delivery, letters)
-		if errors.Is(err, payments.ErrBookingNotFound) {
+		if errors.Is(err, payments.ErrBookingNotFound) || errors.Is(err, payments.ErrPaymentNotOurs) {
 			// 200: a redelivery would only find the same nothing.
 			writeJSON(w, http.StatusOK, map[string]string{"status": string(gateway.Ignored)})
 			return
@@ -137,6 +137,14 @@ func record(ctx context.Context, beginner payments.Beginner, d gateway.Delivery,
 			return unknownBooking(err, d.Charge.BookingCode, d.Charge.StripeID, d.Charge.EventID)
 		}
 		slog.Info("recorded a declined payment", "booking", d.Charge.BookingCode)
+
+	case gateway.RefundMade:
+		result, err := payments.RecordOutsideRefund(ctx, beginner, d.OutsideRefund)
+		if err != nil {
+			return err
+		}
+		slog.Info("recorded a refund made in the Stripe dashboard", "booking", result.Code,
+			"outcome", result.Outcome, "refund", d.OutsideRefund.RefundID, "amount_cents", d.OutsideRefund.AmountCents)
 
 	case gateway.RefundFailed:
 		d.RefundFailure.OwnerEmail = letters.ownerEmail

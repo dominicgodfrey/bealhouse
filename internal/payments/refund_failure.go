@@ -35,7 +35,17 @@ type RefundFailure struct {
 	// refund's row in the ledger.
 	RefundID string
 
-	EventID string
+	// Outside is set instead of BookingCode for a refund made in the
+	// processor's own dashboard, which carries no booking of ours.
+	Outside *OutsideRefund
+
+	// Canceled is a refund somebody undid in the dashboard, rather than one the
+	// bank turned away.
+	Canceled bool
+
+	// EventID and EventType are as on a Charge. No type is refund.failed.
+	EventID   string
+	EventType string
 
 	// Reason is the processor's word for why, for the log.
 	Reason string
@@ -52,7 +62,9 @@ type RefundFailure struct {
 // card. The guest was told it was on its way. So the row is marked failed,
 // which puts the money back into what is refundable on the console, and the
 // inn is told on its handsets and at the owner's address: getting it to the
-// guest now takes a person (ADV-REFUND-2). The stay is left as it is.
+// guest now takes a person (ADV-REFUND-2). The stay is left as it is. One the
+// inn undid itself is on the handsets only, since the email's advice, to find
+// another way to pay it back, is not what somebody who has just done that wants.
 //
 // The guest is sent nothing (decision #34). A refund_sent email still queued
 // for this refund is dropped at send time, because its envelope names it.
@@ -69,6 +81,12 @@ func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailur
 
 	q := db.New(tx)
 
+	if in.Outside != nil {
+		if in.BookingCode, err = bookingOfPayment(ctx, q, in.Outside.IntentID); err != nil {
+			return Result{}, err
+		}
+	}
+
 	// The row lock a cancellation and a manual refund take before reading what
 	// is left to refund, so neither reads it halfway through this.
 	found, err := lockedBooking(ctx, q, in.BookingCode)
@@ -76,12 +94,26 @@ func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailur
 		return Result{}, err
 	}
 
-	seen, err := noteEvent(ctx, q, Charge{EventID: in.EventID, EventType: "refund.failed", Kind: KindRefund})
+	eventType := in.EventType
+	if eventType == "" {
+		eventType = "refund.failed"
+	}
+	seen, err := noteEvent(ctx, q, Charge{EventID: in.EventID, EventType: eventType, Kind: KindRefund})
 	if err != nil {
 		return Result{}, err
 	}
 	if seen {
 		return alreadyApplied(ctx, tx, found)
+	}
+
+	// A dashboard refund can be reported failed before it is reported made, and
+	// one from before the site listened for them never was. Written down first
+	// either way, so there is a row to mark; the report of its making then finds
+	// it failed and adds nothing.
+	if in.Outside != nil {
+		if _, err := recordOutsideRefund(ctx, q, found.ID, *in.Outside); err != nil {
+			return Result{}, err
+		}
 	}
 
 	amount, err := q.FailRefundPayment(ctx, db.FailRefundPaymentParams{
@@ -113,7 +145,7 @@ func RecordRefundFailure(ctx context.Context, beginner Beginner, in RefundFailur
 		return Result{}, err
 	}
 
-	if in.OwnerEmail != "" {
+	if in.OwnerEmail != "" && !in.Canceled {
 		if err := email.Queue(ctx, q, email.Envelope{
 			To:       in.OwnerEmail,
 			Template: email.OwnerRefundFailed,

@@ -681,6 +681,8 @@ being alerted.
   <!-- webhook events -->
   - `payment_intent.succeeded`
   - `payment_intent.payment_failed`
+  - `refund.created`
+  - `refund.updated`
   - `refund.failed`
   <!-- /webhook events -->
 

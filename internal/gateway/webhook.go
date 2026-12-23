@@ -39,8 +39,13 @@ const (
 	// Failed is a card that said no.
 	Failed Action = "failed"
 
+	// RefundMade is money given back from the processor's own dashboard: write
+	// it down, or the site goes on counting it as held.
+	RefundMade Action = "refund_made"
+
 	// RefundFailed is a refund the processor accepted and later could not
-	// deliver: take it off what the ledger counts as returned, and tell the inn.
+	// deliver, or that was undone in its dashboard: take it off what the ledger
+	// counts as returned, and tell the inn.
 	RefundFailed Action = "refund_failed"
 
 	// Ignored is an event type this system does not act on. Answered 200 all
@@ -57,7 +62,8 @@ type Delivery struct {
 	// own transaction.
 	Charge payments.Charge
 
-	// RefundFailure is filled for RefundFailed.
+	// OutsideRefund is filled for RefundMade, RefundFailure for RefundFailed.
+	OutsideRefund payments.OutsideRefund
 	RefundFailure payments.RefundFailure
 }
 
@@ -145,27 +151,52 @@ func paymentReport(event stripe.Event) (Delivery, error) {
 	return Delivery{Action: Charged, Charge: charge}, nil
 }
 
-// refundFailed translates a refund that came back undelivered (ADV-REFUND-2).
+// refundReport translates what happened to a refund.
 //
-// The booking comes off the refund's own metadata, which Refund sets on every
-// refund it asks for. One made by hand in the dashboard has none and is not
-// this site's to account for.
-func refundFailed(event stripe.Event) (Delivery, error) {
+// Two things matter to the ledger. One made by hand in the dashboard is money
+// the site did not know had gone back: it carries none of this site's metadata,
+// and is found by the payment it was taken from. And any refund that did not
+// reach the guest, this site's or not: Stripe says failed when the bank turned
+// it away (ADV-REFUND-2), and canceled when somebody undid it in the dashboard,
+// which it allows for half an hour and reports as an update.
+//
+// The site's own refunds are ignored when they are created, because the job
+// that asked for one writes it down.
+func refundReport(event stripe.Event) (Delivery, error) {
 	var refund stripe.Refund
 	if err := json.Unmarshal(event.Data.Raw, &refund); err != nil {
 		return Delivery{}, fmt.Errorf("gateway: reading the refund in event %s: %w", event.ID, err)
 	}
+
+	// The booking, for a refund this site asked for, which carries it. One made
+	// by hand carries nothing, and the payment it came off says whose it is.
 	code := refund.Metadata[metadataBookingCode]
-	if code == "" {
-		return Delivery{}, fmt.Errorf("%w: refund event %s names no booking", ErrNotOurs, event.ID)
+	made := payments.OutsideRefund{
+		RefundID: refund.ID, AmountCents: refund.Amount,
+		EventID: event.ID, EventType: string(event.Type),
 	}
-	return Delivery{
-		Action: RefundFailed,
-		RefundFailure: payments.RefundFailure{
-			BookingCode: code,
-			RefundID:    refund.ID,
-			EventID:     event.ID,
-			Reason:      string(refund.FailureReason),
-		},
-	}, nil
+	if refund.PaymentIntent != nil {
+		made.IntentID = refund.PaymentIntent.ID
+	}
+	if code == "" && made.IntentID == "" {
+		return Delivery{}, fmt.Errorf("%w: refund event %s names no booking and no payment", ErrNotOurs, event.ID)
+	}
+
+	canceled := refund.Status == stripe.RefundStatusCanceled
+	switch {
+	case string(event.Type) == eventRefundFailed || refund.Status == stripe.RefundStatusFailed || canceled:
+		failure := payments.RefundFailure{
+			BookingCode: code, RefundID: refund.ID, Canceled: canceled,
+			EventID: event.ID, EventType: string(event.Type),
+			Reason: string(refund.FailureReason),
+		}
+		if code == "" {
+			failure.Outside = &made
+		}
+		return Delivery{Action: RefundFailed, RefundFailure: failure}, nil
+
+	case string(event.Type) == eventRefundCreated && code == "":
+		return Delivery{Action: RefundMade, OutsideRefund: made}, nil
+	}
+	return Delivery{Action: Ignored}, nil
 }

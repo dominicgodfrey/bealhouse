@@ -57,6 +57,16 @@ WHERE NOT EXISTS (
 ON CONFLICT (stripe_id, status) DO NOTHING
 RETURNING id;
 
+-- Whose payment this is, for a refund made outside the site, which names only
+-- the payment it came off.
+-- name: BookingCodeOfPayment :one
+SELECT b.code
+FROM payments p
+JOIN bookings b ON b.id = p.booking_id
+WHERE p.stripe_id = sqlc.arg(stripe_id)
+  AND p.kind <> 'refund'
+  AND p.status = 'succeeded';
+
 -- A refund the processor accepted and then could not deliver: the card was
 -- closed, or the bank sent it back. The row stays, as the history of what was
 -- tried, and stops counting as money returned. Zero rows means there is no

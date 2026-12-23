@@ -225,6 +225,11 @@ func Refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 // goes exactly once: a retry recomputes only the slices not yet recorded, so
 // its last one is still the request's last, and one that finds every slice
 // already recorded queues nothing, because the record that finished it did.
+//
+// One payment the processor will not refund — it is disputed, or given back
+// already — does not hold up the others: each slice is sent and recorded on its
+// own, and what failed is returned at the end for the runner to try again. The
+// guest is told only once nothing is left unsent.
 func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request string, targetCents int64, from string, announce bool) error {
 	ledger, err := collectedPayments(ctx, beginner, code)
 	if err != nil {
@@ -237,6 +242,7 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 			"booking", code, "request", request, "short_cents", short)
 	}
 
+	var failures []error
 	for i, part := range parts {
 		refundID, err := gw.Refund(ctx, RefundRequest{
 			BookingCode: code,
@@ -245,7 +251,8 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 			AmountCents: part.AmountCents,
 		})
 		if err != nil {
-			return fmt.Errorf("payments: refunding %s: %w", code, err)
+			failures = append(failures, fmt.Errorf("payments: refunding %s: %w", code, err))
+			continue
 		}
 
 		// RecordRefund writes the row and leaves the stay alone: a refund that
@@ -259,13 +266,14 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 			AmountCents:   part.AmountCents,
 			RefundOf:      part.StripeID,
 			RefundRequest: request,
-		}, announce && i == len(parts)-1); err != nil {
-			return err
+		}, announce && i == len(parts)-1 && len(failures) == 0); err != nil {
+			failures = append(failures, err)
+			continue
 		}
 		slog.Info("refunded", "booking", code,
 			"amount_cents", part.AmountCents, "refund", refundID)
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // collected is one payment, or one slice of one that has to go back.

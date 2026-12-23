@@ -125,14 +125,16 @@ func (m *MissedEvents) take(ctx context.Context, ev gateway.Event) (err error) {
 		err = record(ctx, m.beginner, delivery, m.letters)
 	}
 	switch {
-	case errors.Is(err, payments.ErrRefundNotRecorded):
-		// The refund job has not written that refund down yet. The next
-		// reading finds it.
+	case errors.Is(err, payments.ErrRefundNotRecorded), errors.Is(err, payments.ErrPaymentNotOurs):
+		// It is about a refund or a payment that is not on the ledger, or not
+		// yet: the refund job may be about to write it down, and the event
+		// before this one may have failed. The next reading looks again.
 		return nil
 
-	case errors.Is(err, gateway.ErrNotOurs), errors.Is(err, payments.ErrBookingNotFound):
-		// Nothing here will ever be able to act on it, and it stays in the
-		// window for days. Noted as handled, so it is looked at and logged once.
+	case delivery.Action == gateway.Ignored,
+		errors.Is(err, gateway.ErrNotOurs), errors.Is(err, payments.ErrBookingNotFound):
+		// Nothing here will ever have to act on it, and it stays in the window
+		// for days. Noted as handled, so it is looked at and logged once.
 		if _, err := payments.Seen(ctx, m.q, ev.ID, ev.Type); err != nil {
 			return err
 		}

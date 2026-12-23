@@ -46,13 +46,55 @@ func TestAFailedRefundIsReportedRatherThanIgnored(t *testing.T) {
 	}
 }
 
-// A refund made by hand in the dashboard carries no booking, and is somebody
-// else's to chase.
-func TestAFailedRefundThisSiteDidNotMakeIsNotOurs(t *testing.T) {
+// A refund made by hand in the dashboard carries no booking: the payment it was
+// taken from is what says whose it is. One that names no payment either is
+// somebody else's.
+func TestARefundThisSiteDidNotMakeNamesItsPayment(t *testing.T) {
 	body := event("evt_rf_2", "refund.failed", failedRefund(""))
+	got, err := ParseWebhook(body, sign(t, body, testSecret, time.Now()), testSecret)
+	if err != nil {
+		t.Fatalf("parsing: %v", err)
+	}
+	if out := got.RefundFailure.Outside; got.Action != RefundFailed || out == nil ||
+		out.IntentID != "pi_test_1" || out.RefundID != "re_test_1" || out.AmountCents != 21049 {
+		t.Errorf("got %+v, want a failed refund of pi_test_1", got)
+	}
 
-	_, err := ParseWebhook(body, sign(t, body, testSecret, time.Now()), testSecret)
-	if !errors.Is(err, ErrNotOurs) {
-		t.Fatalf("err = %v, want ErrNotOurs", err)
+	stranger := failedRefund("")
+	delete(stranger, "payment_intent")
+	body = event("evt_rf_3", "refund.failed", stranger)
+	if _, err := ParseWebhook(body, sign(t, body, testSecret, time.Now()), testSecret); !errors.Is(err, ErrNotOurs) {
+		t.Errorf("err = %v, want ErrNotOurs", err)
+	}
+}
+
+// What each report about a refund asks for. This site's own refund is written
+// down by the job that made it, and Stripe updates a refund for reasons that
+// move no money (a bank's reference number arriving), so most are ignored.
+func TestWhichRefundReportsMatter(t *testing.T) {
+	for _, c := range []struct {
+		event, status, code string
+		want                Action
+	}{
+		{"refund.created", "pending", "BH-ABC123", Ignored},
+		{"refund.created", "succeeded", "", RefundMade},
+		{"refund.created", "canceled", "", RefundFailed},
+		{"refund.updated", "succeeded", "BH-ABC123", Ignored},
+		{"refund.updated", "pending", "", Ignored},
+		{"refund.updated", "canceled", "BH-ABC123", RefundFailed},
+		{"refund.updated", "failed", "BH-ABC123", RefundFailed},
+		{"refund.updated", "canceled", "", RefundFailed},
+		{"refund.failed", "failed", "BH-ABC123", RefundFailed},
+	} {
+		refund := failedRefund(c.code)
+		refund["status"] = c.status
+		body := event("evt_x", c.event, refund)
+		got, err := ParseWebhook(body, sign(t, body, testSecret, time.Now()), testSecret)
+		if err != nil || got.Action != c.want {
+			t.Errorf("%s %s for %q: %q, %v; want %q", c.event, c.status, c.code, got.Action, err, c.want)
+		}
+		if got.Action == RefundFailed && got.RefundFailure.Canceled != (c.status == "canceled") {
+			t.Errorf("%s %s: canceled = %v", c.event, c.status, got.RefundFailure.Canceled)
+		}
 	}
 }

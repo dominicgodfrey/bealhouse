@@ -262,6 +262,61 @@ func chaosPaths() []path {
 			}}
 		}},
 
+		// The inn undoes a refund in Stripe's dashboard, minutes after sending it
+		// from the console: the money never left.
+		{"goodwill refund undone in the dashboard", func(c *chaosRun) map[string]expect {
+			made := payDeposit(c, "4242")
+			if err := payments.QueueManualRefund(c.ctx, c.q, made.Code, 2000, ""); err != nil {
+				c.t.Fatalf("queueing the refund: %v", err)
+			}
+			c.runJobs()
+			c.sim.cancelRefunds()
+
+			want := deposited(made)
+			want.refundFailed = 2000
+			want.refundJobs = 1
+			want.mail[mRefundSent] = 1
+			want.push["refund-failed"] = 1
+			return map[string]expect{made.Code: want}
+		}},
+
+		// Money given back from Stripe's own dashboard, which this site hears of
+		// only by event, and then the guest cancels.
+		{"refunded in the dashboard, then cancelled", func(c *chaosRun) map[string]expect {
+			made := payDeposit(c, "4242")
+			c.sim.dashboardRefund(c.sim.succeededIntents(made.Code)[0].ID, 5000)
+			c.flush()
+			cancelled := cancelNow(c, made.Code)
+			c.runJobs()
+			c.flush()
+			c.sim.settle()
+
+			return map[string]expect{made.Code: {
+				status:     booking.StatusCancelled,
+				paid:       made.Quote.DepositCents,
+				refunded:   5000 + cancelled.RefundCents,
+				refundJobs: 1,
+				mail:       map[string]int{mConfirmation: 1, mOwner: 1, mCancelled: 1},
+				push:       map[string]int{"new": 1},
+				card:       true,
+			}}
+		}},
+
+		// The same, and the bank sends it back. Made and failed can arrive in
+		// either order, and either way the inn holds the money again.
+		{"refunded in the dashboard, which fails", func(c *chaosRun) map[string]expect {
+			made := payDeposit(c, "4242")
+			c.sim.dashboardRefund(c.sim.succeededIntents(made.Code)[0].ID, 5000)
+			c.sim.refundsFail = true
+			c.sim.settle()
+
+			want := deposited(made)
+			want.refundFailed = 5000
+			want.mail[mRefundFailed] = 1
+			want.push["refund-failed"] = 1
+			return map[string]expect{made.Code: want}
+		}},
+
 		// Decision #24, the room still free: the late payment takes it back.
 		{"paid after the hold lapsed, room still free", func(c *chaosRun) map[string]expect {
 			made := c.book("rose-chamber", "Ada Lovelace")
