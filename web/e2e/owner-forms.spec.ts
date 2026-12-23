@@ -735,3 +735,30 @@ test('signing in again gives back the form that was being filled in', async ({ b
   await expect(page.locator('input')).toHaveCount(0)
   await page.context().close()
 })
+
+/**
+ * Putting the original wording back threw the owner's away on the server and
+ * not in the editor, which opened on it again: one more Save and guests were
+ * being sent it after all.
+ */
+test('an email put back to the original opens on the original', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const shipped = { name: 'checkout_reminder', subject: 'Safe travels', body: 'As shipped', edited: false, fields: [] }
+  let kept = { ...shipped, subject: 'Mind the step', body: 'As I wrote it', edited: true }
+  await page.route('**/api/admin/email-templates', (route) => route.fulfill({ json: [kept] }))
+  await page.route('**/api/admin/email-templates/checkout_reminder', (route) => {
+    kept = shipped
+    return route.fulfill({ status: 204, body: '' })
+  })
+
+  await page.goto('/admin/email')
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await expect(page.getByLabel('Body')).toHaveValue('As I wrote it')
+  await page.getByRole('button', { name: 'Put the original back' }).click()
+  await page.getByRole('button', { name: 'Yes, put the original back' }).click()
+  await expect(page.getByText('Safe travels')).toBeVisible()
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await expect(page.getByLabel('Body')).toHaveValue('As shipped')
+  await expect(page.getByLabel('Subject')).toHaveValue('Safe travels')
+  await page.context().close()
+})

@@ -86,7 +86,9 @@ const titles: Record<string, string> = {
 function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
   const { refresh } = useConsole()
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState(copy)
+  // The message as it is kept, until something is typed over it.
+  const [typed, setDraft] = useState<Copy | null>(null)
+  const draft = typed ?? copy
   const saving = useSaving(refresh)
 
   // Preview state is separate from the save's, because looking at a message is
@@ -255,6 +257,10 @@ function Message({ copy, onChanged }: { copy: Copy; onChanged: () => void }) {
           onConfirm={() =>
             saving.run(async () => {
               await resetEmailCopy(draft.name)
+              // The thrown-away wording goes from here too, or the editor opens
+              // on it again and the next Save puts it back.
+              setDraft(null)
+              setPreview(null)
               setOpen(false)
               onChanged()
             })
