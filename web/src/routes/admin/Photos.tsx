@@ -29,7 +29,12 @@ export function Photos({
   onChange,
 }: {
   photos: Photo[]
-  onChange: (photos: Photo[]) => void
+  /**
+   * Given what to do to the list rather than a new list, so that it is done to
+   * the list as the owner of it has it. An upload can outlast this editor: the
+   * page or room is closed and opened again, and written in, while it goes up.
+   */
+  onChange: (change: (photos: Photo[]) => Photo[]) => void
 }) {
   const { refresh } = useConsole()
   const picker = useRef<HTMLInputElement>(null)
@@ -38,12 +43,12 @@ export function Photos({
   const [uploading, setUploading] = useState(0)
   const [error, setError] = useState<Error | null>(null)
 
-  // The list and the way to change it as they are when an upload ends, not when
-  // it began. Pictures off a phone take a while, and whatever was typed on the
-  // screen meanwhile would be put back to how it stood at the start.
-  const now = useRef({ photos, onChange })
+  // The way to change the list as it is when an upload ends, not when it began.
+  // Pictures off a phone take a while, and whatever was typed on the screen
+  // meanwhile would be put back to how it stood at the start.
+  const change = useRef(onChange)
   useEffect(() => {
-    now.current = { photos, onChange }
+    change.current = onChange
   })
 
   async function add(files: FileList | null) {
@@ -68,7 +73,7 @@ export function Photos({
       setUploading(0)
       // Whatever made it up is kept, so a failure halfway through six does not
       // discard the five that worked.
-      if (added.length) now.current.onChange([...now.current.photos, ...added])
+      if (added.length) change.current((now) => [...now, ...added])
       // Cleared so choosing the same file again still fires a change event.
       if (picker.current) picker.current.value = ''
     }
@@ -80,11 +85,11 @@ export function Photos({
     const next = [...photos]
     ;[next[from], next[to]] = [next[to], next[from]]
     moved(by < 0 ? earlier : later, to)
-    onChange(next)
+    onChange(() => next)
   }
 
   function set(index: number, photo: Photo) {
-    onChange(photos.map((p, i) => (i === index ? photo : p)))
+    onChange((now) => now.map((p, i) => (i === index ? photo : p)))
   }
 
   const missingAlt = photos.some((p) => !p.alt.trim())
@@ -128,7 +133,7 @@ export function Photos({
               <Button label={later} onClick={() => move(i, 1)}>
                 →
               </Button>
-              <Button onClick={() => onChange(photos.filter((_, j) => j !== i))}>
+              <Button onClick={() => onChange((now) => now.filter((_, j) => j !== i))}>
                 Remove this photograph
               </Button>
               {i === 0 && <span className="self-center text-xs text-neutral-500">shown first</span>}

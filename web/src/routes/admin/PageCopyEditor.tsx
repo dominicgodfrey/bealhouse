@@ -324,8 +324,8 @@ function Page({
 
           <Photos
             photos={draft.photos}
-            onChange={(photos) => {
-              setDraft({ ...draft, photos })
+            onChange={(change) => {
+              setDraft((d) => ({ ...d, photos: change(d.photos) }))
               saving.clear()
             }}
           />

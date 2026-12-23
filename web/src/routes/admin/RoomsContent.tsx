@@ -113,7 +113,13 @@ function RoomEditor({ room, onSaved }: { room: RoomContent; onSaved: () => void 
       </Field>
 
       <Beds draft={draft} set={set} />
-      <Photos photos={draft.photos} onChange={(photos) => set('photos', photos)} />
+      <Photos
+        photos={draft.photos}
+        onChange={(change) => {
+          setDraft((d) => ({ ...d, photos: change(d.photos) }))
+          saving.clear()
+        }}
+      />
 
       <Accessibility draft={draft} set={set} />
 

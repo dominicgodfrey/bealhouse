@@ -406,7 +406,8 @@ test('settings changed while they save are not called saved', async ({ browser, 
 /**
  * Pictures off a phone take a while to go up, and the words beside them are
  * what an owner writes meanwhile. The new picture was added to the page as it
- * stood when the upload began, which put all of that back.
+ * stood when the upload began, which put all of that back. Closing the page to
+ * look at another one, and coming back to it, makes no difference.
  */
 test('what is written while a photograph uploads is kept', async ({ browser, baseURL }) => {
   const page = await consolePage(browser, baseURL!)
@@ -438,6 +439,9 @@ test('what is written while a photograph uploads is kept', async ({ browser, bas
   await expect(page.getByRole('button', { name: 'Uploading 1…' })).toBeVisible()
   const words = page.getByLabel('Words')
   const described = page.getByLabel('Description of the photograph')
+  await page.getByRole('button', { name: /^About us/ }).click()
+  await expect(words).toHaveCount(0)
+  await page.getByRole('button', { name: /^About us/ }).click()
   await words.fill('A new paragraph')
   await described.fill('The porch in June')
 

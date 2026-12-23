@@ -134,7 +134,10 @@ function EventCard({
         />
       </Field>
 
-      <Photos photos={event.photos} onChange={(photos) => onChange({ ...event, photos })} />
+      <Photos
+        photos={event.photos}
+        onChange={(change) => onChange({ ...event, photos: change(event.photos) })}
+      />
 
       <label className="flex items-center gap-2 text-sm font-medium">
         <input
