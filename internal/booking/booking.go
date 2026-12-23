@@ -568,10 +568,9 @@ func (r Request) validate() error {
 		return ErrGuestNameRequired
 	}
 	// Deliberately not a full address check: the only test that means anything
-	// is whether the confirmation arrives, and that is step 5's job. This
-	// catches the empty box and the obvious typo.
+	// is whether the confirmation arrives. This refuses what never could.
 	email := strings.TrimSpace(r.Guest.Email)
-	if !strings.Contains(email, "@") || strings.HasPrefix(email, "@") || strings.HasSuffix(email, "@") {
+	if !Reachable(email) {
 		return ErrGuestEmailRequired
 	}
 	// Same standard as the email above: enough to catch the empty box and "n/a",

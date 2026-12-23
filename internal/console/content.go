@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"bealhouse/internal/availability"
+	"bealhouse/internal/booking"
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/email"
@@ -828,10 +829,8 @@ func (o *Ops) SubmitInquiry(ctx context.Context, in NewInquiry) error {
 	if name == "" {
 		return badf("please tell us your name")
 	}
-	// The same test booking uses, and for the same reason: the only check that
-	// means anything is whether a reply arrives, and this catches the empty box
-	// and the obvious typo.
-	if !strings.Contains(address, "@") || strings.HasPrefix(address, "@") || strings.HasSuffix(address, "@") {
+	// The booking's own test: an address no reply can go to is a message lost.
+	if !booking.Reachable(address) {
 		return badf("please leave an email address we can reply to")
 	}
 	if utf8.RuneCountInString(name) > inquiryNameLimit ||

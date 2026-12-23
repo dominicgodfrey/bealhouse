@@ -35,7 +35,25 @@ func NewStripe(secretKey string) *Stripe {
 // because there is nothing here to validate it against — that check belongs
 // where the booking is, and RecordCharge's Underpaid outcome is the backstop
 // under it.
+//
+// A guest's address Stripe will not take is left out and the payment opened
+// without it. Stripe's idea of an address is narrower than the world's, and the
+// inn's own confirmation is the letter that matters: the address is no reason
+// to leave somebody with a held room they cannot pay for.
 func (s *Stripe) CreateIntent(ctx context.Context, in payments.IntentRequest) (payments.Intent, error) {
+	intent, err := s.createIntent(ctx, in, "")
+	var refused *stripe.Error
+	if in.GuestEmail != "" && errors.As(err, &refused) && refused.Code == stripe.ErrorCodeEmailInvalid {
+		in.GuestEmail = ""
+		// Keys of their own, since Stripe refuses a known key whose parameters
+		// have changed.
+		return s.createIntent(ctx, in, ":no-email")
+	}
+	return intent, err
+}
+
+// createIntent makes one attempt. keySuffix is added to every idempotency key.
+func (s *Stripe) createIntent(ctx context.Context, in payments.IntentRequest, keySuffix string) (payments.Intent, error) {
 	params := &stripe.PaymentIntentCreateParams{
 		Amount:   stripe.Int64(in.AmountCents),
 		Currency: stripe.String(currency),
@@ -65,19 +83,19 @@ func (s *Stripe) CreateIntent(ctx context.Context, in payments.IntentRequest) (p
 	// whose parameters have changed. A partial payment moves what is still
 	// outstanding, and a stay in that state has to be payable rather than stuck
 	// behind a 400 for the next day.
-	params.SetIdempotencyKey(fmt.Sprintf("intent:%s:%d", in.BookingCode, in.AmountCents))
+	params.SetIdempotencyKey(fmt.Sprintf("intent:%s:%d", in.BookingCode, in.AmountCents) + keySuffix)
 
 	// A balance asked for by link after the T-7 charge was refused can be the
 	// same amount as the deposit — an even total splits evenly — and Stripe
 	// would answer a reused key with the deposit's intent, or refuse it outright
 	// for the changed parameters. Its own key keeps the two apart.
 	if in.Kind == payments.KindBalance {
-		params.SetIdempotencyKey(fmt.Sprintf("intent:balance:%s:%d", in.BookingCode, in.AmountCents))
+		params.SetIdempotencyKey(fmt.Sprintf("intent:balance:%s:%d", in.BookingCode, in.AmountCents) + keySuffix)
 	}
 	params.Context = ctx
 
 	if in.SaveCard {
-		customerID, err := s.customerFor(ctx, in)
+		customerID, err := s.customerFor(ctx, in, keySuffix)
 		if err != nil {
 			return payments.Intent{}, err
 		}
@@ -111,7 +129,7 @@ func (s *Stripe) CreateIntent(ctx context.Context, in payments.IntentRequest) (p
 		// emailing a link gets handed the payment built for the browser — one
 		// with wallets enabled and no MOTO on it, which is the decline this
 		// branch exists to avoid.
-		params.SetIdempotencyKey(fmt.Sprintf("intent:moto:%s:%d", in.BookingCode, in.AmountCents))
+		params.SetIdempotencyKey(fmt.Sprintf("intent:moto:%s:%d", in.BookingCode, in.AmountCents) + keySuffix)
 	}
 
 	intent, err := s.client.V1PaymentIntents.Create(ctx, params)
@@ -127,7 +145,7 @@ func (s *Stripe) CreateIntent(ctx context.Context, in payments.IntentRequest) (p
 // on bookings, and a returning guest getting a second customer record costs
 // nothing, while sharing one across bookings would mean a saved card outliving
 // the stay it was given for.
-func (s *Stripe) customerFor(ctx context.Context, in payments.IntentRequest) (string, error) {
+func (s *Stripe) customerFor(ctx context.Context, in payments.IntentRequest, keySuffix string) (string, error) {
 	params := &stripe.CustomerCreateParams{
 		Metadata: map[string]string{metadataBookingCode: in.BookingCode},
 	}
@@ -137,7 +155,7 @@ func (s *Stripe) customerFor(ctx context.Context, in payments.IntentRequest) (st
 	if in.GuestName != "" {
 		params.Name = stripe.String(in.GuestName)
 	}
-	params.SetIdempotencyKey("customer:" + in.BookingCode)
+	params.SetIdempotencyKey("customer:" + in.BookingCode + keySuffix)
 	params.Context = ctx
 
 	customer, err := s.client.V1Customers.Create(ctx, params)
