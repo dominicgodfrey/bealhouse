@@ -249,6 +249,8 @@ func (o *Ops) Bookings(ctx context.Context, f BookingFilter) ([]Stay, error) {
 		Status:      f.Status,
 		RoomID:      f.RoomID,
 		Query:       strings.TrimSpace(f.Query),
+		CodeTyped:   booking.CodeAsTyped(f.Query),
+		PhoneDigits: phoneDigits(f.Query),
 		OnlyFlagged: f.OnlyFlagged,
 		RowLimit:    int32(limit),
 	})

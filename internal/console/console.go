@@ -36,6 +36,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -307,4 +308,28 @@ func fitsColumn(n int64) bool { return n >= math.MinInt32 && n <= math.MaxInt32 
 func noSuchRoom(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23503" && strings.Contains(pg.ConstraintName, "room_id")
+}
+
+// phoneDigits is the telephone number somebody typed into a search box, as the
+// digits to look for, or "" when what they typed is not one.
+//
+// People write a number down one way and say it another, so only the digits are
+// compared, and only the last ten of them: a caller's number arrives with a
+// country code that was not saved. Seven at least, which is a local number, so
+// a stray digit does not match half the book; and nothing with a letter or an @
+// in it, which is somebody's email address.
+func phoneDigits(s string) string {
+	var digits []rune
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			digits = append(digits, r)
+		case unicode.IsLetter(r) || r == '@' || r == '_':
+			return ""
+		}
+	}
+	if len(digits) < 7 {
+		return ""
+	}
+	return string(digits[max(0, len(digits)-10):])
 }

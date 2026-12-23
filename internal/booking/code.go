@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -48,6 +49,22 @@ func newCode() (string, error) {
 		buf[i] = codeAlphabet[int(b)%len(codeAlphabet)]
 	}
 	return codePrefix + string(buf), nil
+}
+
+// CodeAsTyped is the booking code somebody means by what they typed or read
+// out: any case, and with or without the BH- or the dash in it. Anything that
+// does not have the length of a code comes back in capitals and otherwise
+// untouched, which names no booking.
+func CodeAsTyped(s string) string {
+	typed := strings.ToUpper(strings.TrimSpace(s))
+	bare := strings.NewReplacer("-", "", " ", "").Replace(typed)
+	if marks := strings.TrimSuffix(codePrefix, "-"); len(bare) == len(marks)+codeLength {
+		bare = strings.TrimPrefix(bare, marks)
+	}
+	if len(bare) != codeLength {
+		return typed
+	}
+	return codePrefix + bare
 }
 
 // isDuplicateCode reports a unique-violation, which for this insert can only be

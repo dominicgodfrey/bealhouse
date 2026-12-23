@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"bealhouse/internal/booking"
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/stay"
@@ -59,11 +60,13 @@ func (o *Ops) Guests(ctx context.Context, in GuestSearch) ([]GuestCard, error) {
 	}
 
 	rows, err := o.q.SearchGuests(ctx, db.SearchGuestsParams{
-		Query:    strings.TrimSpace(in.Query),
-		RoomID:   in.RoomID,
-		FromDate: from,
-		ToDate:   to,
-		RowLimit: int32(limit),
+		Query:       strings.TrimSpace(in.Query),
+		CodeTyped:   booking.CodeAsTyped(in.Query),
+		PhoneDigits: phoneDigits(in.Query),
+		RoomID:      in.RoomID,
+		FromDate:    from,
+		ToDate:      to,
+		RowLimit:    int32(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("console: searching guests: %w", err)

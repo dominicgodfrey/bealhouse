@@ -103,14 +103,19 @@ WHERE (sqlc.narg(from_date)::date IS NULL OR b.checkout >  sqlc.narg(from_date):
   AND (sqlc.arg(room_id)::bigint = 0       OR EXISTS (
         SELECT 1 FROM booking_rooms br
         WHERE br.booking_id = b.id AND br.room_id = sqlc.arg(room_id)::bigint))
-  -- A booking code is typed in uppercase and searched for whole; a name or an
-  -- email is typed in fragments. Both go through the same box, so both are
-  -- matched.
+  -- A booking code is searched for whole; a name or an email is typed in
+  -- fragments; a telephone number is compared by its digits, however either
+  -- side is punctuated. All go through the same box, so all are matched. The
+  -- code and the digits are what the caller read out of it (code_typed,
+  -- phone_digits).
   AND (sqlc.arg(query)::text = ''
-       OR b.code  = upper(sqlc.arg(query)::text)
+       OR b.code = sqlc.arg(code_typed)::text
        OR coalesce(b.guest_name, g.name)::text  ILIKE '%' || sqlc.arg(query)::text || '%'
        OR g.email ILIKE '%' || sqlc.arg(query)::text || '%'
-       OR coalesce(b.guest_phone, g.phone)::text ILIKE '%' || sqlc.arg(query)::text || '%')
+       OR coalesce(b.guest_phone, g.phone)::text ILIKE '%' || sqlc.arg(query)::text || '%'
+       OR (sqlc.arg(phone_digits)::text <> ''
+           AND regexp_replace(coalesce(b.guest_phone, g.phone), '\D', '', 'g')
+               LIKE '%' || sqlc.arg(phone_digits)::text || '%'))
   -- Failed charges first when asked for, because that is the one filter the
   -- owner reaches for to act rather than to look. Confirmed only, the same as
   -- CountFlaggedBookings: a stay cancelled after its card was refused keeps the
@@ -278,8 +283,11 @@ WHERE (sqlc.arg(query)::text = ''
        OR g.name  ILIKE '%' || sqlc.arg(query)::text || '%'
        OR g.email ILIKE '%' || sqlc.arg(query)::text || '%'
        OR g.phone ILIKE '%' || sqlc.arg(query)::text || '%'
+       OR (sqlc.arg(phone_digits)::text <> ''
+           AND regexp_replace(g.phone, '\D', '', 'g')
+               LIKE '%' || sqlc.arg(phone_digits)::text || '%')
        OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.code = upper(sqlc.arg(query)::text)))
+                  WHERE c.guest_id = g.id AND c.code = sqlc.arg(code_typed)::text))
   AND (sqlc.arg(room_id)::bigint = 0
        OR EXISTS (SELECT 1 FROM bookings c
                   JOIN booking_rooms br ON br.booking_id = c.id

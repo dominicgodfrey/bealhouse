@@ -1402,27 +1402,32 @@ WHERE ($1::date IS NULL OR b.checkout >  $1::date)
   AND ($4::bigint = 0       OR EXISTS (
         SELECT 1 FROM booking_rooms br
         WHERE br.booking_id = b.id AND br.room_id = $4::bigint))
-  -- A booking code is typed in uppercase and searched for whole; a name or an
-  -- email is typed in fragments. Both go through the same box, so both are
-  -- matched.
+  -- A booking code is searched for whole; a name or an email is typed in
+  -- fragments; a telephone number is compared by its digits, however either
+  -- side is punctuated. All go through the same box, so all are matched. The
+  -- code and the digits are what the caller read out of it (code_typed,
+  -- phone_digits).
   AND ($5::text = ''
-       OR b.code  = upper($5::text)
+       OR b.code = $6::text
        OR coalesce(b.guest_name, g.name)::text  ILIKE '%' || $5::text || '%'
        OR g.email ILIKE '%' || $5::text || '%'
-       OR coalesce(b.guest_phone, g.phone)::text ILIKE '%' || $5::text || '%')
+       OR coalesce(b.guest_phone, g.phone)::text ILIKE '%' || $5::text || '%'
+       OR ($7::text <> ''
+           AND regexp_replace(coalesce(b.guest_phone, g.phone), '\D', '', 'g')
+               LIKE '%' || $7::text || '%'))
   -- Failed charges first when asked for, because that is the one filter the
   -- owner reaches for to act rather than to look. Confirmed only, the same as
   -- CountFlaggedBookings: a stay cancelled after its card was refused keeps the
   -- timestamp but owes nothing, and the badge that links here must not count
   -- one list while this shows another (P3-OWNER-1).
-  AND (NOT $6::boolean
+  AND (NOT $8::boolean
        OR (b.balance_charge_failed_at IS NOT NULL AND b.status = 'confirmed'))
 ORDER BY
-  b.checkout < $7::date,
-  CASE WHEN b.checkout >= $7::date THEN b.checkin END,
+  b.checkout < $9::date,
+  CASE WHEN b.checkout >= $9::date THEN b.checkin END,
   b.checkin DESC,
   b.code
-LIMIT $8::int
+LIMIT $10::int
 `
 
 type SearchBookingsParams struct {
@@ -1431,6 +1436,8 @@ type SearchBookingsParams struct {
 	Status      string
 	RoomID      int64
 	Query       string
+	CodeTyped   string
+	PhoneDigits string
 	OnlyFlagged bool
 	FirstDay    pgtype.Date
 	RowLimit    int32
@@ -1479,6 +1486,8 @@ func (q *Queries) SearchBookings(ctx context.Context, arg SearchBookingsParams) 
 		arg.Status,
 		arg.RoomID,
 		arg.Query,
+		arg.CodeTyped,
+		arg.PhoneDigits,
 		arg.OnlyFlagged,
 		arg.FirstDay,
 		arg.RowLimit,
@@ -1537,31 +1546,36 @@ WHERE ($1::text = ''
        OR g.name  ILIKE '%' || $1::text || '%'
        OR g.email ILIKE '%' || $1::text || '%'
        OR g.phone ILIKE '%' || $1::text || '%'
+       OR ($2::text <> ''
+           AND regexp_replace(g.phone, '\D', '', 'g')
+               LIKE '%' || $2::text || '%')
        OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.code = upper($1::text)))
-  AND ($2::bigint = 0
+                  WHERE c.guest_id = g.id AND c.code = $3::text))
+  AND ($4::bigint = 0
        OR EXISTS (SELECT 1 FROM bookings c
                   JOIN booking_rooms br ON br.booking_id = c.id
-                  WHERE c.guest_id = g.id AND br.room_id = $2::bigint))
+                  WHERE c.guest_id = g.id AND br.room_id = $4::bigint))
   -- One stay has to touch the window, the same overlap SearchBookings uses.
   -- Two separate tests matched any guest with one stay before the window and
   -- another after it (P7-DB-2).
-  AND (($3::date IS NULL AND $4::date IS NULL)
+  AND (($5::date IS NULL AND $6::date IS NULL)
        OR EXISTS (SELECT 1 FROM bookings c
                   WHERE c.guest_id = g.id
-                    AND ($3::date IS NULL OR c.checkout > $3::date)
-                    AND ($4::date   IS NULL OR c.checkin <= $4::date)))
+                    AND ($5::date IS NULL OR c.checkout > $5::date)
+                    AND ($6::date   IS NULL OR c.checkin <= $6::date)))
 GROUP BY g.id
 ORDER BY max(b.checkout) DESC NULLS LAST, g.name, g.id
-LIMIT $5::int
+LIMIT $7::int
 `
 
 type SearchGuestsParams struct {
-	Query    string
-	RoomID   int64
-	FromDate pgtype.Date
-	ToDate   pgtype.Date
-	RowLimit int32
+	Query       string
+	PhoneDigits string
+	CodeTyped   string
+	RoomID      int64
+	FromDate    pgtype.Date
+	ToDate      pgtype.Date
+	RowLimit    int32
 }
 
 type SearchGuestsRow struct {
@@ -1593,6 +1607,8 @@ type SearchGuestsRow struct {
 func (q *Queries) SearchGuests(ctx context.Context, arg SearchGuestsParams) ([]SearchGuestsRow, error) {
 	rows, err := q.db.Query(ctx, searchGuests,
 		arg.Query,
+		arg.PhoneDigits,
+		arg.CodeTyped,
 		arg.RoomID,
 		arg.FromDate,
 		arg.ToDate,
