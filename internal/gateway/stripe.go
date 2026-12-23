@@ -43,13 +43,21 @@ func NewStripe(secretKey string) *Stripe {
 func (s *Stripe) CreateIntent(ctx context.Context, in payments.IntentRequest) (payments.Intent, error) {
 	intent, err := s.createIntent(ctx, in, "")
 	var refused *stripe.Error
-	if in.GuestEmail != "" && errors.As(err, &refused) && refused.Code == stripe.ErrorCodeEmailInvalid {
+	if in.GuestEmail != "" && errors.As(err, &refused) && refusedTheAddress(refused) {
 		in.GuestEmail = ""
 		// Keys of their own, since Stripe refuses a known key whose parameters
 		// have changed.
 		return s.createIntent(ctx, in, ":no-email")
 	}
 	return intent, err
+}
+
+// refusedTheAddress reports that Stripe would not take the guest's address. By
+// the field it names as well as by the code, since the code is not promised for
+// every field that holds one.
+func refusedTheAddress(err *stripe.Error) bool {
+	return err.Code == stripe.ErrorCodeEmailInvalid ||
+		err.Type == stripe.ErrorTypeInvalidRequest && (err.Param == "email" || err.Param == "receipt_email")
 }
 
 // createIntent makes one attempt. keySuffix is added to every idempotency key.

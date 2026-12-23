@@ -13,17 +13,31 @@ import (
 
 // A real address Stripe turns away ("jörg@example.de") is no reason to leave a
 // guest with a held room they cannot pay for. The payment is opened without it.
+// Whether Stripe names the reason with a code or only with the field.
 func TestAnAddressStripeRefusesDoesNotStopThePayment(t *testing.T) {
+	for name, refusal := range map[string]string{
+		"with a code":     `"code":"email_invalid",`,
+		"with none given": "",
+	} {
+		t.Run(name, func(t *testing.T) { opensWithoutTheAddress(t, refusal) })
+	}
+}
+
+func opensWithoutTheAddress(t *testing.T, code string) {
 	var keys []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		keys = append(keys, r.Header.Get("Idempotency-Key"))
 		_ = r.ParseForm()
+		field := "email"
+		if r.URL.Path != "/v1/customers" {
+			field = "receipt_email"
+		}
 		switch {
-		case r.PostForm.Get("email") != "" || r.PostForm.Get("receipt_email") != "":
+		case r.PostForm.Get(field) != "":
 			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":{"type":"invalid_request_error","code":"email_invalid",
-				"message":"Invalid email address: jörg@example.de","param":"email"}}`))
+			_, _ = w.Write([]byte(`{"error":{"type":"invalid_request_error",` + code + `
+				"message":"Invalid email address: jörg@example.de","param":"` + field + `"}}`))
 		case r.URL.Path == "/v1/customers":
 			_, _ = w.Write([]byte(`{"id":"cus_x","object":"customer"}`))
 		default:
