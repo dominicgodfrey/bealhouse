@@ -12,6 +12,7 @@ import {
   Card,
   ConfirmButton,
   Empty,
+  Fields,
   Money,
   Screen,
   Section,
@@ -144,12 +145,15 @@ function Notes({
     <Section title="Notes" note="Only you and the other phone can see these.">
       <Card>
         {error && <ErrorNote error={error} />}
-        <Textarea
-          rows={3}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="Prefers the back of the house. Allergic to feather pillows."
-        />
+        {/* Shut while it saves: the box is emptied when the answer comes. */}
+        <Fields busy={working}>
+          <Textarea
+            rows={3}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Prefers the back of the house. Allergic to feather pillows."
+          />
+        </Fields>
         <Button kind="primary" onClick={submit} disabled={working || !body.trim()}>
           {working ? 'Saving…' : 'Add a note'}
         </Button>

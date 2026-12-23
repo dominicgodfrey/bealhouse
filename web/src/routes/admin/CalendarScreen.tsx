@@ -29,6 +29,7 @@ import {
   Button,
   Card,
   Field,
+  Fields,
   Input,
   Saved,
   Screen,
@@ -343,51 +344,53 @@ function Blocks({
           {error && <ErrorNote error={error} />}
           {outcome && <BlockAllOutcome outcome={outcome} />}
 
-          <Field label="Room">
-            <Select
-              value={form.roomId}
-              onChange={(e) => {
-                setForm((f) => ({ ...f, roomId: Number(e.target.value) }))
-                setOutcome(null)
-              }}
-            >
-              <option value={0}>Choose a room…</option>
-              <option value={ALL_ROOMS}>Every room</option>
-              {rooms.map((room) => (
-                <option key={room.id} value={room.id}>
-                  {room.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <Fields busy={working}>
+            <Field label="Room">
+              <Select
+                value={form.roomId}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, roomId: Number(e.target.value) }))
+                  setOutcome(null)
+                }}
+              >
+                <option value={0}>Choose a room…</option>
+                <option value={ALL_ROOMS}>Every room</option>
+                {rooms.map((room) => (
+                  <option key={room.id} value={room.id}>
+                    {room.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="First night blocked">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="First night blocked">
+                <Input
+                  type="date"
+                  // So the phone's own calendar does not offer last March for next
+                  // March: a block in the past takes nothing off sale.
+                  min={today()}
+                  value={form.from}
+                  onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))}
+                />
+              </Field>
+              <Field label="Back on sale" hint="The morning it frees up, not the last night.">
+                <Input
+                  type="date"
+                  min={addDays(today(), 1)}
+                  value={form.to}
+                  onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))}
+                />
+              </Field>
+            </div>
+
+            <Field label="Why?" hint="Shown only here. Maintenance, family, a private let.">
               <Input
-                type="date"
-                // So the phone's own calendar does not offer last March for next
-                // March: a block in the past takes nothing off sale.
-                min={today()}
-                value={form.from}
-                onChange={(e) => setForm((f) => ({ ...f, from: e.target.value }))}
+                value={form.reason}
+                onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
               />
             </Field>
-            <Field label="Back on sale" hint="The morning it frees up, not the last night.">
-              <Input
-                type="date"
-                min={addDays(today(), 1)}
-                value={form.to}
-                onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))}
-              />
-            </Field>
-          </div>
-
-          <Field label="Why?" hint="Shown only here. Maintenance, family, a private let.">
-            <Input
-              value={form.reason}
-              onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
-            />
-          </Field>
+          </Fields>
 
           <p className="text-sm text-neutral-600">
             {span >= 1

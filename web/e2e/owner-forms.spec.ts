@@ -453,6 +453,42 @@ test('what is written while a photograph uploads is kept', async ({ browser, bas
 })
 
 /**
+ * The box a note is written in is emptied when the note has been saved, so what
+ * is typed into it on the way would be emptied with it.
+ */
+test('a note cannot be written over while it saves', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const saving = held()
+  const notes: { id: number; body: string; at: string }[] = []
+  await page.route('**/api/admin/guests/7', (route) =>
+    route.fulfill({
+      json: {
+        guest: { id: 7, name: 'E2E Guest', email: 'guest@example.test', stays: 0, lifetimeCents: 0, notes: 0 },
+        bookings: [],
+        notes,
+      },
+    }),
+  )
+  await page.route('**/api/admin/guests/7/notes', async (route) => {
+    await saving.released
+    notes.push({ id: 1, body: route.request().postDataJSON().body, at: '2026-10-05T16:00:00Z' })
+    await route.fulfill({ status: 201, json: notes[0] })
+  })
+
+  await page.goto('/admin/guests/7')
+  const box = page.getByRole('textbox')
+  await box.fill('Feather pillows')
+  await page.getByRole('button', { name: 'Add a note' }).click()
+  await expect(box).toBeDisabled()
+
+  saving.release()
+  await expect(page.getByRole('paragraph').filter({ hasText: 'Feather pillows' })).toBeVisible()
+  await expect(box).toBeEnabled()
+  await expect(box).toHaveValue('')
+  await page.context().close()
+})
+
+/**
  * The sentence for a lost connection says to try again, and a console on a
  * phone's home screen has no address bar to do it with: every screen that could
  * not load offers it, the gate in front of them included.
