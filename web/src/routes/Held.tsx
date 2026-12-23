@@ -79,11 +79,13 @@ export function Held() {
   const held = settled.booking ?? booking.data
   const room = held.rooms[0]
   const awaitingWebhook = returning && awaitingMoney(held)
-  // Still pending, but past its expiry: the sweeper marks it expired within
-  // the minute, and the pay page can then only refuse.
+  // Still pending, with its hold past its expiry or gone altogether. Only a
+  // hold holds the room: one whose payment was opened leaves the booking
+  // pending for the grace after it (payment_grace_minutes), and the answer then
+  // carries no expiry at all. That is a hold that has run out, not one without
+  // a countdown.
   const remaining = secondsUntil(held.holdExpiresAt)
-  const lapsed =
-    held.status === 'pending' && !awaitingWebhook && !!held.holdExpiresAt && remaining <= 0
+  const lapsed = held.status === 'pending' && !awaitingWebhook && remaining <= 0
 
   return (
     <Layout title="Your booking">
@@ -276,18 +278,16 @@ function usePollUntilSettled(code: string, active: boolean) {
  * who leaves the tab open and comes back sees the truth instead of a timer that
  * paused with them.
  *
- * Once it reaches nothing the pay button goes. The sweeper marks the booking
- * expired within the minute, after which the pay page can only refuse, and a
- * guest pressing "Pay" beside "this hold has run out" was sent there and then
- * back here to find the way on (WALK-2). The way on is the expired page's own:
- * the same stay, asked about again.
+ * Once it reaches nothing the pay button goes, and it stays gone when the hold
+ * itself has been swept away and there is no expiry left to count to. The room
+ * is back on sale, so the pay page may only refuse, and a guest pressing "Pay"
+ * was sent there and then back here, round and round (WALK-2). The way on is
+ * the expired page's own: the same stay, asked about again.
  */
 function HoldAndPay({ held, remaining }: { held: Booking; remaining: number }) {
-  const expiresAt = held.holdExpiresAt
-
   // An alert, so the moment it runs out is read out; the ticking countdown is
   // deliberately not (A11Y-9).
-  if (expiresAt && remaining <= 0) {
+  if (remaining <= 0) {
     return (
       <>
         <p
@@ -305,7 +305,7 @@ function HoldAndPay({ held, remaining }: { held: Booking; remaining: number }) {
 
   return (
     <>
-      {expiresAt && <Countdown remaining={remaining} />}
+      <Countdown remaining={remaining} />
       {/* The amount on the button: the panel below says it too, but under
           the fold on a phone, and this is the press that spends. */}
       <Link to={`/bookings/${held.code}/pay`} className={buttonPrimary}>
