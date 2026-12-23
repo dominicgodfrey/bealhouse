@@ -98,7 +98,12 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
             setDone(what)
             onChanged()
           }}
-          onCancel={() => setEditing(null)}
+          onCancel={() => {
+            setEditing(null)
+            // The way out after a save or a delete whose answer was lost too,
+            // and then it may well have happened.
+            onChanged()
+          }}
         />
       ) : (
         <>

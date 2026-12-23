@@ -289,3 +289,39 @@ test('a season that changes no night is not said to be on the site', async ({ br
   await expect(page.getByText(/its prices are on the site/)).toHaveCount(0)
   await page.context().close()
 })
+
+/**
+ * A season saved, or deleted, with the answer lost on the way. The screen says
+ * it could not reach the inn, the owner presses Cancel, and the list showed what
+ * was there before: the old price, or the season that had gone.
+ */
+test('the season list is asked for again after a save whose answer was lost', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  let board = rateBoard(20000)
+  await page.route('**/api/admin/rates', (route) => route.fulfill({ json: board }))
+  await page.route('**/api/admin/rates/seasons', async (route) => {
+    board = rateBoard(25000)
+    await route.abort('connectionreset')
+  })
+  await page.route('**/api/admin/rates/seasons/41', async (route) => {
+    board = { ...board, seasons: [] }
+    await route.abort('connectionreset')
+  })
+
+  await page.goto('/admin/rates')
+  await expect(page.getByText('$200.00')).toBeVisible()
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Blue Room').fill('250')
+  await page.getByRole('button', { name: 'Save and put on the site' }).click()
+  await expect(page.getByRole('alert')).toContainText('We could not reach the inn just now')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByText('$250.00')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByRole('button', { name: 'Delete this season' }).click()
+  await page.getByRole('button', { name: 'Delete E2E Season' }).click()
+  await expect(page.getByRole('alert')).toContainText('We could not reach the inn just now')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByText('E2E Season')).toHaveCount(0)
+  await page.context().close()
+})
