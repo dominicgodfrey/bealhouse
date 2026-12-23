@@ -233,7 +233,8 @@ func Refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 // One payment the processor will not refund — it is disputed, or given back
 // already — does not hold up the others: each slice is sent and recorded on its
 // own, and what failed is returned at the end for the runner to try again. The
-// guest is told only once nothing is left unsent.
+// guest is told only once nothing is left unsent. What was refused because the
+// money has gone back by hand is cut to what is left first (cutRefund).
 func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request string, targetCents int64, from string, announce bool) error {
 	parts, short, err := planRefund(ctx, beginner, code, request, targetCents, from)
 	if err != nil {
@@ -274,6 +275,15 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 		}
 		slog.Info("refunded", "booking", code,
 			"amount_cents", part.AmountCents, "refund", refundID)
+	}
+	if len(failures) > 0 {
+		cut, err := cutRefund(ctx, beginner, code, request, announce)
+		if err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		if cut {
+			return refund(ctx, beginner, gw, code, request, targetCents, from, announce)
+		}
 	}
 	return errors.Join(failures...)
 }
@@ -457,41 +467,141 @@ func planRefund(ctx context.Context, beginner Beginner, code, request string, ta
 		return nil, 0, err
 	}
 
-	plans, err := q.ListRefundPlans(ctx, db.ListRefundPlansParams{
-		JobKind: RefundJobKind, Code: found.Code, Unnamed: legacyRequest,
-	})
+	plans, err := refundPlans(ctx, q, found.Code)
 	if err != nil {
-		return nil, 0, fmt.Errorf("payments: reading the refunds under way for %s: %w", code, err)
+		return nil, 0, err
 	}
 	for _, p := range plans {
-		var slices []collected
-		if err := json.Unmarshal(p.Slices, &slices); err != nil {
-			return nil, 0, fmt.Errorf("payments: reading how refund %s of %s was divided: %w", p.Request, code, err)
+		unsent := l.unsent(p.request, p.slices)
+		if p.request == request {
+			return unsent, 0, nil
 		}
-		if p.Request == request {
-			return l.unsent(request, slices), 0, nil
-		}
-		for _, s := range l.unsent(p.Request, slices) {
-			l.refunds = append(l.refunds, refunded{AmountCents: s.AmountCents, From: s.StripeID, Request: p.Request})
+		for _, s := range unsent {
+			l.refunds = append(l.refunds, refunded{AmountCents: s.AmountCents, From: s.StripeID, Request: p.request})
 		}
 	}
 
 	parts, short = l.allocate(request, targetCents, from)
-
-	// An empty list and not null: nothing left to send is a plan too.
-	kept, err := json.Marshal(append([]collected{}, parts...))
-	if err != nil {
-		return nil, 0, fmt.Errorf("payments: planning the refund for %s: %w", code, err)
-	}
-	if err := q.PlanRefund(ctx, db.PlanRefundParams{
-		Slices: kept, JobKind: RefundJobKind, Code: found.Code, Unnamed: legacyRequest, Request: request,
-	}); err != nil {
-		return nil, 0, fmt.Errorf("payments: planning the refund for %s: %w", code, err)
+	if err := keepPlan(ctx, q, found.Code, request, parts); err != nil {
+		return nil, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, 0, fmt.Errorf("payments: planning the refund for %s: %w", code, err)
 	}
 	return parts, short, nil
+}
+
+// cutRefund makes the slices a request could not send no bigger than what the
+// ledger says their payments have left, and reports whether that changed any.
+//
+// The plan is made once, but money can be given back by hand in the processor's
+// dashboard, which the site hears of only afterwards. A slice planned over that
+// money would be refused for ever, and none of it sent. It cannot have gone
+// through already, or the two would not both have fitted on the payment. So what
+// is left is sent in its place, and with what went back by hand that is the
+// figure the guest was told.
+//
+// Asked only once the processor has said no: a slice that did go through, lost
+// its answer and came back from the bank since is still answered with its own
+// refund, and written down.
+func cutRefund(ctx context.Context, beginner Beginner, code, request string, announce bool) (cut bool, err error) {
+	tx, err := beginner.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("payments: cutting the refund for %s: %w", code, err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	q := db.New(tx)
+
+	found, err := lockedBooking(ctx, q, code)
+	if err != nil {
+		return false, err
+	}
+	l, err := readLedger(ctx, q, found.ID)
+	if err != nil {
+		return false, err
+	}
+	plans, err := refundPlans(ctx, q, found.Code)
+	if err != nil {
+		return false, err
+	}
+
+	has := map[string]int64{}
+	for _, c := range l.left() {
+		has[c.StripeID] = max(c.AmountCents, 0)
+	}
+	var parts []collected
+	for _, p := range plans {
+		if p.request != request {
+			continue
+		}
+		for _, s := range l.unsent(request, p.slices) {
+			fits := min(s.AmountCents, has[s.StripeID])
+			cut = cut || fits < s.AmountCents
+			if fits > 0 {
+				parts = append(parts, collected{StripeID: s.StripeID, AmountCents: fits})
+			}
+		}
+	}
+	if !cut {
+		return false, nil
+	}
+	if err := keepPlan(ctx, q, found.Code, request, parts); err != nil {
+		return false, err
+	}
+	// Nothing left to send after all, so what has gone was the whole of it, and
+	// no last slice will be recorded to tell the guest so.
+	if len(parts) == 0 && announce {
+		if err := refundSentMail(ctx, q, found, request); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("payments: cutting the refund for %s: %w", code, err)
+	}
+	slog.Warn("part of a refund had already been given back by hand; sending what is left",
+		"booking", code, "request", request)
+	return true, nil
+}
+
+// refundPlan is how one request under way was divided.
+type refundPlan struct {
+	request string
+	slices  []collected
+}
+
+// refundPlans is every refund of a booking that has been divided and not
+// finished, oldest first.
+func refundPlans(ctx context.Context, q *db.Queries, code string) ([]refundPlan, error) {
+	rows, err := q.ListRefundPlans(ctx, db.ListRefundPlansParams{
+		JobKind: RefundJobKind, Code: code, Unnamed: legacyRequest,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("payments: reading the refunds under way for %s: %w", code, err)
+	}
+	out := make([]refundPlan, len(rows))
+	for i, r := range rows {
+		out[i].request = r.Request
+		if err := json.Unmarshal(r.Slices, &out[i].slices); err != nil {
+			return nil, fmt.Errorf("payments: reading how refund %s of %s was divided: %w", r.Request, code, err)
+		}
+	}
+	return out, nil
+}
+
+// keepPlan writes how a request is divided on its own job.
+func keepPlan(ctx context.Context, q *db.Queries, code, request string, parts []collected) error {
+	// An empty list and not null: nothing left to send is a plan too.
+	kept, err := json.Marshal(append([]collected{}, parts...))
+	if err != nil {
+		return fmt.Errorf("payments: planning the refund for %s: %w", code, err)
+	}
+	if err := q.PlanRefund(ctx, db.PlanRefundParams{
+		Slices: kept, JobKind: RefundJobKind, Code: code, Unnamed: legacyRequest, Request: request,
+	}); err != nil {
+		return fmt.Errorf("payments: planning the refund for %s: %w", code, err)
+	}
+	return nil
 }
 
 // readLedger reads the ledger for a booking.

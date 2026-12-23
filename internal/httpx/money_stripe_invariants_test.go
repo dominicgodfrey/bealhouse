@@ -91,7 +91,7 @@ type tillPayment struct {
 
 type tillRefund struct {
 	ID, Payment, Code string
-	Request           string
+	Request           string // empty for one made by hand in Stripe's dashboard
 	Cents             int64
 	State             string // sent, arrived, failed
 }
@@ -238,6 +238,7 @@ const (
 	evPaid     = "payment_intent.succeeded"
 	evRefused  = "payment_intent.payment_failed"
 	evReturned = "refund.failed"
+	evByHand   = "refund.created" // sent for every refund, and news only for one made by hand
 )
 
 func (s *standIn) newPayment(code, kind string, cents int64) *tillPayment {
@@ -354,6 +355,38 @@ func (s *standIn) Refund(_ context.Context, in payments.RefundRequest) (string, 
 	})
 }
 
+// giveByHand is somebody at the inn giving money back in Stripe's dashboard,
+// which knows nothing of bookings.
+func (s *standIn) giveByHand(p *tillPayment, cents int64) {
+	p.Returned += cents
+	r := tillRefund{ID: fmt.Sprintf("re_%s_%d", p.Code, len(s.refunds)+1), Payment: p.ID, Code: p.Code, Cents: cents, State: "sent"}
+	s.refunds = append(s.refunds, r)
+	s.send(evByHand, r.Code, r.ID, r.object("pending"))
+}
+
+// everByHand is all that has gone back on a booking that way.
+func (s *standIn) everByHand(code string) (sum int64) {
+	for _, r := range s.refunds {
+		if r.Code == code && r.Request == "" {
+			sum += r.Cents
+		}
+	}
+	return sum
+}
+
+// object is a refund as Stripe describes it: with its booking only when the
+// site asked for it.
+func (r tillRefund) object(status string) map[string]any {
+	o := map[string]any{
+		"id": r.ID, "object": "refund", "amount": r.Cents, "currency": "usd", "status": status,
+		"payment_intent": r.Payment, "metadata": map[string]string{},
+	}
+	if r.Request != "" {
+		o["metadata"] = map[string]string{"booking_code": r.Code}
+	}
+	return o
+}
+
 // bank is a refund reaching the guest's card, or coming back.
 func (s *standIn) bank(r *tillRefund, arrives bool) {
 	if arrives {
@@ -362,11 +395,7 @@ func (s *standIn) bank(r *tillRefund, arrives bool) {
 	}
 	r.State = "failed"
 	s.payment(r.Payment).Returned -= r.Cents
-	s.send(evReturned, r.Code, r.ID, map[string]any{
-		"id": r.ID, "object": "refund", "amount": r.Cents, "currency": "usd", "status": "failed",
-		"failure_reason": "expired_or_canceled_card", "payment_intent": r.Payment,
-		"metadata": map[string]string{"booking_code": r.Code},
-	})
+	s.send(evReturned, r.Code, r.ID, r.object("failed"))
 }
 
 // dayPasses lapses the idempotency keys and ages what is undelivered.

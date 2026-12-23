@@ -85,3 +85,64 @@ func TestARefundHeldUpKeepsItsShare(t *testing.T) {
 		t.Errorf("sent %d from the balance, want the second refund's 5000", from[balance.ID])
 	}
 }
+
+// The inn gives money back in Stripe's dashboard and cancels the stay before the
+// site has heard of it. The refund is divided as if that money were still there,
+// and Stripe refuses the part it no longer covers. Once the site hears, it has
+// to send what is left of it, and not ask for the same impossible sum for ever.
+func TestARefundPlannedBeforeADashboardRefundWasHeardOfSendsWhatIsLeft(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		by   func(deposit int64) int64
+	}{
+		{"part of the payment", func(int64) int64 { return 5000 }},
+		{"all of the payment", func(deposit int64) int64 { return deposit }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run := newChaosRun(t)
+			made, deposit, _ := paidInFull(run)
+			byHand := c.by(deposit.Received)
+			run.sim.dashboardRefund(deposit.ID, byHand)
+			unheard := run.sim.take()
+
+			cancelled := cancelNow(run, made.Code)
+			_ = run.runRefunds(made.Code, 1)
+			run.deliverAll(unheard)
+
+			if err := retryRefunds(run, made.Code); err != nil {
+				t.Errorf("the refund is stuck: %v", err)
+			}
+			if _, from := sentBack(run, made.Code); from[deposit.ID] != deposit.Received {
+				t.Errorf("%d of the %d deposit has gone back", from[deposit.ID], deposit.Received)
+			}
+			run.drain()
+			if got := run.read(made.Code); got.RefundedNet != cancelled.RefundCents {
+				t.Errorf("the guest was told %d and has had %d back in all", cancelled.RefundCents, got.RefundedNet)
+			}
+		})
+	}
+}
+
+// The same, for a refund the guest hears of only once it has all gone: part of
+// it went, and the rest turns out to have been given back by hand. What went is
+// then the whole of it, and the guest is told that, once.
+func TestARefundCutShortIsStillAnnounced(t *testing.T) {
+	run := newChaosRun(t)
+	made, deposit, _ := paidInFull(run)
+	run.sim.dashboardRefund(deposit.ID, deposit.Received)
+	unheard := run.sim.take()
+	if err := payments.QueueManualRefund(run.ctx, run.q, made.Code, deposit.Received+1000, ""); err != nil {
+		t.Fatal(err)
+	}
+	_ = run.runRefunds(made.Code, 1)
+	if got := run.read(made.Code).Mail[mRefundSent]; got != 0 {
+		t.Errorf("told the guest %d times of a refund that is not all sent", got)
+	}
+	run.deliverAll(unheard)
+	if err := retryRefunds(run, made.Code); err != nil {
+		t.Errorf("the refund is stuck: %v", err)
+	}
+	if got := run.read(made.Code).Mail[mRefundSent]; got != 1 {
+		t.Errorf("told the guest %d times, want once", got)
+	}
+}

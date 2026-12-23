@@ -215,8 +215,11 @@ func (w *world) post(i int) bool {
 	e := w.till.events[i]
 	a := w.books.byCode(e.Code)
 
-	recorded := true
-	if e.Type == evReturned {
+	recorded, byHand := true, false
+	if e.Type == evReturned || e.Type == evByHand {
+		byHand = w.till.refund(e.Object).Request == ""
+	}
+	if e.Type == evReturned && !byHand {
 		recorded = w.refundRows(a)[e.Object] != ""
 	}
 	code := w.deliver(e)
@@ -247,7 +250,14 @@ func (w *world) post(i int) bool {
 			a.refused = a.refused || a.debit || w.flagged(a)
 			a.debit = false
 		}
+	case evByHand:
+		if _, heard := a.byHand[e.Object]; !heard {
+			a.heardByHand(e.Object, w.till.refund(e.Object).Cents)
+		}
 	case evReturned:
+		if byHand {
+			a.heardByHand(e.Object, 0)
+		}
 		w.recount()
 	}
 	return true
@@ -397,6 +407,8 @@ func (w *world) act(s step) bool {
 		return w.goodwill(s.who, s.n)
 	case "goodwill again":
 		return w.goodwillAgain()
+	case "given by hand":
+		return w.giveByHand(a, s.n)
 	case "refund job":
 		return w.refundJob(s.n)
 	case "refund arrives", "refund comes back":
@@ -687,7 +699,10 @@ func (w *world) look(a *account) bool {
 	if want := w.books.cancelling(a); page.Refund.RefundCents != want {
 		w.fail("I5: %s is shown %d back for cancelling, and the policy says %d", a.name, page.Refund.RefundCents, want)
 	}
-	if r := page.Refund; r.PaidCents-r.AlreadyRefundedCents-r.RetainedCents != r.RefundCents || r.PaidCents != a.gross() {
+	// Money promised, and then given back by hand as well, is on the page twice
+	// until the job that promised it finds out.
+	twice := a.handed() > 0 && page.Refund.AlreadyRefundedCents > page.Refund.PaidCents
+	if r := page.Refund; !twice && r.PaidCents-r.AlreadyRefundedCents-r.RetainedCents != r.RefundCents || r.PaidCents != a.gross() {
 		w.fail("I5: the lines %s is shown do not add up: %+v", a.name, r)
 	}
 	a.quoted = page.Refund.RefundCents
@@ -762,6 +777,22 @@ func (w *world) goodwill(who, n int) bool {
 	return true
 }
 
+// giveByHand is the inn refunding one of a stay's payments in Stripe's own
+// dashboard: a cent of it, half, or all there is left.
+func (w *world) giveByHand(a *account, n int) bool {
+	if n/3 >= len(a.taken) {
+		return false
+	}
+	p := w.till.payment(a.taken[n/3].payment)
+	left := p.Cents - p.Returned
+	cents := [...]int64{1, left / 2, left}[n%3]
+	if cents <= 0 || left <= 0 {
+		return false
+	}
+	w.till.giveByHand(p, cents)
+	return true
+}
+
 // goodwillAgain is the same press arriving twice, or a second tab still
 // showing the old figure.
 func (w *world) goodwillAgain() bool {
@@ -769,7 +800,11 @@ func (w *world) goodwillAgain() bool {
 		return false
 	}
 	a := w.books.stays[w.give.who]
-	if !slices.ContainsFunc(a.promises, func(p *promise) bool { return p.named == w.give.name }) {
+	// One that found all of its money already given back by hand sent nothing and
+	// left nothing behind it, so there is nothing to know it by.
+	if !slices.ContainsFunc(a.promises, func(p *promise) bool {
+		return p.named == w.give.name && (!p.done || p.written > 0)
+	}) {
 		return false
 	}
 	// The same press: an answer that was lost, so the console sends it again.
@@ -884,14 +919,16 @@ func (w *world) recount() {
 			if live > p.cents {
 				w.fail("I4: %s was promised %d (%s) and %d has gone", a.name, p.cents, p.why, live)
 			}
-			if p.done && sent != p.cents && live != p.cents {
+			// What the inn had given back by hand by then is no longer there to
+			// send, and is the only thing that makes a refund come short.
+			if short := p.cents - max(sent, live); p.done && short > w.till.everByHand(a.code) {
 				w.fail("I4: %s was promised %d (%s); the job says it is done and %d went", a.name, p.cents, p.why, sent)
 			}
 			if p.done && written != sent {
 				w.fail("I8: %d went back to %s and %d is written down", sent, a.name, written)
 			}
 			p.written, p.cameTo = written, written-cameBack
-			if !p.letter && written >= p.cents {
+			if !p.letter && (written >= p.cents || p.done) {
 				// The last of it is on the books: a refund no other letter
 				// names is announced, with what of it still stands.
 				p.letter = true
@@ -1340,12 +1377,9 @@ func (w *world) settled(a *account) {
 		w.fail("I7: the balance of %s was taken off the card %d times", a.name, offSession)
 	}
 
-	var goodwill, promised int64
+	var promised int64
 	for _, p := range a.promises {
 		promised += p.cents
-		if p.why == "goodwill" {
-			goodwill += p.cents
-		}
 	}
 	if live+cameBack < promised {
 		w.fail("I4: %s was promised %d in all and only %d was ever sent", a.name, promised, live+cameBack)
@@ -1369,6 +1403,11 @@ func (w *world) settled(a *account) {
 		w.fail("I6: %s paid %d and their booking just expired", a.name, took)
 	}
 
+	// Which letter a refund that came short by what went back by hand gets, and
+	// when, turns on how it was divided, which the books do not know.
+	if slices.ContainsFunc(a.promises, func(p *promise) bool { return p.written < p.cents }) {
+		return
+	}
 	told, want := w.letters(a), slices.Clone(a.told)
 	slices.Sort(told)
 	slices.Sort(want)

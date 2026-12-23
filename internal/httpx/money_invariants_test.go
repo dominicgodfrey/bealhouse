@@ -65,8 +65,7 @@ import (
 // than a day after the hold (its token has expired by then).
 //
 // Not here: two transactions inside one another's way, which one transaction
-// cannot show, except in TestMoneyInvariantsAtOnce; and refunds made by hand
-// in Stripe's dashboard, which the chaos suite has scripts for.
+// cannot show, except in TestMoneyInvariantsAtOnce.
 
 type invariantsRun struct {
 	budget time.Duration // zero for the ordinary run
@@ -196,6 +195,11 @@ func (w *world) nextSteps() []step {
 		for n := range 4 {
 			if w.givings < 5 {
 				add("goodwill", i, n)
+			}
+		}
+		if w.till.everByHand(a.code) == 0 {
+			for n := range 3 * len(a.taken) {
+				add("given by hand", i, n)
 			}
 		}
 		add("debit clears", i, 0)
@@ -479,7 +483,7 @@ var weights = map[string]int{
 	"hold runs out": 1, "hold runs out mid-payment": 2, "phone booking": 1, "days pass": 3,
 	"T-7 job": 14, "debit clears": 4, "debit bounces": 4, "refund job": 12, "refund comes back": 3,
 	"guest cancels": 2, "guest looks": 2, "guest presses": 2, "owner cancels": 1,
-	"goodwill": 3, "goodwill again": 1, "prices change": 1,
+	"goodwill": 3, "goodwill again": 1, "given by hand": 2, "prices change": 1,
 }
 
 // weigh draws what to do, then which of the ways to do it.

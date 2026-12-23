@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -47,6 +48,10 @@ type account struct {
 
 	promises []*promise
 
+	// byHand is what the inn has heard of its own refunds in Stripe's dashboard,
+	// by refund; zero for one that came back.
+	byHand map[string]int64
+
 	// quoted is the refund on the guest's screen since they last looked, or -1.
 	quoted int64
 
@@ -89,6 +94,7 @@ func (b *books) clone() *books {
 		c := *a
 		c.taken = slices.Clone(a.taken)
 		c.told = slices.Clone(a.told)
+		c.byHand = maps.Clone(a.byHand)
 		c.promises = nil
 		for _, p := range a.promises {
 			q := *p
@@ -117,9 +123,19 @@ func (a *account) gross() int64 {
 	return sum
 }
 
-// held is what the inn still has and has not promised to anybody.
+// handed is what is known to have gone back from Stripe's dashboard.
+func (a *account) handed() int64 {
+	var sum int64
+	for _, cents := range a.byHand {
+		sum += cents
+	}
+	return sum
+}
+
+// held is what the inn still has and has not promised to anybody. Given back by
+// hand as well as promised, the same money can be counted twice over.
 func (a *account) held() int64 {
-	left := a.gross()
+	left := a.gross() - a.handed()
 	for _, p := range a.promises {
 		switch {
 		case p.done:
@@ -130,7 +146,7 @@ func (a *account) held() int64 {
 			left -= p.cents
 		}
 	}
-	return left
+	return max(left, 0)
 }
 
 // dueAtBooking is what has to arrive before the stay is confirmed.
@@ -187,6 +203,15 @@ func (b *books) cancelling(a *account) int64 {
 		back = min(back, paid-(a.total+1)/2)
 	}
 	return max(min(back, a.held()-cut), 0)
+}
+
+// heardByHand is Stripe's word on a refund made in its dashboard: how much of it
+// still stands.
+func (a *account) heardByHand(refund string, cents int64) {
+	if a.byHand == nil {
+		a.byHand = map[string]int64{}
+	}
+	a.byHand[refund] = cents
 }
 
 func (a *account) promise(p promise) {
@@ -280,6 +305,7 @@ func (a *account) dump() string {
 	for _, t := range a.taken {
 		fmt.Fprintf(&out, " %s:%d", strings.ReplaceAll(t.payment, a.code, a.name), t.cents)
 	}
+	fmt.Fprintf(&out, " | by hand %d of %d", a.handed(), len(a.byHand))
 	for i, p := range a.promises {
 		fmt.Fprintf(&out, " | promise %d: %d %s all %v done %v written %d came to %d letter %v",
 			i, p.cents, p.why, p.everything, p.done, p.written, p.cameTo, p.letter)
