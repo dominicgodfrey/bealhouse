@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -927,6 +928,31 @@ func livePaths() []livePath {
 			want.refunded = 2000
 			want.refundJobs = 1
 			want.mail[mRefundSent] = 1
+			return map[string]expect{made.Code: want}
+		}},
+
+		// A refund is cut to what is left only when Stripe says no to it, so what
+		// that looks like is asked of Stripe itself.
+		{"money given back by hand, and a refund it leaves too little for", func(h *liveHarness, t *testing.T) map[string]expect {
+			made := h.payDeposit(t, pmVisa)
+			var intent string
+			if err := h.pool.QueryRow(h.ctx, `SELECT payment_intent_id FROM bookings WHERE code = $1`, made.Code).Scan(&intent); err != nil {
+				t.Fatalf("finding the deposit: %v", err)
+			}
+			if _, err := h.sc.V1Refunds.Create(h.ctx, &stripe.RefundCreateParams{
+				PaymentIntent: stripe.String(intent), Amount: stripe.Int64(2000),
+			}); err != nil {
+				t.Fatalf("refunding by hand: %v", err)
+			}
+			if _, err := h.gw.Refund(h.ctx, payments.RefundRequest{
+				BookingCode: made.Code, Request: "too-much", IntentID: intent, AmountCents: made.Quote.DepositCents,
+			}); !errors.Is(err, payments.ErrRefundRefused) {
+				t.Errorf("a refund of more than is left answered %v, want a refusal", err)
+			}
+			h.refundsSettled(t, made.Code)
+
+			want := deposited(made)
+			want.refunded = 2000
 			return map[string]expect{made.Code: want}
 		}},
 
