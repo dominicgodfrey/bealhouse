@@ -108,6 +108,19 @@ func open(ctx context.Context, q *db.Queries, gw Gateway, code string, moto bool
 		if taken {
 			return Opened{}, ErrNotPayable
 		}
+
+		// Nor once midnight has gone by on the first of its nights: secureRoom
+		// will not take the room back for them, and would refund the payment. A
+		// hold still alive then is honoured like any other.
+		if nightsGone(found) {
+			held, err := q.CountBookingOccupancy(ctx, &found.ID)
+			if err != nil {
+				return Opened{}, fmt.Errorf("payments: checking the hold: %w", err)
+			}
+			if held == 0 {
+				return Opened{}, ErrNotPayable
+			}
+		}
 	}
 
 	intent, err := gw.CreateIntent(ctx, IntentRequest{

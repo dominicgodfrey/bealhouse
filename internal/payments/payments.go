@@ -788,7 +788,7 @@ func secureRoom(ctx context.Context, tx pgx.Tx, q *db.Queries, b db.GetBookingFo
 	// is refunded in full like a room somebody else took (P3-DATES-1). A stay
 	// that starts today is still bookable today and is re-claimed as before;
 	// a confirmed stay never gets here, since it still holds its room.
-	if b.Status != booking.StatusConfirmed && b.Checkin.Time.Before(civil.Today()) {
+	if nightsGone(b) {
 		return false, nil
 	}
 
@@ -822,6 +822,12 @@ func secureRoom(ctx context.Context, tx pgx.Tx, q *db.Queries, b db.GetBookingFo
 		}
 	}
 	return true, nil
+}
+
+// nightsGone is a stay nobody can be given any more once its hold has gone: not
+// confirmed, and to start on a day that is over at the inn.
+func nightsGone(b db.GetBookingForPaymentRow) bool {
+	return b.Status != booking.StatusConfirmed && b.Checkin.Time.Before(civil.Today())
 }
 
 // refundDue closes out the case where the money landed but the room did not.

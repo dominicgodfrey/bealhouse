@@ -172,6 +172,9 @@ func (l ledger) then(s step, today int) (ledger, string) {
 		x.has = ""
 	case "open the payment for":
 		switch {
+		case x.has == "" && x.from < today:
+			// The first of its nights is over, and the hold went with it.
+			return out, refused
 		case x.status == "pending" && l.free(x.from, x.to, s.who):
 			x.paying, x.overdue = true, false
 		case x.what == "phone" && x.status == "confirmed" && x.paid == 0:
@@ -228,9 +231,7 @@ func (l ledger) steps(nights, most, today int) []step {
 			continue
 		}
 		out = append(out, step{does: "cancel", who: i})
-		if x.has != "" || x.from >= today {
-			out = append(out, step{does: "open the payment for", who: i})
-		}
+		out = append(out, step{does: "open the payment for", who: i})
 		if x.has != "" {
 			out = append(out, step{does: "unblock", who: i})
 		}
