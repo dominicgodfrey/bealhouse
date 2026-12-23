@@ -30,7 +30,8 @@ import (
 	"bealhouse/internal/jobs"
 )
 
-// JobKind is the durable job that delivers one notification to every browser.
+// JobKind is the durable job that delivers one notification to every browser, or
+// to the one that could not be reached the first time.
 const JobKind = "push.send"
 
 // ttl is how long a push service should hold a message for a handset that is
@@ -41,8 +42,8 @@ const JobKind = "push.send"
 // console before the notification could add anything.
 const ttl = 12 * 60 * 60
 
-// Notification is what a push.send job carries, and what the service worker
-// receives as JSON.
+// Notification is what the service worker receives as JSON, and most of what a
+// push.send job carries.
 //
 // Deliberately small. It is a nudge towards a screen that has the real
 // information on it, not a delivery mechanism for the information itself: the
@@ -196,69 +197,98 @@ func Queue(ctx context.Context, q *db.Queries, n Notification) error {
 	return nil
 }
 
+// delivery is what a push.send job carries: the notification, and which browser
+// it is still owed to.
+type delivery struct {
+	Notification
+
+	// To is the endpoint of the one browser this is for, and NotAfter when it
+	// stops being worth sending. Both are empty on a notification as Queue
+	// writes it, which is for every browser.
+	To       string     `json:"to,omitempty"`
+	NotAfter *time.Time `json:"not_after,omitempty"`
+}
+
 // Handler delivers one queued notification to every browser.
 //
-// Every browser rather than one job per browser, because the fan-out is small —
-// an inn with two handsets — and because the thing being retried is the
-// notification, not the delivery: a phone that was unreachable when the other
-// succeeded should get it on the retry without the other being sent twice. That
-// is not free, and the comment below says what it costs.
+// One that cannot be reached gets a job of its own, and that job alone is
+// retried: a phone that has had the booking must not have it again, as though it
+// were another, each time a second phone is tried. The retry is given up once
+// the notification is older than a push service would have kept it, or a browser
+// that refuses for good would be tried for ever.
 //
-// A dead subscription is deleted rather than returned as a failure. Anything
-// else is collected and returned, which hands the job back to the runner for
-// backoff.
+// A dead subscription is deleted rather than returned as a failure.
 func Handler(q *db.Queries, sender Sender) func(context.Context, []byte) error {
 	return func(ctx context.Context, payload []byte) error {
-		var n Notification
-		if err := json.Unmarshal(payload, &n); err != nil {
+		var d delivery
+		if err := json.Unmarshal(payload, &d); err != nil {
 			return fmt.Errorf("push: decoding the notification: %w", err)
+		}
+		if d.NotAfter != nil && !time.Now().Before(*d.NotAfter) {
+			slog.Warn("push dropped: too old to be news", "tag", d.Tag)
+			return nil
 		}
 
 		subs, err := q.ListPushSubscriptions(ctx)
 		if err != nil {
 			return fmt.Errorf("push: listing subscriptions: %w", err)
 		}
-		if len(subs) == 0 {
-			// Nobody has turned notifications on. Not an error: the inn runs on
-			// email and this is the addition.
-			return nil
-		}
-
-		// A retry re-sends to the browsers that already had it. The alternative
-		// — a job per subscription, or marking each one delivered — is a row per
-		// handset per notification to carry a duplicate an owner would read as
-		// one notification arriving twice on one phone. With two handsets that
-		// trade is the right way round; with two hundred it would not be.
-		var failed []error
+		// No browser at all, or the one this was for has since been turned off,
+		// is not an error: the inn runs on email and this is the addition.
+		var unqueued []error
 		for _, s := range subs {
-			sub := Subscription{
+			if d.To != "" && s.Endpoint != d.To {
+				continue
+			}
+			err := deliver(ctx, q, sender, Subscription{
 				Endpoint: s.Endpoint,
 				P256dh:   s.P256dh,
 				Auth:     s.Auth,
 				Label:    s.Label,
-			}
-
-			switch err := sender.Send(ctx, sub, n); {
+			}, d.Notification)
+			switch {
 			case err == nil:
-				// Best effort: a subscription that delivered but could not be
-				// stamped is not worth failing the job over.
-				if err := q.TouchPushSubscription(ctx, s.Endpoint); err != nil {
-					slog.Warn("could not stamp a push subscription", "err", err)
-				}
-
-			case errors.Is(err, ErrGone):
-				slog.Info("forgetting a dead push subscription", "label", s.Label)
-				if _, err := q.DeletePushSubscription(ctx, s.Endpoint); err != nil {
-					// Worth retrying: leaving it behind means failing here
-					// again next time, which is noise rather than harm.
-					failed = append(failed, fmt.Errorf("push: forgetting %s: %w", s.Label, err))
-				}
-
+			case d.To != "":
+				return err
 			default:
-				failed = append(failed, err)
+				slog.Warn("push not delivered, trying that browser again", "label", s.Label, "err", err)
+				until := time.Now().Add(ttl * time.Second)
+				if _, err := jobs.Enqueue(ctx, q, jobs.Job{
+					Kind:    JobKind,
+					Payload: delivery{Notification: d.Notification, To: s.Endpoint, NotAfter: &until},
+				}); err != nil {
+					// Handed back whole. The others get it twice, which is
+					// better than this one not at all.
+					unqueued = append(unqueued, fmt.Errorf("push: queueing another try for %s: %w", s.Label, err))
+				}
 			}
 		}
+		return errors.Join(unqueued...)
+	}
+}
 
-		return errors.Join(failed...)
+// deliver sends to one browser, and forgets it if it is gone for good.
+func deliver(ctx context.Context, q *db.Queries, sender Sender, sub Subscription, n Notification) error {
+	err := sender.Send(ctx, sub, n)
+	switch {
+	case err == nil:
+		// Best effort: a subscription that delivered but could not be stamped
+		// is not worth failing the job over.
+		if err := q.TouchPushSubscription(ctx, sub.Endpoint); err != nil {
+			slog.Warn("could not stamp a push subscription", "err", err)
+		}
+		return nil
+
+	case errors.Is(err, ErrGone):
+		slog.Info("forgetting a dead push subscription", "label", sub.Label)
+		if _, err := q.DeletePushSubscription(ctx, sub.Endpoint); err != nil {
+			// Worth retrying: leaving it behind means failing here again next
+			// time, which is noise rather than harm.
+			return fmt.Errorf("push: forgetting %s: %w", sub.Label, err)
+		}
+		return nil
+
+	default:
+		return err
 	}
 }

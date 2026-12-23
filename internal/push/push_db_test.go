@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/testdb"
@@ -68,7 +69,7 @@ func (f *fake) Send(_ context.Context, sub Subscription, n Notification) error {
 	return nil
 }
 
-func payloadFor(t *testing.T, n Notification) []byte {
+func payloadFor(t *testing.T, n any) []byte {
 	t.Helper()
 
 	b, err := json.Marshal(n)
@@ -115,8 +116,8 @@ func TestADeadSubscriptionIsForgottenRatherThanRetried(t *testing.T) {
 	}
 }
 
-// A push service having a moment is worth another go, so the job has to fail —
-// that is what hands it back to the runner for backoff.
+// A push service having a moment is worth another go, for that browser alone and
+// for as long as the notification is news.
 func TestATemporaryFailureIsRetriedAndKeepsTheSubscription(t *testing.T) {
 	ctx, q := setup(t)
 	id := owner(t, ctx, q)
@@ -127,8 +128,26 @@ func TestATemporaryFailureIsRetriedAndKeepsTheSubscription(t *testing.T) {
 		"https://push.example.test/flaky": errors.New("503 from the push service"),
 	}}
 
-	if err := Handler(q, sender)(ctx, payloadFor(t, Notification{Title: "New booking"})); err == nil {
-		t.Fatal("a temporary failure was swallowed; the job would never be retried")
+	if err := Handler(q, sender)(ctx, payloadFor(t, Notification{Title: "New booking"})); err != nil {
+		t.Fatalf("the notification itself failed, and would go to every phone again: %v", err)
+	}
+	again := delivery{
+		Notification: Notification{Title: "New booking"},
+		To:           "https://push.example.test/flaky",
+	}
+	// Its own job does fail, which is what hands it back for backoff.
+	if err := Handler(q, sender)(ctx, payloadFor(t, again)); err == nil {
+		t.Fatal("a second failure was swallowed; the job would never be retried")
+	}
+	past := time.Now().Add(-time.Second)
+	again.NotAfter = &past
+	if err := Handler(q, sender)(ctx, payloadFor(t, again)); err != nil {
+		t.Errorf("a notification too old to be news is still being tried: %v", err)
+	}
+	// A phone that has turned notifications off since is done, not failed.
+	again.To, again.NotAfter = "https://push.example.test/off-since", nil
+	if err := Handler(q, sender)(ctx, payloadFor(t, again)); err != nil {
+		t.Errorf("a phone that has unsubscribed is still being tried: %v", err)
 	}
 
 	left, err := q.ListPushSubscriptions(ctx)

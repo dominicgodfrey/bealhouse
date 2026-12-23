@@ -1183,11 +1183,10 @@ in `web/public/sw.js`, and `push_subscriptions` (migration 00023).
   owns.** A push service answering 404 or 410 means the browser is gone for
   good, so `ErrGone` is its own error and the handler **deletes the row** rather
   than retrying it forever while everything queues up behind it. Every other
-  status is a retry.
-- **One job fans out to every browser**, not a job per handset. The thing being
-  retried is the notification, so a phone that was unreachable gets it on the
-  retry — at the cost of re-sending to the ones that already had it. With two
-  handsets that trade is the right way round; with two hundred it would not be.
+  status is a retry, in a job of that browser's own, given up after twelve hours.
+- **One job fans out to every browser**, and a browser that cannot be reached
+  gets one of its own. Only that one is retried: a handset that already had the
+  notification must not have it again, as though it were another booking.
 - **A notification is a nudge, not a payload.** Title, body, a path to tap
   through to, and a `Tag` that collapses supersessions — distinct per booking
   code rather than per kind, because two bookings are two things to see.
