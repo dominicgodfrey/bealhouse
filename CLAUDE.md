@@ -352,7 +352,9 @@ INVARIANTS_DEEP=1 go test ./internal/invariants/dates -timeout 6h -v
   stripe-mock's fixtures for our API version (`testdata/stripe/`), delivered
   through the real webhook handler in every order, twice, and late. A new money
   path gets a script in `stripe_chaos_paths_test.go`; a new event the handler
-  acts on gets emitted by the pocket account (`stripe_pocket_test.go`).
+  acts on gets emitted by the pocket account (`stripe_pocket_test.go`) and goes
+  in `gateway.EventTypes`, which the deploy guide's list is held to. Every path
+  also runs with the webhook dead, on `httpx.MissedEvents` alone.
 - **`-tags stripemock`** (`internal/gateway/stripemock_test.go`, its own CI job):
   every request the real gateway sends, against stripe-mock pinned to the
   release whose spec matches `stripe.APIVersion`. Move that pin with the SDK.

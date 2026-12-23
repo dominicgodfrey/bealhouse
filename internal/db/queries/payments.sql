@@ -164,6 +164,11 @@ INSERT INTO stripe_events (id, type)
 VALUES (sqlc.arg(id), sqlc.arg(type))
 ON CONFLICT (id) DO NOTHING;
 
+-- Which of these events have been handled already. Asked by the job that reads
+-- Stripe's own list of them, most of which the webhook has long since recorded.
+-- name: KnownStripeEvents :many
+SELECT id FROM stripe_events WHERE id = ANY(sqlc.arg(ids)::text[]);
+
 -- Add to the gross collected.
 --
 -- amount_paid_cents only ever grows. A refund is a row in payments, never a

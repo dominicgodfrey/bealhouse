@@ -1,0 +1,218 @@
+package httpx
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"bealhouse/internal/booking"
+	"bealhouse/internal/civil"
+	"bealhouse/internal/gateway"
+	"bealhouse/internal/payments"
+)
+
+// sweepJob is the hold sweep as the server runs it, every minute.
+func sweepJob(c *chaosRun) {
+	c.t.Helper()
+	if err := missedEvents(c).Before(booking.SweepJob(c.q))(c.ctx, nil); err != nil {
+		c.t.Fatalf("the sweep failed: %v", err)
+	}
+}
+
+// lapseHold runs a booking's hold out, and with grace also the longer time a
+// payment under way is given.
+func lapseHold(c *chaosRun, code string, grace bool) {
+	c.t.Helper()
+	if _, err := c.tx.Exec(c.ctx, `
+		UPDATE room_occupancy SET expires_at = now() - interval '1 second'
+		WHERE booking_id = (SELECT id FROM bookings WHERE code = $1)`, code); err != nil {
+		c.t.Fatal(err)
+	}
+	if !grace {
+		return
+	}
+	if _, err := c.tx.Exec(c.ctx,
+		`UPDATE bookings SET payment_started_at = now() - interval '1 day' WHERE code = $1`, code); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// A guest pays and Stripe's webhook does not get through: the endpoint is
+// still registered on the old domain, or its signing secret is wrong. Stripe
+// holds the money and says so to anybody who asks. The room has to stay theirs.
+func TestAPaidDepositWhoseWebhookNeverComesDoesNotLoseTheRoom(t *testing.T) {
+	for name, grace := range map[string]bool{
+		"the hold runs out":                 false,
+		"the payment grace period runs out": true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newChaosRun(t)
+			made := c.book("rose-chamber", "Ada Lovelace")
+			opened := c.open(made.Code)
+			c.sim.pay(opened.IntentID, "4242")
+			late := c.sim.take() // and nothing arrives
+
+			lapseHold(c, made.Code, grace)
+			sweepJob(c)
+
+			if _, err := booking.Create(c.ctx, c.tx, booking.Request{
+				RoomSlug: "rose-chamber",
+				Checkin:  civil.AddDays(civil.Today(), chaosIn),
+				Checkout: civil.AddDays(civil.Today(), chaosOut),
+				Guests:   2, AcceptedPolicies: true,
+				Guest: booking.Guest{Name: "Mary Somerville", Email: "mary@example.com", Phone: "603-555-0102"},
+			}); err == nil {
+				t.Error("the room a guest has paid for was sold to somebody else")
+			}
+			c.check(made.Code, deposited(made))
+
+			// And the webhook turns up after all, days late, with the job
+			// reading the same events again on either side of it.
+			before := c.read(made.Code)
+			sweepJob(c)
+			c.deliverAll(late)
+			sweepJob(c)
+			if after := c.read(made.Code); !reflect.DeepEqual(after, before) {
+				t.Errorf("the late webhook changed the booking:\nbefore %+v\nafter  %+v", before, after)
+			}
+		})
+	}
+}
+
+// Stripe answering nothing is no reason to keep a room nobody paid for.
+func TestAbandonedHoldsAreSweptWhileStripeIsDown(t *testing.T) {
+	c := newChaosRun(t)
+	made := c.book("rose-chamber", "Ada Lovelace")
+	c.sim.down = true
+	lapseHold(c, made.Code, false)
+	sweepJob(c)
+	if got := c.read(made.Code); got.Occupancy != 0 {
+		t.Errorf("an abandoned hold still has %d nights with Stripe down", got.Occupancy)
+	}
+}
+
+// The server charged the balance and died before writing it down, no webhook
+// came, and by the next scan Stripe has forgotten the request's idempotency
+// key. Charging again would take the balance twice.
+func TestABalanceTakenButNeverRecordedIsNotTakenAgain(t *testing.T) {
+	c := newChaosRun(t)
+	made := payDeposit(c, "4242")
+
+	b, err := c.q.GetBookingForPayment(c.ctx, made.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.sim.ChargeOffSession(c.ctx, payments.OffSessionRequest{
+		BookingCode: made.Code, AmountCents: b.TotalCents - b.AmountPaidCents,
+		CustomerID: "cus", PaymentMethodID: "pm",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.sim.take()
+	clear(c.sim.keys)
+
+	if _, err := c.tx.Exec(c.ctx, `UPDATE bookings SET balance_charge_at = $2 WHERE code = $1`,
+		made.Code, civil.AddDays(civil.Today(), -1)); err != nil {
+		t.Fatal(err)
+	}
+	err = missedEvents(c).Before(payments.ChargeJob(c.q, c.tx, c.sim, chaosOwner))(c.ctx, nil)
+	if err != nil && strings.Contains(err.Error(), made.Code) {
+		t.Fatal(err)
+	}
+
+	want := deposited(made)
+	want.paid = made.Quote.TotalCents
+	want.mail[mReceipt] = 1
+	c.check(made.Code, want)
+}
+
+// The list holds other people's payments too, and bookings this database has
+// never had. Each is passed over once and for good, and none of them stops the
+// payment behind it.
+func TestEventsThatAreNotOursDoNotHoldUpTheRest(t *testing.T) {
+	c := newChaosRun(t)
+	stranger := &pIntent{ID: "pi_stranger", Amount: 500, Received: 500, Status: "succeeded"}
+	c.sim.emit("payment_intent.succeeded", c.sim.intentObject(stranger), nil, "")
+	missing := &pIntent{ID: "pi_missing", Code: "BH-NOSUCH", Kind: payments.KindDeposit, Amount: 500, Received: 500, Status: "succeeded"}
+	c.sim.emit("payment_intent.succeeded", c.sim.intentObject(missing), nil, "")
+	broken := &pIntent{ID: "pi_broken", Code: "BH-NOSUCH", Kind: "nonsense", Amount: 500, Received: 500, Status: "succeeded"}
+	c.sim.emit("payment_intent.succeeded", c.sim.intentObject(broken), nil, "")
+
+	made := c.book("rose-chamber", "Ada Lovelace")
+	c.sim.pay(c.open(made.Code).IntentID, "4242")
+	c.sim.take()
+
+	logged := captureLog(t)
+	for range 3 {
+		err := missedEvents(c).CatchUp(c.ctx)
+		// The unreadable one is reported every time, and it alone.
+		if err == nil || strings.Count(err.Error(), "evt_") != 1 {
+			t.Errorf("want the one broken event reported, got: %v", err)
+		}
+	}
+	c.check(made.Code, deposited(made))
+	if n := strings.Count(logged.String(), "BH-NOSUCH"); n != 1 {
+		t.Errorf("the missing booking was logged %d times, want once:\n%s", n, logged)
+	}
+}
+
+// captureLog collects what is logged until the test ends.
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return &buf
+}
+
+// A genuine delivery that does not verify means the endpoint's secret is wrong
+// here, and every payment is being turned away: that has to reach somebody. A
+// stranger's POST with no signature does not.
+func TestABadSignatureIsLoggedAsAnError(t *testing.T) {
+	for signature, want := range map[string]string{"t=1,v1=00": "level=ERROR", "": "level=WARN"} {
+		logged := captureLog(t)
+		req := httptest.NewRequest(http.MethodPost, "/webhooks/stripe", strings.NewReader(`{}`)).
+			WithContext(context.Background())
+		if signature != "" {
+			req.Header.Set(gateway.SignatureHeader, signature)
+		}
+		stripeWebhook(forbiddenBeginner{t}, hookSecret, letterhead{})(httptest.NewRecorder(), req)
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("signature %q: want %s, logged %s", signature, want, logged)
+		}
+	}
+}
+
+// The endpoint in Stripe's dashboard is set up by hand from the list in the
+// deploy guide, so the list there has to be the one the code acts on.
+func TestTheDeployGuideListsTheWebhookEvents(t *testing.T) {
+	guide, err := os.ReadFile("../../deploy/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, found := strings.Cut(string(guide), "<!-- webhook events -->")
+	list, _, closed := strings.Cut(list, "<!-- /webhook events -->")
+	if !found || !closed {
+		t.Fatal("deploy/README.md has lost its marked list of webhook events")
+	}
+	listed := regexp.MustCompile("`([a-z_]+(?:\\.[a-z_]+)+)`").FindAllStringSubmatch(list, -1)
+	var got []string
+	for _, m := range listed {
+		got = append(got, m[1])
+	}
+	want := slices.Clone(gateway.EventTypes)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("deploy/README.md lists %v, the code acts on %v", got, want)
+	}
+}

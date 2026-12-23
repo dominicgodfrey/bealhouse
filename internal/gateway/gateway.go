@@ -56,7 +56,7 @@ const (
 // deliveries with FakeWebhookSecret, and a caller that picked a processor here
 // and a secret somewhere else would eventually pick a mismatched pair. Empty
 // means the webhook route is not registered at all.
-func New(cfg config.Config) (payments.Gateway, string, error) {
+func New(cfg config.Config) (Processor, string, error) {
 	if cfg.StripeConfigured() {
 		return NewStripe(cfg.StripeSecretKey), cfg.StripeWebhookSecret, nil
 	}

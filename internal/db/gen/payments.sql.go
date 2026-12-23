@@ -238,6 +238,32 @@ func (q *Queries) GetBookingForPayment(ctx context.Context, code string) (GetBoo
 	return i, err
 }
 
+const knownStripeEvents = `-- name: KnownStripeEvents :many
+SELECT id FROM stripe_events WHERE id = ANY($1::text[])
+`
+
+// Which of these events have been handled already. Asked by the job that reads
+// Stripe's own list of them, most of which the webhook has long since recorded.
+func (q *Queries) KnownStripeEvents(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, knownStripeEvents, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBookingsDueForBalanceCharge = `-- name: ListBookingsDueForBalanceCharge :many
 SELECT
   b.id,

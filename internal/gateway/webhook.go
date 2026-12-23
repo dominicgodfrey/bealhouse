@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 
 	stripe "github.com/stripe/stripe-go/v86"
 	"github.com/stripe/stripe-go/v86/webhook"
@@ -62,14 +61,6 @@ type Delivery struct {
 	RefundFailure payments.RefundFailure
 }
 
-// The event types this system acts on. Everything else is genuine traffic that
-// happens not to concern the inn, and is answered 200 rather than retried.
-const (
-	eventPaymentSucceeded = "payment_intent.succeeded"
-	eventPaymentFailed    = "payment_intent.payment_failed"
-	eventRefundFailed     = "refund.failed"
-)
-
 // ParseWebhook verifies a delivery and translates it.
 //
 // **The payload must be the raw request body, byte for byte.** The signature is
@@ -97,38 +88,15 @@ func ParseWebhook(payload []byte, signature, secret string) (Delivery, error) {
 		return Delivery{}, fmt.Errorf("%w: %v", ErrBadSignature, err)
 	}
 
-	var event stripe.Event
-	if err := json.Unmarshal(payload, &event); err != nil {
-		return Delivery{}, fmt.Errorf("gateway: reading the webhook body: %w", err)
+	event, err := ReadEvent(payload)
+	if err != nil {
+		return Delivery{}, err
 	}
-	if event.Object != "event" {
-		// A v2 "thin" event notification, or something else entirely. It
-		// carries no object to act on, and guessing is worse than refusing.
-		return Delivery{}, fmt.Errorf("gateway: %q is not a webhook event this system understands", event.Object)
-	}
+	return event.Delivery()
+}
 
-	// A mismatch is logged and worked with rather than refused.
-	//
-	// ConstructEvent would reject it outright, which means an endpoint left on
-	// a different API version in the dashboard fails every delivery until
-	// somebody notices — a launch day where no payment is ever recorded.
-	// Against that: this reads five fields off a PaymentIntent — the id, two
-	// metadata keys, amount_received, and the customer and payment method ids —
-	// and those have been stable across API versions for years. If that ever
-	// stops being true, this is where to reconsider.
-	if event.APIVersion != "" && event.APIVersion != stripe.APIVersion {
-		slog.Warn("webhook event was sent on a different Stripe API version",
-			"event_version", event.APIVersion, "sdk_expects", stripe.APIVersion, "event", event.ID)
-	}
-
-	switch string(event.Type) {
-	case eventPaymentSucceeded, eventPaymentFailed:
-	case eventRefundFailed:
-		return refundFailed(event)
-	default:
-		return Delivery{Action: Ignored}, nil
-	}
-
+// paymentReport translates a payment that arrived, or a card that said no.
+func paymentReport(event stripe.Event) (Delivery, error) {
 	var intent stripe.PaymentIntent
 	if err := json.Unmarshal(event.Data.Raw, &intent); err != nil {
 		return Delivery{}, fmt.Errorf("gateway: reading the payment in event %s: %w", event.ID, err)

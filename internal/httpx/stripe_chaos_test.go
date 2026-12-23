@@ -39,6 +39,10 @@ import (
 // Stripe retries. At the end everything ever sent is delivered once more, in
 // reverse, after all of it has happened — and must change nothing at all.
 //
+// Each path is also walked with the webhook dead from beginning to end, and
+// Stripe's own list of its events read instead (MissedEvents): it has to come
+// out the same, and stay the same when every webhook arrives after all.
+//
 // After every run, whatever the order:
 //
 //   - the booking is where the path should leave it;
@@ -77,6 +81,7 @@ type chaosRun struct {
 
 	run   int  // which order of each step's events
 	twice bool // deliver every event twice
+	dead  bool // deliver nothing; the events are read from Stripe instead
 
 	step      int
 	steps     []int // events per step, recorded for sizing the runs
@@ -147,11 +152,26 @@ func (c *chaosRun) retryBacklog() {
 	c.deliverAll(backlog)
 }
 
+// catchUp is the server reading Stripe's own list of what it reported.
+func (c *chaosRun) catchUp() {
+	c.t.Helper()
+	if err := missedEvents(c).CatchUp(c.ctx); err != nil {
+		c.t.Errorf("catching up with Stripe's events: %v", err)
+	}
+}
+
+func missedEvents(c *chaosRun) *MissedEvents {
+	return NewMissedEvents(c.q, c.tx, c.sim, chaosOwner, nil, "")
+}
+
 // drain retries the backlog a few rounds more. Anything still refused is a
 // delivery Stripe would give up on after three days, with whatever it
 // reported never written down.
 func (c *chaosRun) drain() {
 	c.t.Helper()
+	if c.dead {
+		c.catchUp()
+	}
 	for range 5 {
 		if len(c.backlog) == 0 {
 			return
@@ -171,6 +191,11 @@ func (c *chaosRun) flush() {
 	evs := c.sim.take()
 	c.steps = append(c.steps, len(evs))
 	c.step++
+	if c.dead {
+		c.delivered = append(c.delivered, evs...)
+		c.catchUp()
+		return
+	}
 	if len(evs) == 0 {
 		return
 	}
@@ -603,7 +628,7 @@ func TestStripeChaos(t *testing.T) {
 		t.Run(p.name, func(t *testing.T) {
 			// A first run to learn how many events each step sends, which
 			// decides how many runs it takes to see every order of them.
-			sizes := runPath(t, pool, p, 0, false)
+			sizes := runPath(t, pool, p, 0, false, false)
 			orders := 1
 			for _, n := range sizes {
 				f := 1
@@ -616,27 +641,49 @@ func TestStripeChaos(t *testing.T) {
 			t.Logf("steps %v: %d orders", sizes, orders)
 
 			for run := 1; run < orders; run++ {
-				runPath(t, pool, p, run, false)
+				runPath(t, pool, p, run, false, false)
 				if t.Failed() {
 					t.Fatalf("failed on order %d", run)
 				}
 			}
 			// And each event twice, in a spread of orders.
 			for run := 0; run < orders; run += max(1, orders/6) {
-				runPath(t, pool, p, run, true)
+				runPath(t, pool, p, run, true, false)
 				if t.Failed() {
 					t.Fatalf("failed on order %d with every event delivered twice", run)
+				}
+			}
+			// And with no webhook at all, on an even and an odd run (raceTheCaller).
+			for run := range 2 {
+				runPath(t, pool, p, run, false, true)
+				if t.Failed() {
+					t.Fatalf("failed on run %d with the webhook dead", run)
 				}
 			}
 		})
 	}
 }
 
+// newChaosRun is one run by itself, for a story told as its own test rather
+// than as a path delivered in every order.
+func newChaosRun(t *testing.T) *chaosRun {
+	t.Helper()
+	pool := testdb.Connect(t)
+	testdb.Exclusive(t, pool)
+	tx := testdb.Tx(t, pool)
+	c := &chaosRun{
+		t: t, ctx: context.Background(), tx: tx, q: db.New(tx), sim: newPocket(t),
+		ignored: map[string]int{},
+	}
+	c.held = c.sim.held
+	return c
+}
+
 // runPath runs one path in one order and checks it, and returns how many
 // events each step sent.
 func runPath(t *testing.T, pool interface {
 	Begin(context.Context) (pgx.Tx, error)
-}, p path, run int, twice bool) []int {
+}, p path, run int, twice, dead bool) []int {
 	t.Helper()
 	ctx := context.Background()
 	tx, err := pool.Begin(ctx)
@@ -647,7 +694,7 @@ func runPath(t *testing.T, pool interface {
 
 	c := &chaosRun{
 		t: t, ctx: ctx, tx: tx, q: db.New(tx), sim: newPocket(t),
-		run: run, twice: twice, ignored: map[string]int{},
+		run: run, twice: twice, dead: dead, ignored: map[string]int{},
 	}
 	c.held = c.sim.held
 	want := p.script(c)
@@ -678,10 +725,11 @@ func runPath(t *testing.T, pool interface {
 	rand.New(rand.NewPCG(uint64(run), 7)).Shuffle(len(shuffled), func(i, j int) {
 		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
 	})
-	c.twice = false
+	c.twice, c.dead = false, false
 	c.deliverAll(late)
 	c.deliverAll(shuffled)
 	c.drain()
+	c.catchUp()
 	c.runJobs()
 
 	for _, code := range codes {
@@ -690,7 +738,7 @@ func runPath(t *testing.T, pool interface {
 		}
 	}
 	if t.Failed() {
-		t.Logf("order %d, twice=%v; delivered: %s", run, twice, eventTypes(c.delivered))
+		t.Logf("order %d, twice=%v, webhook dead=%v; delivered: %s", run, twice, dead, eventTypes(c.delivered))
 	}
 	return c.steps
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	stripe "github.com/stripe/stripe-go/v86"
 
@@ -235,6 +236,21 @@ func TestStripeMockAcceptsARefund(t *testing.T) {
 	reqs := rec.all()
 	if len(reqs) != 1 || reqs[0].Path != "/v1/refunds" || reqs[0].IdempotencyKey == "" {
 		t.Errorf("the refund went out as %+v", reqs)
+	}
+}
+
+func TestStripeMockAcceptsAskingForEvents(t *testing.T) {
+	s, rec := againstMock(t)
+
+	_, err := s.Events(context.Background(), time.Now().Add(-72*time.Hour))
+	if se, ok := rejected(err); ok {
+		t.Fatalf("Stripe's spec rejects the request: %s (param %q)", se.Msg, se.Param)
+	}
+	if err != nil {
+		t.Fatalf("listing events: %v", err)
+	}
+	if reqs := rec.all(); len(reqs) == 0 || reqs[0].Path != "/v1/events" {
+		t.Errorf("the request went out as %+v", reqs)
 	}
 }
 

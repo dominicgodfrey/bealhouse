@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 	"time"
 
 	stripe "github.com/stripe/stripe-go/v86"
 
+	"bealhouse/internal/gateway"
 	"bealhouse/internal/payments"
 )
 
@@ -40,11 +42,17 @@ type pocket struct {
 	refunds map[string]*pRefund
 	keys    map[string]keyed
 
-	// outbox is what Stripe has sent and nobody has delivered yet.
+	// outbox is what Stripe has sent and nobody has delivered yet, and record
+	// is everything it ever sent, which it goes on listing (Events).
 	outbox []pEvent
+	record []pEvent
+
+	// down is Stripe answering nothing.
+	down bool
 
 	// offSession is what the saved card does at T-7: "succeeded",
-	// "authentication_required" or "insufficient_funds".
+	// "authentication_required", "insufficient_funds" or "processing", which is
+	// a saved bank debit: settleDebit is what the bank says days later.
 	offSession string
 
 	// refundsFail makes every refund that settles fail rather than arrive.
@@ -75,6 +83,10 @@ type pIntent struct {
 	LastError          map[string]any
 	Created            int64
 	RefundedFromIntent int64
+
+	// Disputed is an open dispute on the charge. Stripe has already taken the
+	// money back, and refuses any refund of it.
+	Disputed bool
 }
 
 type pRefund struct {
@@ -229,6 +241,27 @@ func (p *pocket) emit(eventType string, object map[string]any, previous map[stri
 		p.t.Fatalf("encoding %s: %v", eventType, err)
 	}
 	p.outbox = append(p.outbox, pEvent{ID: id, Type: eventType, Body: body})
+	p.record = append(p.record, pEvent{ID: id, Type: eventType, Body: body})
+}
+
+// Events is GET /v1/events: every event of the types the server acts on,
+// delivered or not.
+func (p *pocket) Events(_ context.Context, _ time.Time) ([]gateway.Event, error) {
+	if p.down {
+		return nil, errors.New("pocket: Stripe is not answering")
+	}
+	var out []gateway.Event
+	for _, ev := range p.record {
+		if !slices.Contains(gateway.EventTypes, ev.Type) {
+			continue
+		}
+		read, err := gateway.ReadEvent(ev.Body)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, read)
+	}
+	return out, nil
 }
 
 // take hands over everything Stripe has sent since the last call.
@@ -396,6 +429,12 @@ func (p *pocket) ChargeOffSession(_ context.Context, in payments.OffSessionReque
 			p.emit("charge.failed", p.chargeObject(pi, "failed"), nil, key)
 			p.emit("payment_intent.payment_failed", p.intentObject(pi), nil, key)
 			return pi.ID, &payments.Declined{IntentID: pi.ID, Reason: "Your card has insufficient funds."}
+
+		case "processing":
+			pi.Status = "processing"
+			pi.Charge = p.id("ch")
+			p.emit("payment_intent.processing", p.intentObject(pi), nil, key)
+			return pi.ID, fmt.Errorf("%w: %s", payments.ErrProcessing, pi.ID)
 		}
 		p.t.Fatalf("pocket: unknown off-session outcome %q", p.offSession)
 		return "", nil
@@ -418,6 +457,9 @@ func (p *pocket) Refund(_ context.Context, in payments.RefundRequest) (string, e
 		pi := p.intents[in.IntentID]
 		if pi == nil || pi.Status != "succeeded" {
 			return "", fmt.Errorf("pocket: invalid_request_error: no succeeded payment %s to refund", in.IntentID)
+		}
+		if pi.Disputed {
+			return "", fmt.Errorf("pocket: invalid_request_error: refund_disputed_payment: %s is disputed", pi.ID)
 		}
 		if in.AmountCents <= 0 || pi.RefundedFromIntent+in.AmountCents > pi.Received {
 			return "", fmt.Errorf("pocket: invalid_request_error: refund of %d is greater than the %d left on %s",
@@ -467,6 +509,78 @@ func (p *pocket) settle() {
 	}
 }
 
+// settleDebit is the bank's answer, days later, to every balance debit still
+// processing: "succeeded", "failed" (returned unpaid), or "canceled" (stopped
+// at Stripe before it was posted).
+func (p *pocket) settleDebit(how string) {
+	for _, pi := range p.intents {
+		if pi.Status != "processing" {
+			continue
+		}
+		switch how {
+		case "succeeded":
+			pi.Status = "succeeded"
+			pi.Received = pi.Amount
+			p.emit("charge.succeeded", p.chargeObject(pi, "succeeded"), nil, "")
+			p.emit("payment_intent.succeeded", p.intentObject(pi), map[string]any{"status": "processing"}, "")
+		case "failed":
+			pi.Status = "requires_payment_method"
+			pi.LastError = map[string]any{
+				"type": "invalid_request_error", "code": "payment_intent_payment_attempt_failed",
+				"message": "The customer's bank account could not be debited.",
+			}
+			p.emit("charge.failed", p.chargeObject(pi, "failed"), nil, "")
+			p.emit("payment_intent.payment_failed", p.intentObject(pi), nil, "")
+		case "canceled":
+			pi.Status = "canceled"
+			p.emit("payment_intent.canceled", p.intentObject(pi), nil, "")
+		default:
+			p.t.Fatalf("pocket: a debit cannot settle as %q", how)
+		}
+	}
+}
+
+// dashboardRefund is the owner giving money back from Stripe's own dashboard.
+// It carries none of this site's metadata.
+func (p *pocket) dashboardRefund(intentID string, amount int64) {
+	pi := p.intents[intentID]
+	r := &pRefund{ID: p.id("re"), Intent: pi.ID, Charge: pi.Charge, Amount: amount, Status: "succeeded"}
+	p.refunds[r.ID] = r
+	pi.RefundedFromIntent += amount
+	refund := p.refundObject(r)
+	refund["metadata"] = map[string]any{}
+	p.emit("refund.created", refund, nil, "")
+	p.emit("charge.refunded", p.chargeObject(pi, "succeeded"), map[string]any{"amount_refunded": pi.RefundedFromIntent - amount}, "")
+}
+
+// cancelRefunds is the owner undoing every refund still in flight from Stripe's
+// dashboard, which allows it for a card refund for half an hour. The status
+// becomes canceled and the money is the inn's again.
+func (p *pocket) cancelRefunds() {
+	for _, r := range p.refunds {
+		if r.Status != "pending" {
+			continue
+		}
+		r.Status = "canceled"
+		p.intents[r.Intent].RefundedFromIntent -= r.Amount
+		o := p.refundObject(r)
+		o["failure_reason"] = "merchant_request"
+		p.emit("refund.updated", o, map[string]any{"status": "pending"}, "")
+	}
+}
+
+// succeededIntents are the payments Stripe took for a booking, oldest first.
+func (p *pocket) succeededIntents(code string) []*pIntent {
+	var out []*pIntent
+	for _, pi := range p.intents {
+		if pi.Code == code && pi.Status == "succeeded" {
+			out = append(out, pi)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
 // held is what Stripe says it holds for one booking: the payments that
 // succeeded, and the refunds by status.
 type heldMoney struct {
@@ -490,7 +604,7 @@ func (p *pocket) held(code string) heldMoney {
 		if r.Code != code {
 			continue
 		}
-		if r.Status == "failed" {
+		if r.Status == "failed" || r.Status == "canceled" {
 			out.refundsFailed[r.ID] = r.Amount
 			continue
 		}

@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -51,7 +52,17 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 			// 401, and nothing about why. Whoever sent this either is not
 			// Stripe or is replaying something old, and neither deserves help
 			// telling the two apart.
-			slog.Warn("rejected an unverified webhook delivery",
+			//
+			// Our own log does say, and at a level somebody hears about when it
+			// carried a signature: that is what every genuine delivery looks
+			// like when the endpoint's signing secret is not the one configured
+			// here, after a move to a new domain most of all. No signature at
+			// all is a stranger trying the address.
+			level := slog.LevelWarn
+			if r.Header.Get(gateway.SignatureHeader) != "" {
+				level = slog.LevelError
+			}
+			slog.Log(r.Context(), level, "rejected an unverified webhook delivery",
 				"remote", clientIP(r, false), "err", err)
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "signature verification failed"})
 			return
@@ -72,60 +83,22 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 			return
 		}
 
-		ctx := r.Context()
-
-		switch delivery.Action {
-		case gateway.Charged:
-			// Attached here rather than read inside payments: the confirmation
-			// and the owner's copy are queued in the transaction that records
-			// the money, and where the inn's own address comes from — and what a
-			// signed link looks like — is this layer's business.
-			letters.attach(&delivery.Charge)
-
-			result, err := payments.RecordCharge(ctx, beginner, delivery.Charge)
-			if errors.Is(err, payments.ErrBookingNotFound) {
-				unknownBooking(w, delivery.Charge)
-				return
-			}
-			if err != nil {
-				// 500 on purpose. Stripe redelivers on any non-2xx, and a
-				// payment this server failed to record is exactly what the
-				// redelivery is for — RecordCharge is idempotent, so the retry
-				// costs nothing and losing it costs a guest their room.
-				webhookFailed(w, r, err)
-				return
-			}
-			slog.Info("recorded a payment",
-				"booking", result.Code, "outcome", result.Outcome, "event", delivery.Charge.EventID)
-
-		case gateway.Failed:
-			_, err := payments.RecordFailure(ctx, beginner, delivery.Charge)
-			if errors.Is(err, payments.ErrBookingNotFound) {
-				unknownBooking(w, delivery.Charge)
-				return
-			}
-			if err != nil {
-				webhookFailed(w, r, err)
-				return
-			}
-			slog.Info("recorded a declined payment", "booking", delivery.Charge.BookingCode)
-
-		case gateway.RefundFailed:
-			// 500 when the refund is not on the ledger yet: the job writes it
-			// down after the processor answers, so this can arrive first, and
-			// the redelivery finds it.
-			delivery.RefundFailure.OwnerEmail = letters.ownerEmail
-			_, err := payments.RecordRefundFailure(ctx, beginner, delivery.RefundFailure)
-			if errors.Is(err, payments.ErrBookingNotFound) {
-				slog.Error("a failed refund names a booking that does not exist",
-					"booking", delivery.RefundFailure.BookingCode, "refund", delivery.RefundFailure.RefundID)
-				writeJSON(w, http.StatusOK, map[string]string{"status": string(gateway.Ignored)})
-				return
-			}
-			if err != nil {
-				webhookFailed(w, r, err)
-				return
-			}
+		err = record(r.Context(), beginner, delivery, letters)
+		if errors.Is(err, payments.ErrBookingNotFound) {
+			// 200: a redelivery would only find the same nothing.
+			writeJSON(w, http.StatusOK, map[string]string{"status": string(gateway.Ignored)})
+			return
+		}
+		if err != nil {
+			// 500 on purpose. Stripe redelivers on any non-2xx, and a payment
+			// this server failed to record is exactly what the redelivery is
+			// for — recording is idempotent, so the retry costs nothing and
+			// losing it costs a guest their room. A refund that failed before
+			// the job wrote it down is the same: the redelivery finds it.
+			slog.Error("failed to record a webhook; asking Stripe to retry",
+				"err", err, "request_id", middleware.GetReqID(r.Context()))
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not record this event"})
+			return
 		}
 
 		// 200 for everything that got this far, including a redelivery of work
@@ -133,6 +106,55 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 		// answer, more slowly.
 		writeJSON(w, http.StatusOK, map[string]string{"status": string(delivery.Action)})
 	}
+}
+
+// record hands one translated event to the state machine. It is the one way an
+// event is acted on, whether the webhook brought it or MissedEvents went and
+// asked for it.
+//
+// An event naming a booking this database does not have is logged here as an
+// error and returned as ErrBookingNotFound. Money taken against a booking that
+// is not here needs a person; a sandbox booking's payment arriving after the
+// switch to live keys is the likely case.
+func record(ctx context.Context, beginner payments.Beginner, d gateway.Delivery, letters letterhead) error {
+	switch d.Action {
+	case gateway.Charged:
+		// Attached here rather than read inside payments: the confirmation and
+		// the owner's copy are queued in the transaction that records the
+		// money, and where the inn's own address comes from — and what a signed
+		// link looks like — is this layer's business.
+		letters.attach(&d.Charge)
+
+		result, err := payments.RecordCharge(ctx, beginner, d.Charge)
+		if err != nil {
+			return unknownBooking(err, d.Charge.BookingCode, d.Charge.StripeID, d.Charge.EventID)
+		}
+		slog.Info("recorded a payment",
+			"booking", result.Code, "outcome", result.Outcome, "event", d.Charge.EventID)
+
+	case gateway.Failed:
+		if _, err := payments.RecordFailure(ctx, beginner, d.Charge); err != nil {
+			return unknownBooking(err, d.Charge.BookingCode, d.Charge.StripeID, d.Charge.EventID)
+		}
+		slog.Info("recorded a declined payment", "booking", d.Charge.BookingCode)
+
+	case gateway.RefundFailed:
+		d.RefundFailure.OwnerEmail = letters.ownerEmail
+		if _, err := payments.RecordRefundFailure(ctx, beginner, d.RefundFailure); err != nil {
+			return unknownBooking(err, d.RefundFailure.BookingCode, d.RefundFailure.RefundID, d.RefundFailure.EventID)
+		}
+	}
+	return nil
+}
+
+// unknownBooking says so in the log when an event could not be recorded for
+// want of its booking, and passes the error on.
+func unknownBooking(err error, code, object, event string) error {
+	if errors.Is(err, payments.ErrBookingNotFound) {
+		slog.Error("a Stripe event names a booking that does not exist",
+			"booking", code, "object", object, "event", event)
+	}
+	return err
 }
 
 // letterhead is what this layer contributes to the messages payments queues:
@@ -161,22 +183,4 @@ func (l letterhead) attach(c *payments.Charge) {
 	c.ManageURL = func(code string, expires time.Time) string {
 		return l.links.URL(l.siteURL, code, expires)
 	}
-}
-
-// unknownBooking answers 200 for a payment naming a booking this database does
-// not have, and logs it as an error. Money taken against a booking that is not
-// here needs a person, and a redelivery would only find the same nothing; a
-// sandbox booking's payment arriving after the switch to live keys is the
-// likely case.
-func unknownBooking(w http.ResponseWriter, c payments.Charge) {
-	slog.Error("a payment names a booking that does not exist",
-		"booking", c.BookingCode, "payment", c.StripeID, "event", c.EventID)
-	writeJSON(w, http.StatusOK, map[string]string{"status": string(gateway.Ignored)})
-}
-
-// webhookFailed answers 500 so the delivery is retried, and says nothing.
-func webhookFailed(w http.ResponseWriter, r *http.Request, err error) {
-	slog.Error("failed to record a webhook; asking Stripe to retry",
-		"err", err, "request_id", middleware.GetReqID(r.Context()))
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not record this event"})
 }

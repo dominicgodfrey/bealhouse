@@ -226,7 +226,12 @@ func run(cfg config.Config) error {
 		q := db.New(pool)
 
 		runner := jobs.New(q)
-		runner.Every(booking.SweepJobKind, booking.SweepInterval, booking.SweepJob(q))
+
+		// What Stripe reported and its webhook never delivered. Read before the
+		// two jobs that act on a payment not having arrived: the sweep, which
+		// would otherwise put a paid room back on sale, and the T-7 charge.
+		missed := httpx.NewMissedEvents(q, pool, processor, cfg.OwnerEmail, links, cfg.SiteURL)
+		runner.Every(booking.SweepJobKind, booking.SweepInterval, missed.Before(booking.SweepJob(q)))
 
 		// The departure-morning note. It needs the pool because each message has
 		// to be queued and marked sent in one
@@ -238,7 +243,7 @@ func run(cfg config.Config) error {
 		// whatever is due, and fails every one of them loudly — which is the
 		// honest behaviour: money that should have been collected was not.
 		runner.Every(payments.ChargeJobKind, payments.ChargeInterval,
-			payments.ChargeJob(q, pool, processor, cfg.OwnerEmail))
+			missed.Before(payments.ChargeJob(q, pool, processor, cfg.OwnerEmail)))
 
 		// Money going back for a stay the inn could not honour (decision #24).
 		// Queued by RecordCharge inside the transaction that cancelled the

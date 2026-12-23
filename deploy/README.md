@@ -631,11 +631,12 @@ sudo systemctl start --wait bealhouse-backup.service
 
 **When the ledger is short of what Stripe has taken, hold the noon charge
 before starting the service.** It would ask again for a balance the restore
-forgot, and Stripe treats that as a new charge once a day has passed. A payment
-the site has lost comes back by pressing Resend on its
+forgot, and Stripe treats that as a new charge once a day has passed. Payments
+of the last three days come back by themselves within a minute of starting: the
+site reads them from Stripe. An older one comes back by pressing Resend on its
 `payment_intent.succeeded` event in the Stripe dashboard (up to 15 days after
-it happened), which is safe to repeat. A refund does not come back that way and
-has to be written in by hand.
+it happened), which is safe to repeat. A refund does not come back either way
+and has to be written in by hand.
 
 ```sql
 UPDATE jobs SET run_at = now() + interval '7 days' WHERE kind = 'balance.charge';
@@ -675,11 +676,22 @@ being alerted.
   `/etc/default/caddy` change in the same breath as the A records.
 - **Stripe live keys.** The verification matrix in ARCHITECTURE.md was run in
   full against a sandbox on 2026-09-09 and the box runs on sandbox keys. Swap
-  the three keys for the live set, register the webhook on the final domain
-  for `payment_intent.succeeded`, `payment_intent.payment_failed` **and
-  `refund.failed`** (the sandbox endpoint needs the third added too, if it
-  lists events rather than taking all of them), and run one success and one
-  decline against it.
+  the three keys for the live set, register the webhook on the final domain for
+  the events below, and run one success and one decline against it.
+  <!-- webhook events -->
+  - `payment_intent.succeeded`
+  - `payment_intent.payment_failed`
+  - `refund.failed`
+  <!-- /webhook events -->
+
+  The sandbox endpoint wants the same list, if it lists events rather than
+  taking all of them. **The site does not depend on the endpoint alone**: every
+  minute it reads the same events from Stripe for the last three days and
+  records any the webhook did not bring, so one missing from the endpoint, or an
+  endpoint that is down or wrong, costs a minute and not a guest's room. That is
+  the net and not the plan. A wrong signing secret shows as "rejected an
+  unverified webhook delivery" at error level, in the journal and in Sentry; a
+  restricted API key needs read access to Events.
 - ~~Resend DNS~~ — done: DKIM at `resend._domainkey` and the `send.` subdomain
   at Resend (decision #17, revised). DMARC is `p=none`; tighten it once a few
   weeks of real mail have gone out clean.

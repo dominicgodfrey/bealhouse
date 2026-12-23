@@ -210,7 +210,7 @@ deciding when a job is due is a bug that only shows up under load.
 
 | Job | Trigger |
 |---|---|
-| `hold.sweep` | every minute — delete expired `kind='hold'` rows, then expire the pending bookings behind them. *Durable since step 4; the step-3 ticker is gone* |
+| `hold.sweep` | every minute — delete expired `kind='hold'` rows, then expire the pending bookings behind them. *Durable since step 4; the step-3 ticker is gone*. **Stripe's own events are read first** (`httpx.MissedEvents`, before `balance.charge` too): the last three days of the types the webhook acts on, each one it never brought handed to the same code. A guest who paid while the endpoint was wrong keeps their room. Stripe being down is logged and the sweep runs anyway |
 | `balance.charge` | **Built.** T-7 — off-session charge against the card saved at booking; on failure flag `balance_charge_failed_at` and mail the guest. A decline is an outcome, not a job failure: returned as an error the runner would retry hourly and mail the same guest every time. A network error *is* returned, because the money may have moved and this server does not know |
 | `checkout.remind` | **Built.** The departure-morning note — checkout time and the inn's goodbye, in the guest's inbox in the morning of the day they leave: from **7am America/New_York** (`booking.CheckoutHour`), not midnight, when the day first matches and when it used to go. Every **fifteen** minutes so it lands within a quarter hour of that. **Matches the checkout date exactly**, where the balance charge uses a threshold to catch up: a late charge still works, a "you are leaving today" that arrives after the guest got home does not, so a day the server spent entirely off is a note that does not go out. `checkout_email_sent_at` is set in the same transaction that queues the mail |
 | `email.send` | queued sends with exponential backoff retry. *Built: `internal/email` renders and the runner delivers. `Resend` implements `Sender` over plain `net/http` and takes over as soon as `RESEND_API_KEY` and `EMAIL_FROM` are set; until then `LogSender` writes each message to the log and says plainly that nothing was sent — in dev only. With any other `ENV`, `HeldSender` fails every send instead, so messages stay queued with the reason in `last_error` and go out once the key is set, rather than being counted as delivered and deleted. Each message carries an id from which the `Idempotency-Key` header is built, so a retry after a lost answer is not a second email, and replies go to `EMAIL_REPLY_TO` (default: the inn's public address)* |
@@ -342,7 +342,8 @@ and nightly prices *in force when it was made*, so history never shifts under la
    our server (PCI SAQ-A).
 6. **Confirm for real** — the `payment_intent.succeeded` **webhook** promotes hold → booking, not the
    browser redirect. Signature-verified, idempotent by event ID, safe against a guest closing the
-   tab. Then: confirmation page with PDF download, guest email with signed manage-booking link, and
+   tab. A webhook that does not arrive is made good within a minute from Stripe's own list of events
+   (see `hold.sweep`). Then: confirmation page with PDF download, guest email with signed manage-booking link, and
    owner notification.
 
 **Date picker (decision #14):** greying out is computed from **valid whole spans per room**, not
