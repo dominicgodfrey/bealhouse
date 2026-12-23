@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 
 import { fetchSettings, saveSettings, type Settings } from '../../lib/console'
 import { percentToRate, rateToPercent } from '../../lib/money'
-import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import {
+  Arriving,
   Aside,
   Button,
   Card,
@@ -51,8 +51,7 @@ export function SettingsScreen() {
 
   return (
     <Screen title="Settings" subtitle="The house rules the website applies to every booking.">
-      {loaded.loading && !loaded.data && <Loading what="settings" />}
-      {loaded.error && <ErrorNote error={loaded.error} />}
+      <Arriving what="settings" answer={loaded} />
 
       {draft && (
         <>

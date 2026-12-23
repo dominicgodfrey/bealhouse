@@ -6,9 +6,9 @@ import { collectPayment, fetchStay, type CardPayment } from '../../lib/console'
 import { devPay } from '../../lib/api'
 import { formatCents } from '../../lib/money'
 import { alreadyTaken, stripeFor } from '../../lib/stripe'
-import { ErrorNote, Loading } from '../../components/Layout'
+import { ErrorNote } from '../../components/Layout'
 import { useConsoleAsync } from './Console'
-import { Aside, Button, ButtonLink, Card, Screen } from './ui'
+import { Arriving, Aside, Button, ButtonLink, Card, Screen } from './ui'
 
 /**
  * Taking a card the guest is reading out over the telephone.
@@ -41,8 +41,7 @@ export function Collect() {
         <ButtonLink to={`/admin/bookings/${code}`}>Back to the booking</ButtonLink>
       }
     >
-      {payment.loading && !payment.data && <Loading what="the card form" />}
-      {payment.error && <ErrorNote error={payment.error} />}
+      <Arriving what="the card form" answer={payment} />
       {payment.data && <Form payment={payment.data} code={code} />}
     </Screen>
   )

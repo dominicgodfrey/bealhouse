@@ -10,7 +10,7 @@
  * Hand-written, and the same file the OpenAPI generator in decision #3 replaces.
  */
 
-import { ApiError, request } from './api'
+import { request } from './api'
 
 // ---------------------------------------------------------------------------
 // Bookings
@@ -238,23 +238,17 @@ export function collectPayment(code: string): Promise<CardPayment> {
  * Uploads one photograph and returns the path it now lives at.
  *
  * Multipart rather than JSON, so a phone photograph does not grow by a third on
- * the way. `request` is bypassed deliberately: it sets a JSON content type, and
- * fetch has to be left to write its own multipart boundary.
+ * the way; `request` leaves fetch to write the multipart boundary.
  *
  * The file is stored immediately; attaching it to a room is the separate save
  * that follows. An upload the owner then changes their mind about leaves a file
  * nobody references rather than a half-edited room.
  */
-export async function uploadPhoto(file: File): Promise<{ path: string }> {
+export function uploadPhoto(file: File): Promise<{ path: string }> {
   const body = new FormData()
   body.append('photo', file)
 
-  const response = await fetch('/api/admin/photos', { method: 'POST', body })
-  if (!response.ok) {
-    const problem = await response.json().catch(() => null)
-    throw new ApiError(response.status, problem?.error ?? `Upload failed (${response.status})`)
-  }
-  return response.json() as Promise<{ path: string }>
+  return request<{ path: string }>('/api/admin/photos', { method: 'POST', body })
 }
 
 export function createStay(booking: ManualBooking): Promise<{ code: string }> {

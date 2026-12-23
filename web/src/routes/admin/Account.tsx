@@ -11,7 +11,7 @@ import {
   type Invitation,
   type Passkey,
 } from '../../lib/admin'
-import { ErrorNote, Loading } from '../../components/Layout'
+import { ErrorNote } from '../../components/Layout'
 import {
   disablePush,
   enablePush,
@@ -20,7 +20,7 @@ import {
   pushSupported,
 } from '../../lib/push'
 import { useConsole, useConsoleAsync } from './Console'
-import { Button, Card, ConfirmButton, Field, Input, Screen, Section, report } from './ui'
+import { Arriving, Button, Card, ConfirmButton, Field, Input, Screen, Section, report } from './ui'
 
 /**
  * The phones that can open the console, and the phones currently in it.
@@ -50,8 +50,7 @@ export function Account() {
     >
 
       <Section title="Phones that can sign in">
-        {passkeys.loading && !passkeys.data && <Loading what="your phones" />}
-        {passkeys.error && <ErrorNote error={passkeys.error} />}
+        <Arriving what="your phones" answer={passkeys} />
         {passkeys.data?.map((passkey) => (
           <PasskeyRow
             key={passkey.id}
@@ -67,8 +66,7 @@ export function Account() {
       <NotificationsPanel />
 
       <Section title="Signed in now">
-        {devices.loading && !devices.data && <Loading what="your sessions" />}
-        {devices.error && <ErrorNote error={devices.error} />}
+        <Arriving what="your sessions" answer={devices} />
         {devices.data?.map((device) => (
           <DeviceRow key={`${device.passkeyId ?? 'revoked'}:${device.signedInAt}`} device={device} />
         ))}
@@ -361,7 +359,7 @@ function NotificationsPanel() {
           </span>
         </div>
 
-        {settings.error && <ErrorNote error={settings.error} />}
+        {settings.error && <ErrorNote error={settings.error} onAgain={settings.reload} />}
         {error && <ErrorNote error={error} />}
 
         {/*

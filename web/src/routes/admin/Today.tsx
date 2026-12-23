@@ -3,9 +3,8 @@ import { Link } from 'react-router'
 
 import { fetchBoard } from '../../lib/console'
 import { addDays, formatDay, today } from '../../lib/dates'
-import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsoleAsync } from './Console'
-import { Button, Empty, Screen, Section, StayCard } from './ui'
+import { Arriving, Button, Empty, Screen, Section, StayCard } from './ui'
 
 /**
  * What is happening at the inn today: who arrives, who leaves, who is in a bed.
@@ -48,8 +47,7 @@ export function Today() {
         </div>
       }
     >
-      {board.loading && !board.data && <Loading what="today" />}
-      {board.error && <ErrorNote error={board.error} />}
+      <Arriving what="today" answer={board} />
 
       {board.data && (
         <>

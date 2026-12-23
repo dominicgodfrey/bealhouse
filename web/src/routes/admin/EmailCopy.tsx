@@ -8,9 +8,10 @@ import {
   type EmailCopy as Copy,
   type EmailPreview,
 } from '../../lib/console'
-import { ErrorNote, Loading } from '../../components/Layout'
+import { ErrorNote } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import {
+  Arriving,
   Aside,
   Button,
   Card,
@@ -46,8 +47,7 @@ export function EmailCopy() {
 
   return (
     <Screen title="Email" subtitle="What guests read when the inn writes to them.">
-      {copies.loading && !copies.data && <Loading what="the messages" />}
-      {copies.error && <ErrorNote error={copies.error} />}
+      <Arriving what="the messages" answer={copies} />
 
       {unwritten > 0 && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">

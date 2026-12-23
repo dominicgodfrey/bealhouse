@@ -11,10 +11,11 @@ import {
 } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
 import { formatDay } from '../../lib/dates'
-import { ErrorNote, Loading } from '../../components/Layout'
+import { ErrorNote } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import { Photos } from './Photos'
 import {
+  Arriving,
   Aside,
   Button,
   ButtonAnchor,
@@ -56,8 +57,7 @@ export function EventsEditor() {
 
   return (
     <Screen title="Events" subtitle="What is happening at the inn.">
-      {loaded.loading && !loaded.data && <Loading what="events" />}
-      {loaded.error && <ErrorNote error={loaded.error} />}
+      <Arriving what="events" answer={loaded} />
 
       <Aside>
         Only published events appear on the site, and only until their date has passed. Guests
@@ -210,8 +210,7 @@ export function Inquiries() {
         </div>
       }
     >
-      {inquiries.loading && !inquiries.data && <Loading what="messages" />}
-      {inquiries.error && <ErrorNote error={inquiries.error} />}
+      <Arriving what="messages" answer={inquiries} />
       {inquiries.data?.length === 0 && (
         <Empty>{status || kind ? 'No messages match that.' : 'No messages yet.'}</Empty>
       )}

@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 
 import { fetchMenu, saveMenu, type MenuItem, type MenuSection } from '../../lib/console'
 import { useFollowMove } from '../../lib/focus'
-import { ErrorNote, Loading } from '../../components/Layout'
 import { DIETS } from '../../components/Diet'
 import { useConsole, useConsoleAsync } from './Console'
 import {
+  Arriving,
   Aside,
   Button,
   Card,
@@ -54,8 +54,7 @@ export function MenuEditor() {
 
   return (
     <Screen title="Menu" subtitle="What the kitchen is serving.">
-      {loaded.loading && !loaded.data && <Loading what="the menu" />}
-      {loaded.error && <ErrorNote error={loaded.error} />}
+      <Arriving what="the menu" answer={loaded} />
 
       <Aside>
         Turning a dish <em>off</em> keeps its description and its place for tomorrow; guests simply

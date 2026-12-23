@@ -3,9 +3,10 @@ import { useParams } from 'react-router'
 
 import { addNote, deleteNote, fetchGuest } from '../../lib/console'
 import { formatInstant } from '../../lib/admin'
-import { ErrorNote, Loading } from '../../components/Layout'
+import { ErrorNote } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import {
+  Arriving,
   Button,
   ButtonLink,
   Card,
@@ -45,8 +46,7 @@ export function GuestFile() {
       // under another name.
       actions={<ButtonLink to="/admin/bookings">All bookings</ButtonLink>}
     >
-      {guest.loading && !guest.data && <Loading what="this guest" />}
-      {guest.error && <ErrorNote error={guest.error} />}
+      <Arriving what="this guest" answer={guest} />
 
       {guest.data && (
         <>

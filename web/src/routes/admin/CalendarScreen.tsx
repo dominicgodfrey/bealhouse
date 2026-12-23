@@ -20,9 +20,10 @@ import {
   startOfMonth,
   today,
 } from '../../lib/dates'
-import { ErrorNote, Loading } from '../../components/Layout'
+import { ErrorNote } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import {
+  Arriving,
   Aside,
   Button,
   Card,
@@ -93,8 +94,7 @@ export function CalendarScreen() {
         </div>
       }
     >
-      {grid.loading && !grid.data && <Loading what="the calendar" />}
-      {grid.error && <ErrorNote error={grid.error} />}
+      <Arriving what="the calendar" answer={grid} />
 
       {grid.data && (
         <>

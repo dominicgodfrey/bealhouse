@@ -129,7 +129,7 @@ export function NewBooking() {
       </Aside>
 
       <Card>
-        {rates.error && <ErrorNote error={rates.error} />}
+        {rates.error && <ErrorNote error={rates.error} onAgain={rates.reload} />}
 
         <Fields busy={working}>
           <Field label="Room">

@@ -13,10 +13,11 @@ import { formatInstant } from '../../lib/admin'
 import { formatDay, formatStay } from '../../lib/dates'
 import { useConfirmFocus } from '../../lib/focus'
 import { newRequestId } from '../../lib/requestId'
-import { ErrorNote, Loading } from '../../components/Layout'
+import { ErrorNote } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import type { CardTaken } from './Collect'
 import {
+  Arriving,
   Aside,
   Button,
   ButtonLink,
@@ -68,8 +69,7 @@ export function BookingDetail() {
       }
       actions={<ButtonLink to="/admin/bookings">All bookings</ButtonLink>}
     >
-      {booking.loading && !booking.data && <Loading what="the booking" />}
-      {booking.error && <ErrorNote error={booking.error} />}
+      <Arriving what="the booking" answer={booking} />
 
       {booking.data && (
         <>

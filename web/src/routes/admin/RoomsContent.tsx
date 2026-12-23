@@ -1,10 +1,10 @@
 import { useState } from 'react'
 
 import { fetchRooms, saveRoom, type RoomContent } from '../../lib/console'
-import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import { Photos } from './Photos'
 import {
+  Arriving,
   Aside,
   Button,
   Card,
@@ -33,8 +33,7 @@ export function RoomsContent() {
 
   return (
     <Screen title="Rooms" subtitle="What guests read about each room.">
-      {rooms.loading && !rooms.data && <Loading what="the rooms" />}
-      {rooms.error && <ErrorNote error={rooms.error} />}
+      <Arriving what="the rooms" answer={rooms} />
       {rooms.data?.map((room) => <RoomEditor key={room.id} room={room} onSaved={rooms.reload} />)}
     </Screen>
   )

@@ -136,10 +136,10 @@ export function Bookings() {
           {guests.data?.map((guest) => <GuestRow key={guest.id} guest={guest} />)}
         </Section>
       )}
-      {guests.error && <ErrorNote error={guests.error} />}
+      {guests.error && <ErrorNote error={guests.error} onAgain={guests.reload} />}
 
       {stays.loading && !rows && <Loading what="bookings" />}
-      {stays.error && !rows && <ErrorNote error={stays.error} />}
+      {stays.error && !rows && <ErrorNote error={stays.error} onAgain={stays.reload} />}
 
       {searching && (rows?.length ?? 0) > 0 ? (
         <Section title="Bookings">{cards}</Section>
@@ -150,7 +150,7 @@ export function Bookings() {
       {stays.data?.more && (
         <WhenSeen key={rows?.length} act={more}>
           {/* Down here, beside what it stopped, and not above the whole list. */}
-          {stays.error ? <ErrorNote error={stays.error} /> : <Loading what="bookings" />}
+          {stays.error ? <ErrorNote error={stays.error} onAgain={stays.reload} /> : <Loading what="bookings" />}
         </WhenSeen>
       )}
 

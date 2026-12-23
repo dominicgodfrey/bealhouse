@@ -50,7 +50,7 @@ export function Console() {
   if (session.error) {
     return (
       <Shell>
-        <ErrorNote error={session.error} />
+        <ErrorNote error={session.error} onAgain={refresh} />
       </Shell>
     )
   }

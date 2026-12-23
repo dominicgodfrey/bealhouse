@@ -5,8 +5,9 @@ import { ApiError } from '../../lib/api'
 import { centsToInput, formatCents, inputToCents } from '../../lib/money'
 import { formatDay, formatStay } from '../../lib/dates'
 import type { BookingStatus, Stay } from '../../lib/console'
-import { ErrorNote } from '../../components/Layout'
+import { ErrorNote, Loading } from '../../components/Layout'
 import { useConfirmFocus } from '../../lib/focus'
+import type { Async } from '../../lib/useAsync'
 
 /**
  * The console's shared furniture.
@@ -65,6 +66,20 @@ export function Section({
 export function Card({ children, tone }: { children: ReactNode; tone?: 'plain' | 'alarm' }) {
   const border = tone === 'alarm' ? 'border-red-300 bg-red-50' : 'border-neutral-200 bg-white'
   return <div className={`flex flex-col gap-3 rounded-lg border p-4 ${border}`}>{children}</div>
+}
+
+/**
+ * What stands in for a screen's data until it is there: that it is coming, or
+ * why it did not, with a button that asks again.
+ *
+ * The button matters more here than on the site. A tab pressed again does not
+ * reload the screen it is already on, and a console on a phone's home screen
+ * has no address bar to reload from.
+ */
+export function Arriving({ what, answer }: { what: string; answer: Async<unknown> }) {
+  if (answer.error) return <ErrorNote error={answer.error} onAgain={answer.reload} />
+  if (answer.loading && !answer.data) return <Loading what={what} />
+  return null
 }
 
 /** Nothing here yet, said in a sentence rather than left as blank space. */

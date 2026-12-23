@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 
 import type { RateChange } from '../src/lib/console'
 import { detail, rateBoard } from './support/answers'
@@ -425,6 +425,7 @@ test('what is written while a photograph uploads is kept', async ({ browser, bas
     }),
   )
   await page.route('**/api/admin/photos', async (route) => {
+    expect(route.request().headers()['content-type']).toMatch(/^multipart\/form-data; boundary=/)
     await upload.released
     await route.fulfill({ status: 201, json: { path: '/logo.svg?new' } })
   })
@@ -444,5 +445,53 @@ test('what is written while a photograph uploads is kept', async ({ browser, bas
   await expect(described).toHaveCount(2)
   await expect(words).toHaveValue('A new paragraph')
   await expect(described.first()).toHaveValue('The porch in June')
+  await page.context().close()
+})
+
+/**
+ * The sentence for a lost connection says to try again, and a console on a
+ * phone's home screen has no address bar to do it with: every screen that could
+ * not load offers it, the gate in front of them included.
+ */
+test('every console screen that fails to load can be asked again', async ({ browser, baseURL }) => {
+  test.setTimeout(60_000)
+  const page = await consolePage(browser, baseURL!)
+  await page.route('**/api/admin/bookings/BH-E2EAAA', (route) => route.fulfill({ json: detail() }))
+  let broken = ''
+  let struck = 0
+  await page.route('**/api/admin/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path !== broken) return route.fallback()
+    broken = ''
+    struck += 1
+    return route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' })
+  })
+
+  const heading = (name: string) => page.getByRole('heading', { name, exact: true })
+  const button = (name: string) => page.getByRole('button', { name })
+  const screens: [string, string, Locator][] = [
+    ['today', 'me', heading('Arriving')],
+    ['today', 'today', heading('Arriving')],
+    ['bookings/BH-E2EAAA', 'bookings/BH-E2EAAA', heading('What it costs')],
+    ['calendar', 'calendar', heading('Block a room')],
+    ['rates', 'rates', heading('Seasons')],
+    ['rooms', 'rooms', button('Edit').first()],
+    ['menu', 'menu', button('Publish the menu')],
+    ['events', 'events', button('Save events')],
+    ['pages', 'attractions', button('Save the list')],
+    ['email', 'email-templates', button('Edit').first()],
+    ['settings', 'settings', button('Save settings')],
+    ['account', 'devices', button('Sign out every phone')],
+  ]
+  for (const [i, [screen, asks, shown]] of screens.entries()) {
+    broken = `/api/admin/${asks}`
+    await page.goto(`/admin/${screen}`)
+    await expect(page.getByRole('alert')).toContainText('We could not reach the inn just now')
+    await expect(shown).toHaveCount(0)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(shown).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(struck).toBe(i + 1)
+  }
   await page.context().close()
 })

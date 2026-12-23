@@ -12,9 +12,10 @@ import {
 } from '../../lib/console'
 import { addMonths, formatDate, formatSpan, today } from '../../lib/dates'
 import { reaches } from '../../lib/seasons'
-import { ErrorNote, Loading } from '../../components/Layout'
+import { ErrorNote } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import {
+  Arriving,
   Aside,
   Button,
   Card,
@@ -49,8 +50,7 @@ export function Rates() {
       title="Rates"
       subtitle="The price of each room, season by season. Saving a season updates the price of every night it covers."
     >
-      {board.loading && !board.data && <Loading what="the rate grid" />}
-      {board.error && <ErrorNote error={board.error} />}
+      <Arriving what="the rate grid" answer={board} />
       {board.data && <Board board={board.data} onChanged={board.reload} />}
     </Screen>
   )

@@ -10,11 +10,11 @@ import {
   type PageCopy,
 } from '../../lib/console'
 import { useFollowMove } from '../../lib/focus'
-import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import { Photos } from './Photos'
 import { policySections, tokenNames } from '../../lib/policies'
 import {
+  Arriving,
   Aside,
   Button,
   Card,
@@ -54,8 +54,7 @@ export function PageCopyEditor() {
 
   return (
     <Screen title="Pages" subtitle="What the site says and shows about the inn.">
-      {pages.loading && !pages.data && <Loading what="the pages" />}
-      {pages.error && <ErrorNote error={pages.error} />}
+      <Arriving what="the pages" answer={pages} />
 
       <Aside>
         Pick a page to edit it. If you empty the words, that part of the page is left out rather
@@ -129,8 +128,7 @@ function Nearby() {
         </span>
       </div>
 
-      {loaded.loading && !loaded.data && <Loading what="the list" />}
-      {loaded.error && <ErrorNote error={loaded.error} />}
+      <Arriving what="the list" answer={loaded} />
       {/* contents: the box is only there to find the buttons in. */}
       <div ref={root} className="contents">
         {list?.map((place, i) => (

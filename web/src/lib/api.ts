@@ -175,7 +175,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(path, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      // A form names its own type, with the boundary only fetch knows.
+      headers:
+        init?.body instanceof FormData
+          ? init.headers
+          : { 'Content-Type': 'application/json', ...init?.headers },
     })
   } catch (err) {
     // A request the caller cancelled is not a network failure.
