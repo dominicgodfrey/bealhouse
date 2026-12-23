@@ -37,10 +37,12 @@ func TestAGuestCardCountsStaysAndNotesOnceEach(t *testing.T) {
 		codes = append(codes, made.Code)
 	}
 	// What each stay has collected, set directly: how the money arrived is not
-	// what is being tested, and the card sums whatever the column holds.
+	// what is being tested, and the card sums whatever the column holds. Moved
+	// into the past the same way, since only a stay that is over is counted.
 	if _, err := tx.Exec(ctx,
-		`UPDATE bookings SET amount_paid_cents = 1000 WHERE code = ANY($1)`, codes); err != nil {
-		t.Fatalf("recording what each stay paid: %v", err)
+		`UPDATE bookings SET amount_paid_cents = 1000, checkin = checkin - 1000, checkout = checkout - 1000
+		 WHERE code = ANY($1)`, codes); err != nil {
+		t.Fatalf("recording what each past stay paid: %v", err)
 	}
 
 	cards, err := o.Guests(ctx, console.GuestSearch{Query: email})

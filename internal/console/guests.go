@@ -19,13 +19,15 @@ type GuestCard struct {
 	Email string `json:"email"`
 	Phone string `json:"phone,omitempty"`
 
-	// Stays counts confirmed stays only. A guest who booked and cancelled has
-	// stayed no times, and a "3 stays" that quietly included two abandoned holds
-	// is a number worse than none — the owner greeting a first-time visitor as a
-	// regular is the mistake it causes.
+	// Stays counts confirmed stays that are over, the ones they checked out of.
+	// A guest who booked and cancelled has stayed no times, nor has one still to
+	// come, and a "3 stays" that quietly included two abandoned holds is a
+	// number worse than none — the owner greeting a first-time visitor as a
+	// regular is the mistake it causes. LastCheckout is the latest of the same.
 	Stays int64 `json:"stays"`
 
-	// LifetimeCents is gross collected across those stays, which is decision
+	// LifetimeCents is gross collected across every confirmed stay, one still
+	// to come included, which is decision
 	// #25's figure: refunds are rows in the ledger, not subtractions, so this is
 	// what the card was charged rather than what the inn kept.
 	LifetimeCents int64 `json:"lifetimeCents"`
@@ -67,6 +69,7 @@ func (o *Ops) Guests(ctx context.Context, in GuestSearch) ([]GuestCard, error) {
 		FromDate:    from,
 		ToDate:      to,
 		RowLimit:    int32(limit),
+		Today:       dateOf(civil.Today()),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("console: searching guests: %w", err)
@@ -155,7 +158,9 @@ func (o *Ops) Guest(ctx context.Context, id int64) (GuestFile, error) {
 			OutstandingCents: stay.Owed(s.Status, s.TotalCents, s.AmountPaidCents),
 		})
 		if s.Status == stay.Confirmed {
-			out.Guest.Stays++
+			if !s.Checkout.Time.After(civil.Today()) {
+				out.Guest.Stays++
+			}
 			out.Guest.LifetimeCents += s.AmountPaidCents
 		}
 	}

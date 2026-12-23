@@ -258,9 +258,10 @@ WHERE status = 'confirmed'
 -- Guests, searchable the way the owner remembers people: by name, by email, by
 -- phone, by the code on the paperwork, or by which room they had.
 --
--- Counts are FILTERed to confirmed stays. A guest who booked and cancelled has
--- stayed zero times, and a "3 stays" that includes two abandoned holds is worse
--- than no number at all.
+-- Counts are FILTERed to confirmed stays that are over. A guest who booked and
+-- cancelled has stayed zero times, and so has one who is still to come; a
+-- "3 stays" that includes two abandoned holds is worse than no number at all.
+-- The money is what has been collected, so it counts a stay to come as well.
 --
 -- The notes are counted in a subquery rather than joined (P7-DB-1). Bookings
 -- and notes are both one-to-many from the guest, and joining both multiplied
@@ -273,9 +274,9 @@ SELECT
   g.email,
   g.phone,
   g.created_at,
-  count(b.id) FILTER (WHERE b.status = 'confirmed')::bigint AS stays,
+  count(b.id) FILTER (WHERE b.status = 'confirmed' AND b.checkout <= sqlc.arg(today)::date)::bigint AS stays,
   coalesce(sum(b.amount_paid_cents) FILTER (WHERE b.status = 'confirmed'), 0)::bigint AS lifetime_cents,
-  max(b.checkout) FILTER (WHERE b.status = 'confirmed')::date AS last_checkout,
+  max(b.checkout) FILTER (WHERE b.status = 'confirmed' AND b.checkout <= sqlc.arg(today)::date)::date AS last_checkout,
   (SELECT count(*) FROM guest_notes n WHERE n.guest_id = g.id)::bigint AS notes
 FROM guests g
 LEFT JOIN bookings b ON b.guest_id = g.id

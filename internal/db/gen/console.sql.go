@@ -1536,39 +1536,40 @@ SELECT
   g.email,
   g.phone,
   g.created_at,
-  count(b.id) FILTER (WHERE b.status = 'confirmed')::bigint AS stays,
+  count(b.id) FILTER (WHERE b.status = 'confirmed' AND b.checkout <= $1::date)::bigint AS stays,
   coalesce(sum(b.amount_paid_cents) FILTER (WHERE b.status = 'confirmed'), 0)::bigint AS lifetime_cents,
-  max(b.checkout) FILTER (WHERE b.status = 'confirmed')::date AS last_checkout,
+  max(b.checkout) FILTER (WHERE b.status = 'confirmed' AND b.checkout <= $1::date)::date AS last_checkout,
   (SELECT count(*) FROM guest_notes n WHERE n.guest_id = g.id)::bigint AS notes
 FROM guests g
 LEFT JOIN bookings b ON b.guest_id = g.id
-WHERE ($1::text = ''
-       OR g.name  ILIKE '%' || $1::text || '%'
-       OR g.email ILIKE '%' || $1::text || '%'
-       OR g.phone ILIKE '%' || $1::text || '%'
-       OR ($2::text <> ''
+WHERE ($2::text = ''
+       OR g.name  ILIKE '%' || $2::text || '%'
+       OR g.email ILIKE '%' || $2::text || '%'
+       OR g.phone ILIKE '%' || $2::text || '%'
+       OR ($3::text <> ''
            AND regexp_replace(g.phone, '\D', '', 'g')
-               LIKE '%' || $2::text || '%')
+               LIKE '%' || $3::text || '%')
        OR EXISTS (SELECT 1 FROM bookings c
-                  WHERE c.guest_id = g.id AND c.code = $3::text))
-  AND ($4::bigint = 0
+                  WHERE c.guest_id = g.id AND c.code = $4::text))
+  AND ($5::bigint = 0
        OR EXISTS (SELECT 1 FROM bookings c
                   JOIN booking_rooms br ON br.booking_id = c.id
-                  WHERE c.guest_id = g.id AND br.room_id = $4::bigint))
+                  WHERE c.guest_id = g.id AND br.room_id = $5::bigint))
   -- One stay has to touch the window, the same overlap SearchBookings uses.
   -- Two separate tests matched any guest with one stay before the window and
   -- another after it (P7-DB-2).
-  AND (($5::date IS NULL AND $6::date IS NULL)
+  AND (($6::date IS NULL AND $7::date IS NULL)
        OR EXISTS (SELECT 1 FROM bookings c
                   WHERE c.guest_id = g.id
-                    AND ($5::date IS NULL OR c.checkout > $5::date)
-                    AND ($6::date   IS NULL OR c.checkin <= $6::date)))
+                    AND ($6::date IS NULL OR c.checkout > $6::date)
+                    AND ($7::date   IS NULL OR c.checkin <= $7::date)))
 GROUP BY g.id
 ORDER BY max(b.checkout) DESC NULLS LAST, g.name, g.id
-LIMIT $7::int
+LIMIT $8::int
 `
 
 type SearchGuestsParams struct {
+	Today       pgtype.Date
 	Query       string
 	PhoneDigits string
 	CodeTyped   string
@@ -1596,9 +1597,10 @@ type SearchGuestsRow struct {
 // Guests, searchable the way the owner remembers people: by name, by email, by
 // phone, by the code on the paperwork, or by which room they had.
 //
-// Counts are FILTERed to confirmed stays. A guest who booked and cancelled has
-// stayed zero times, and a "3 stays" that includes two abandoned holds is worse
-// than no number at all.
+// Counts are FILTERed to confirmed stays that are over. A guest who booked and
+// cancelled has stayed zero times, and so has one who is still to come; a
+// "3 stays" that includes two abandoned holds is worse than no number at all.
+// The money is what has been collected, so it counts a stay to come as well.
 //
 // The notes are counted in a subquery rather than joined (P7-DB-1). Bookings
 // and notes are both one-to-many from the guest, and joining both multiplied
@@ -1606,6 +1608,7 @@ type SearchGuestsRow struct {
 // tripled.
 func (q *Queries) SearchGuests(ctx context.Context, arg SearchGuestsParams) ([]SearchGuestsRow, error) {
 	rows, err := q.db.Query(ctx, searchGuests,
+		arg.Today,
 		arg.Query,
 		arg.PhoneDigits,
 		arg.CodeTyped,
