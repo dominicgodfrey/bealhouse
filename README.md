@@ -1,211 +1,118 @@
 # Beal House
 
-Booking engine, marketing site, and admin console for a 7-room inn. One Go binary
-serves the JSON API and an embedded React SPA. See [ARCHITECTURE.md](ARCHITECTURE.md)
-for the design and the build order this repo follows.
+The direct booking engine, marketing site and owner's admin console for a seven-room inn in Littleton, New Hampshire, shipped as a single Go binary with the React frontend embedded in it.
 
-**Status:** steps 1–7 are done, and the site is up on its staging address with
-the seed, the photographs, Resend and sandbox Stripe keys — the full Stripe
-verification matrix was run against that sandbox on 2026-09-09. What is left
-is not code: the owner's own words and photographs for the two rooms the old
-site never had, the switch to live keys, and the DNS cutover.
-`STRIPE_FAKE=true` walks the whole booking journey on a machine with no keys.
+<!-- TODO(Dom): screenshot of the home page with the date search -->
+<!-- TODO(Dom): short GIF of search -> room -> confirm -> pay -> confirmed (record it with STRIPE_FAKE=true so no real card appears) -->
+<!-- TODO(Dom): screenshot of the admin console's Today view or calendar on a phone, with sample data only -->
 
-| Working today | Where |
-|---|---|
-| The booking flow, search → hold → pay → confirmed | [web/src/routes](web/src/routes) |
-| Double-booking prevention | [internal/occupancy](internal/occupancy/occupancy.go) |
-| `POST /api/bookings` — books and holds, revalidating server-side | [internal/booking](internal/booking/booking.go) |
-| Sellable spans per room, for the date picker | [internal/availability](internal/availability/calendar.go) |
-| Deposits, tax, refunds | [internal/pricing](internal/pricing/pricing.go) |
-| Payments, the ledger and the webhook | [internal/payments](internal/payments) · [internal/gateway](internal/gateway) |
-| The ten emails, queued not sent inline | [internal/email](internal/email) |
-| Passkey sign-in, no password anywhere | [internal/admin](internal/admin) |
-| Everything the owner does once signed in | [internal/console](internal/console) |
-| Photograph upload and serving | [internal/media](internal/media) |
-| Per-route `<head>`, JSON-LD, sitemap | [internal/httpx/meta.go](internal/httpx/meta.go) |
-| Deploying, backups and the restore drill | [deploy/](deploy/README.md) |
+## Why
 
-## Prerequisites
+The inn is my family's business. It had only a placeholder website, so I built the whole web property from scratch: guests search dates and book a room directly, the site carries the restaurant menu, events and the inn's story, and the owners run everything from their phones without touching a database.
 
-| Tool | Notes |
-|---|---|
-| Go 1.26+ | `goose` and `sqlc` come from `go tool`, so nothing extra to install |
-| Node 22.22+ | for the Vite build and the Playwright suite |
-| Docker | local Postgres via `docker compose` |
-| GNU make | optional — every target is a one-line command, listed below |
+The interesting constraint is that the inventory is tiny. Seven rooms means a double booking, a lost payment or a held room that never comes back is a real cost to a real business, so most of the engineering here is about correctness under concurrency and failure rather than scale.
 
-## First run
+## Highlights
 
-```bash
-cd web && npm install && npm run build && cd ..
-go build -o bin/bealhouse ./cmd/server
-./bin/bealhouse
+- **Double booking is impossible at the database level.** Confirmed stays, checkout holds and owner date blocks all live in one `room_occupancy` table guarded by a Postgres `EXCLUDE USING gist (room_id WITH =, during WITH &&)` constraint. Claims take a per-room advisory lock first, which removed a real deadlock that a concurrency test firing simultaneous bookings at the last free room surfaced about once in 25 runs. That suite runs 100 times nightly in CI.
+- **Payments that survive retries, races and crashes.** Stripe webhooks are signature-verified and idempotent on `(stripe_id, status)`, so a declined attempt and a later success on the same PaymentIntent are both kept. The ledger only grows (refunds are rows, never subtractions). If a payment lands after a room's hold has lapsed, the stay re-claims the room through the same constraint, and if it was resold in the meantime the guest is refunded in full automatically.
+- **A test double that cannot reach production.** `STRIPE_FAKE=true` swaps in a processor that mints `_fake`-prefixed ids and signs its own webhooks, so the whole journey (hold, pay, webhook, confirmed stay, confirmation email) runs on a laptop with no Stripe account. Everything downstream of it is the production code path. It refuses to start unless it is explicitly enabled, no Stripe variable is set, and the environment is `dev`.
+- **Durable background work without a queue server.** Expiring holds, the "you will be charged tomorrow" email, the off-session balance charge and push notifications run from one Postgres jobs table polled with `FOR UPDATE SKIP LOCKED`. Claimed jobs are leased rather than deleted, so a crash mid-job means the work comes back on its own, and every handler is written to tolerate running twice.
+- **Phishing-resistant admin sign-in.** The console uses passkeys (WebAuthn) with no password anywhere. Nothing stored server-side is a credential, and sessions are hashed rows.
+- **Pages crawlers can actually read.** The Go server writes each route's title, description, canonical URL, Open Graph tags and schema.org JSON-LD into the HTML before serving it, from the same queries the page's own API calls use, and prerenders the page body for crawlers that never run JavaScript. It also generates `sitemap.xml`, `robots.txt` and `llms.txt` from live data.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    G["Guest browser"] --> C["Caddy<br/>TLS"]
+    O["Owner's phone<br/>(passkey)"] --> C
+    C --> B["bealhouse binary<br/>chi router, JSON API,<br/>embedded React SPA,<br/>job runner"]
+    B --> P[("PostgreSQL<br/>bookings, occupancy,<br/>ledger, jobs")]
+    B --> M["Media on disk<br/>content-addressed"]
+    B <-->|PaymentIntents, webhooks| S["Stripe"]
+    B -->|queued email| R["Resend"]
+    B -->|web push| W["Owner's browsers"]
 ```
 
-Then open <http://localhost:8080>. `/api/health` reports whether the database is
-reachable; it stays `200 OK` either way so the binary is diagnosable when
-Postgres is down.
+One binary carries the API, the built SPA (`embed.FS`), the SQL migrations and the background job runner, so shipping a release is copying one file to the server and running `bealhouse migrate up` there. Queries are hand-written SQL compiled to type-safe Go by sqlc; CI fails if the generated code is stale. Money is integer cents everywhere, and dates on both sides are civil `YYYY-MM-DD` values in the inn's time zone, never JavaScript `Date` objects, so a guest's browser time zone cannot shift a check-in day.
 
-With make: `make dev`.
+| Area | Where |
+|---|---|
+| Search, sellable date spans for the picker | `internal/availability` |
+| A booking and its hold, in one transaction | `internal/booking` |
+| The exclusion constraint and its error translation | `internal/occupancy` |
+| Seasonal rates materialized to a nightly calendar | `internal/rates` |
+| Deposits, balance, tax and refunds | `internal/pricing`, `internal/payments` |
+| Stripe, the fake processor, webhooks | `internal/gateway` |
+| Durable jobs | `internal/jobs` |
+| Passkey sign-in and sessions | `internal/admin` |
+| Everything the owner does once signed in | `internal/console` |
+| Transactional email, PDF confirmations, web push | `internal/email`, `internal/pdf`, `internal/push` |
+| Photo upload, resizing and serving | `internal/media` |
+| Router, middleware, rate limiting, head and prerender | `internal/httpx` |
+| Frontend routes (guest site and `/admin`) | `web/src/routes` |
+| Deploy, nightly backup, weekly restore drill | `deploy/` |
 
-## Database
+[ARCHITECTURE.md](ARCHITECTURE.md) is the full design record: every decision, its reasoning, and the revisions.
+
+### The admin console
+
+A mobile-first console at `/admin` covers the day-to-day: a Today view, a calendar and list of bookings, manual bookings and date blocks, cancellations and refunds, collecting an outstanding balance, the room-by-season rate grid, room descriptions and photos, the restaurant menu, events, page copy, the text of the transactional emails, and inquiries from the contact form. Owners get a web push notification when a booking is confirmed.
+
+## Tech stack
+
+- **Backend:** Go, chi, pgx, sqlc, goose, stripe-go, go-webauthn
+- **Database:** PostgreSQL (17 in CI and production; `btree_gist` for the exclusion constraint)
+- **Frontend:** React 19, TypeScript, Vite, React Router, Tailwind CSS, Stripe Elements
+- **Services:** Stripe (payments), Resend (email), Sentry (errors), Web Push (VAPID)
+- **Testing:** Go tests against a real Postgres, Playwright for the browser journey
+- **Ops:** Caddy, systemd units and timers, GitHub Actions
+
+## Running locally
+
+Requires Go 1.26+, Node 22+ and Docker (for Postgres).
 
 ```bash
+# Postgres, schema and seed data
 docker compose up -d postgres
 cp .env.example .env
-go tool goose -dir internal/db/migrations postgres "$DATABASE_URL" up
+export DATABASE_URL='postgres://bealhouse:bealhouse@localhost:5432/bealhouse?sslmode=disable'
+go run ./cmd/server migrate up
+make seed
+
+# build the SPA, then the binary that embeds it
+cd web && npm ci && npm run build && cd ..
+go build -o bin/bealhouse ./cmd/server
+
+# walk the whole booking journey with no Stripe account
+STRIPE_FAKE=true ./bin/bealhouse
+# open http://localhost:8080
 ```
 
-The app boots without `DATABASE_URL` — health just reports `db: not_configured`.
-That is deliberate, so frontend work does not require Postgres running.
+The binary also boots with no `DATABASE_URL` at all, so frontend work does not need Postgres; `/api/health` reports what is and is not configured. For hot reload, run the binary and `cd web && npm run dev` side by side (Vite proxies `/api`). `make help` lists every task.
 
-**Postgres, not SQLite**, because `room_occupancy` relies on a GiST exclusion
-constraint to make double-booking structurally impossible. Migration 00001
-installs `btree_gist` for exactly that reason.
-
-## Behind a proxy
-
-`POST /api/bookings` is rate limited per client address, because it is anonymous
-and every call takes a room off sale for the hold TTL. **Deployed behind Caddy,
-set `BEHIND_PROXY=true`** — otherwise every guest looks like the proxy, shares one
-bucket, and legitimate traffic starts seeing 429s. Locally it stays unset: the
-header it enables is only trustworthy when something trusted sets it.
-
-## Day-to-day
-
-| Task | Command |
-|---|---|
-| Frontend with HMR | `cd web && npm run dev` → <http://localhost:5173> (proxies `/api` to :8080) |
-| Full binary | `make dev` |
-| Go tests | `go test ./...` |
-| New migration | `go tool goose -dir internal/db/migrations -s create <name> sql` |
-| Apply migrations | `go tool goose … up`, or `./bin/bealhouse migrate up` — same files |
-| Regenerate queries | `go tool sqlc generate` |
-| Concurrency, hard | `make stress`, or `go test ./internal/occupancy/ ./internal/booking/ ./internal/console/ -count=100 -timeout 20m` |
-| Deploy | `BEAL_HOST=inn@… ./deploy/deploy.sh` — see [deploy/README.md](deploy/README.md) |
-
-The binary carries the migrations as well as the SPA, so `bealhouse migrate up`
-brings a database up to the shape that exact binary expects with nothing else
-installed beside it. `go tool goose` reads the same files and stays the
-convenient thing locally; there is one history, not two.
-
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs gofmt, vet, the
-generated-code check, and the full suite against a real Postgres on every push —
-under `-race`, which is the one place it can run, since the development machine
-has no C compiler. The 100× concurrency suite runs nightly.
-
-For frontend work, run the Go binary and `npm run dev` side by side. For anything
-touching the API, rebuild the binary — the SPA it serves is the one embedded at
-compile time.
-
-## Layout
-
-```
-cmd/server/              the binary: HTTP server and job runner, plus the
-                         migrate, enroll and vapid subcommands
-cmd/importphotos/        one-shot: the old site's photographs, through the upload pipeline
-cmd/importowners/        one-shot: the About page's photograph
-internal/config/         environment + .env loading
-internal/httpx/          chi router, JSON API, the Stripe webhook, the per-route
-                         head and body, SPA serving with history fallback
-internal/availability/   the search: capacity, occupancy, rates, min stay;
-                         and the sellable spans the date picker greys from
-internal/booking/        a booking and its hold, in one transaction; the manage
-                         link; the hold sweep and the departure-morning note
-internal/occupancy/      the exclusion constraint and its error translation
-internal/rates/          seasons to nightly calendar
-internal/pricing/        integer-cent money: deposits, tax, refunds
-internal/payments/       the payment state machine, the ledger, refunds, the T-7
-                         charge — and no Stripe SDK
-internal/gateway/        everything Stripe-shaped: the adapter, the fake, the webhook parser
-internal/jobs/           the durable job runner
-internal/email/          the ten messages, their editable copy, the Resend sender
-internal/push/           Web Push to the owner's phones
-internal/admin/          passkey sign-in and sessions
-internal/console/        everything the owner does once signed in
-internal/media/          photograph upload, re-encoding and serving
-internal/pdf/            the confirmation PDF
-internal/sentry/         error reporting, as an slog handler
-internal/civil/          the inn's calendar in America/New_York
-internal/testdb/         test helpers: real Postgres, rolled-back transactions
-internal/db/migrations/  goose SQL migrations
-internal/db/queries/     hand-written SQL; sqlc generates Go into internal/db/gen
-internal/db/seed/        the seven rooms, the owner's copy, the local area, the
-                         rate grid, and a mock menu for development only
-web/src/lib/             the API clients, civil dates, money, span rules
-web/src/routes/          the public pages and the booking flow; admin/ is the console
-web/e2e/                 the Playwright suite
-web/embed.go             embeds web/dist into the binary
-deploy/                  units, Caddyfile, deploy, backup and restore scripts
-scripts/                 stripe-test-mode.sh: every money path against Stripe's test mode
-```
-
-Dates in the frontend are `YYYY-MM-DD` strings, never `Date` objects. A `Date`
-is an instant, and the moment one is used for a check-in the guest's browser
-timezone starts deciding what day it is — someone in Los Angeles opening the
-picker at 9pm would be offered yesterday. `web/src/lib/dates.ts` mirrors
-`internal/civil` on the server.
-
-Tests need Postgres running and seeded; they skip cleanly when it is not
-reachable. Tests that rewrite reference data run inside a rolled-back
-transaction, so `go test ./...` never leaves the dev database altered.
-
-The browser suite is Playwright, and it starts the binary itself:
+## Tests
 
 ```bash
-cd web && npx playwright install chromium && npx playwright test
+go test ./...                                      # needs Postgres running, migrated and seeded
+go test -race -count=1 ./...                       # what CI runs
+go test ./internal/occupancy/ ./internal/booking/ ./internal/console/ -count=100   # the concurrency suite, hard
+cd web && npx playwright install chromium && npx playwright test                  # browser journey
 ```
 
-It covers what only a browser can — that the booking flow's screens join up and
-carry one total between them, that the `<head>` the Go server writes reaches the
-document, and that the console's gate holds — against the stand-in payment
-processor, so it needs no Stripe account. It books real rooms in its own stretch
-of the calendar and clears them before and after the run.
+Tests run against a real Postgres, because the guarantees they check (the exclusion constraint, the GiST index, transaction isolation) are Postgres properties. Tests that change reference data run inside a rolled-back transaction. CI runs `gofmt`, `go vet`, the sqlc freshness check, migrations through the binary itself, the full suite under `-race`, and the Playwright suite on every push, with the 100x concurrency suite nightly.
 
-`web/dist/` is committed with an empty `.gitkeep` because `//go:embed all:dist`
-will not compile against a missing directory. Vite's `emptyOutDir` deletes it on
-every build, so a small plugin in `vite.config.ts` writes it back.
+## Project status
 
-## Content ownership
+All application features are built and the full Stripe test-mode verification has been run (test cards, 3-D Secure, webhooks, Test Clocks for the scheduled balance charge). What remains before launch is not code: final copy and photographs from the owners, live payment keys, and the DNS cutover to the inn's domain.
 
-Room descriptions, photos, amenities, and rate seasons are all owner-managed
-through the admin console, and none of it should be edited in SQL now that the
-console exists.
+Deliberately out of scope for now: table reservations, guest accounts, gift cards and event deposits. Availability rows already carry a `source` column so syncing with booking channels can be added later as an adapter rather than a rewrite; no channel sync exists today.
 
-The seed is in halves. `rooms.sql` is the seven rooms as facts and marks every
-description `PLACEHOLDER`. `content.sql` is provisional copy transcribed off the
-inn's current site — the owner's own sentences — and fills amenities and clears
-those placeholders; only one of the seven rooms is described there, because only
-one was described on the site it came from. (That site has since added a Flume
-Suite paragraph, not yet transcribed — see OWNER-SETUP §2.) `menu-mock.sql` is invented structure
-for exercising the editor and must not reach production. `rates.sql` is the
-inn's real seasons and prices, and it is the one seed whose numbers charge a card.
+## Operating it
 
-**[OWNER-SETUP.md](OWNER-SETUP.md) is the checklist**: every screen that still
-needs the owner, where it is, and what is placeholder in the database today.
+Day-to-day development commands and the repo layout are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Deployment, backups and the restore drill are documented in [deploy/README.md](deploy/README.md). What the owners still configure from the console is in [OWNER-SETUP.md](OWNER-SETUP.md).
 
-## Not yet built
+## License
 
-Step 8, launch, and most of what is left there is an account or a decision
-rather than code — see the checklist at the end of
-[deploy/README.md](deploy/README.md). The deploy layer itself is written and the
-restore drill has been run.
-
-What needs an account is in: `gateway.Stripe` has been through the verification
-matrix in ARCHITECTURE.md against a sandbox — test cards, 3-D Secure,
-`stripe listen`, Test Clocks — and `email.Resend` sends from the staging box.
-Going live is swapping the three Stripe keys for the live set and registering
-the webhook on the final domain. Push notifications need no account, only a
-`bealhouse vapid` key pair, which the box has.
-
-What needs the owner: one read of the rate grid (it is already the inn's real
-prices, and the one thing here that charges a card), room descriptions,
-photographs for two rooms, the menu, the page prose, and a pass over the ten
-email messages — all of it in [OWNER-SETUP.md](OWNER-SETUP.md). Everything but
-the rates renders as *nothing* until written, rather than as a placeholder
-somebody has to remember to delete.
-
-AVIF is deliberately not built (decision #16). Photographs ship as a ladder of
-four widths in JPEG and WebP; AVIF is feasible with no cgo, and would move the
-encoding into a background job for the last slice of the saving.
+No license file. <!-- TODO(Dom): this is a client/family site; "all rights reserved" (no LICENSE) is a reasonable choice. Say so explicitly here if you keep it that way. -->

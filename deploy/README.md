@@ -211,7 +211,7 @@ BEHIND_PROXY=true
 DATABASE_URL=postgres://bealhouse:<password>@127.0.0.1:5432/bealhouse?sslmode=disable
 # The staging address during the cutover period; the canonical and every
 # og:url are built on it, so it changes at the DNS cutover and not before.
-SITE_URL=https://new.thebealhouse.com
+SITE_URL=https://staging.example.com
 
 # In neither the binary nor pg_dump. Under /var/lib so a deploy does not
 # overwrite it and backup.sh does reach it (decision #16).
@@ -277,7 +277,7 @@ the unit's sandbox refuses to open the log file the Caddyfile names. Both
 were found on the live box.
 
 **During the staging period the `www.` block is commented out** in the copy
-on the box, because `www.new.thebealhouse.com` has no record and Caddy would
+on the box, because `www.staging.example.com` has no record and Caddy would
 otherwise ask Let's Encrypt for it forever. Reinstalling `deploy/Caddyfile` at
 cutover restores it.
 
