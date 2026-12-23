@@ -12,15 +12,19 @@ import (
 	"bealhouse/internal/rates"
 )
 
-// DefaultCalendarMonths is how much of the calendar a picker asks for when it
-// does not say. A year covers any stay a guest is realistically planning while
-// keeping the response small enough to fetch on page load.
+// DefaultCalendarMonths is the least of the calendar a picker is given when it
+// does not say how much. A year covers any stay a guest is realistically
+// planning while keeping the response small enough to fetch on page load. It is
+// given more when stays are on sale that end after that (Spans).
 const DefaultCalendarMonths = 12
 
 // CalendarRequest is a window of the calendar, filtered the same way a search
 // is. The filters matter: a picker that greys dates for the whole property
 // would happily offer a party of four a date only the two-person rooms are free
 // on.
+//
+// Without a To it runs as far as any stay on sale can end, which only the
+// settings know.
 type CalendarRequest struct {
 	From   time.Time
 	To     time.Time
@@ -75,14 +79,19 @@ type Calendar struct {
 // nothing beyond the generated rate horizon to describe.
 func Spans(ctx context.Context, q *db.Queries, req CalendarRequest) (Calendar, error) {
 	today := civil.Today()
-	from, to := clamp(req.From, req.To, today)
-
 	guests := min(max(req.Guests, 1), MaxGuests)
 
 	settings, err := q.GetSettings(ctx)
 	if err != nil {
 		return Calendar{}, fmt.Errorf("availability: loading settings: %w", err)
 	}
+
+	// The last arrival can stay the longest stay, and its checkout has to be on
+	// the calendar too. A year's worth stopped short of both once guests could
+	// book eleven or twelve months ahead.
+	lastArrival := LastArrival(today, int(settings.MaxAdvanceMonths))
+	lastCheckout := civil.AddDays(lastArrival, int(settings.MaxStayNights))
+	from, to := clamp(req.From, req.To, today, lastCheckout)
 
 	rows, err := q.ListSellableNights(ctx, db.ListSellableNightsParams{
 		FromDate: pgtype.Date{Time: from, Valid: true},
@@ -99,7 +108,7 @@ func Spans(ctx context.Context, q *db.Queries, req CalendarRequest) (Calendar, e
 		Guests:        guests,
 		Rooms:         group(rows),
 		MaxStayNights: int(settings.MaxStayNights),
-		LastArrival:   LastArrival(today, int(settings.MaxAdvanceMonths)).Format(time.DateOnly),
+		LastArrival:   lastArrival.Format(time.DateOnly),
 	}, nil
 }
 
@@ -141,8 +150,9 @@ func group(rows []db.ListSellableNightsRow) []RoomSpans {
 
 // clamp holds the window inside what the calendar can honestly describe: no
 // earlier than today, no later than the generated rate horizon, and never
-// inverted.
-func clamp(from, to, today time.Time) (time.Time, time.Time) {
+// inverted. A window with no end reaches lastCheckout, or DefaultCalendarMonths
+// if that is later.
+func clamp(from, to, today, lastCheckout time.Time) (time.Time, time.Time) {
 	if from.IsZero() || from.Before(today) {
 		from = today
 	}
@@ -150,6 +160,9 @@ func clamp(from, to, today time.Time) (time.Time, time.Time) {
 	horizon := civil.AddMonths(today, rates.HorizonMonths)
 	if to.IsZero() {
 		to = civil.AddMonths(from, DefaultCalendarMonths)
+		if to.Before(lastCheckout) {
+			to = lastCheckout
+		}
 	}
 	if to.After(horizon) {
 		to = horizon

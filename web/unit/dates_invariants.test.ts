@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import './resolve.mjs'
 
 const { addDays, addMonths, monthGrid, nights, today } = await import('../src/lib/dates.ts')
-const { indexSpans } = await import('../src/lib/spans.ts')
+const { indexSpans, lastMonthOffered } = await import('../src/lib/spans.ts')
 
 const deep = Boolean(process.env.INVARIANTS_DEEP)
 const DAY = 86_400_000
@@ -133,6 +133,10 @@ function check(rooms: Room[], first: number, most: number, last: number) {
       assert.ok(offered === want, `${why()} offered ${offered}, on sale ${want}`)
     }
     assert.ok(!leaving.has(days[first + from].text), 'a stay of no nights')
+    assert.ok(
+      leaving.size > 0 || !index.arrivals.has(days[first + from].text),
+      `${JSON.stringify(rooms)}, longest ${most}: night ${from} can be arrived on and never left`,
+    )
   }
 }
 
@@ -152,4 +156,21 @@ test('the picker offers a stay exactly when one room has all of it: every room o
 test('the picker never joins two rooms into a stay neither can give: every pair of rooms', () => {
   const rooms = everyRoom(deep ? 4 : 3, 4)
   for (const a of rooms) for (const b of rooms) check([a, b], start, 31, 9)
+})
+
+// Offered by the calendar's days, and reached by its arrows. The settings let
+// guests book from one to twelve months ahead.
+test('the picker’s last month has the end of the last stay on sale, and no month is after it for nothing', () => {
+  for (const day of five) {
+    const index = days.indexOf(day)
+    for (let ahead = 1; ahead <= 12; ahead++) {
+      const last = days.findIndex((x) => x.text === addMonths(day.text, ahead))
+      const calendar = { from: day.text, to: day.text, guests: 1, rooms: [], maxStayNights: 31, lastArrival: days[last].text }
+      const leaves = days[last + 31]
+      const month = lastMonthOffered(calendar, day.text)
+      const year = days.find((x) => x.d === 1 && (x.y - day.y) * 12 + x.m - day.m === 11 && x.n > days[index].n - 31)!
+      const ends = days.find((x) => x.y === leaves.y && x.m === leaves.m && x.d === 1)!
+      assert.equal(month, (ends.n > year.n ? ends : year).text, `${day.text}, ${ahead} months ahead`)
+    }
+  }
 })

@@ -1,5 +1,5 @@
 import type { Calendar, Span } from './api'
-import { addDays, nights } from './dates'
+import { addDays, addMonths, nights, startOfMonth } from './dates'
 
 // Turning the API's per-room spans into the two questions the picker asks.
 //
@@ -25,6 +25,24 @@ export type SpanIndex = {
   maxStayNights: number
 }
 
+/** How many months a guest can browse at least, whatever is on sale in them. */
+const MONTHS_TO_BROWSE = 12
+
+/**
+ * The last month the picker has to be able to show: the one the longest stay
+ * from the last arrival ends in, so that no stay on sale is out of its reach.
+ *
+ * Twelve months from this one used to be all there was. With guests allowed to
+ * book eleven or twelve months ahead, the picker named a last day to arrive on
+ * and stopped before it, or before the days a guest could leave on.
+ */
+export function lastMonthOffered(calendar: Calendar | null, today: string): string {
+  const year = addMonths(startOfMonth(today), MONTHS_TO_BROWSE - 1)
+  if (!calendar?.lastArrival) return year
+  const last = startOfMonth(addDays(calendar.lastArrival, calendar.maxStayNights))
+  return last > year ? last : year
+}
+
 /** offsetIn returns how far into a span a date falls, or -1 if it is outside. */
 function offsetIn(span: Span, date: string): number {
   const offset = nights(span.start, date)
@@ -48,6 +66,9 @@ export function indexSpans(calendar: Calendar | null): SpanIndex {
     for (let offset = 0; offset < span.minStays.length; offset++) {
       const date = addDays(span.start, offset)
       if (lastArrival && date > lastArrival) break
+      // A minimum over the longest stay sells nothing: offered, it was a
+      // check-in with no check-out to go with it.
+      if (maxStayNights > 0 && span.minStays[offset] > maxStayNights) continue
       // Room to leave again: the nights the minimum demands have to fit inside
       // what is left of this run.
       if (offset + span.minStays[offset] <= span.minStays.length) {

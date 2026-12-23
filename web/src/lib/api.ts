@@ -232,16 +232,9 @@ export function fetchRoom(slug: string, stay?: Stay): Promise<RoomDetail> {
   return request<RoomDetail>(`/api/rooms/${encodeURIComponent(slug)}${query}`)
 }
 
-export function fetchCalendar(opts: {
-  from: string
-  to: string
-  guests: number
-}): Promise<Calendar> {
-  const query = new URLSearchParams({
-    from: opts.from,
-    to: opts.to,
-    guests: String(opts.guests),
-  })
+/** From today to the end of the last stay on sale, which the server knows. */
+export function fetchCalendar(guests: number): Promise<Calendar> {
+  const query = new URLSearchParams({ guests: String(guests) })
   return request<Calendar>(`/api/calendar?${query}`)
 }
 

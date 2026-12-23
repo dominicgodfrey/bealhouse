@@ -11,7 +11,7 @@ import {
   startOfMonth,
   today,
 } from '../lib/dates'
-import { indexSpans } from '../lib/spans'
+import { indexSpans, lastMonthOffered } from '../lib/spans'
 import { useAsync } from '../lib/useAsync'
 import { TryAgain } from './Layout'
 import { quietLink } from './ui'
@@ -44,9 +44,6 @@ function sameDayInMonth(date: string, months: number): string {
   return same > last ? last : same
 }
 
-/** How far ahead the picker will let a guest browse. */
-const MONTHS_AHEAD = 12
-
 /**
  * How many months are on screen at once.
  *
@@ -57,7 +54,7 @@ const MONTHS_AHEAD = 12
  *
  * A media query in JS rather than `hidden sm:block` on the second month,
  * because this number is also what bounds the "next" arrow: rendering two and
- * hiding one would stop a phone reaching the last month of the twelve.
+ * hiding one would stop a phone reaching the last month there is.
  */
 function useMonthsShown() {
   const query = '(min-width: 640px)'
@@ -113,25 +110,15 @@ export function DateRangePicker({
 }: Props) {
   const start = today()
   const shown = useMonthsShown()
-  // The first month the arrows may land on: far enough back that the last month
-  // on screen is the twelfth and no further. From the first of this month, not
-  // from today: on the 31st, today plus eleven months is a date that does not
-  // exist, which rolls into the month after and put a thirteenth month on
-  // screen that nothing in it could be chosen from (SWEEPWEB-9).
   const thisMonth = startOfMonth(start)
-  const lastMonth = addMonths(thisMonth, MONTHS_AHEAD - shown)
-
   const [month, setMonth] = useState(() => startOfMonth(checkin ?? start))
 
-  const calendar = useAsync(
-    () =>
-      fetchCalendar({
-        from: start,
-        to: addMonths(start, MONTHS_AHEAD),
-        guests,
-      }),
-    [guests],
-  )
+  const calendar = useAsync(() => fetchCalendar(guests), [guests])
+
+  // The last month there is to see, and the last the arrows may land on: far
+  // enough back that it is the last on screen and there is nothing after it.
+  const finalMonth = lastMonthOffered(calendar.data, start)
+  const lastMonth = addMonths(finalMonth, 1 - shown)
 
   const index = useMemo(() => indexSpans(calendar.data), [calendar.data])
 
@@ -166,7 +153,7 @@ export function DateRangePicker({
    * they are unavailable), because skipping them would make the arrows jump
    * unpredictably across a booked week.
    */
-  const lastDay = addDays(addMonths(thisMonth, MONTHS_AHEAD), -1)
+  const lastDay = addDays(addMonths(finalMonth, 1), -1)
   const [moved, setActive] = useState<string | null>(null)
   // Until the keyboard has moved it: the check-in, or with nothing chosen the
   // first day a stay can begin rather than today, which is often booked.

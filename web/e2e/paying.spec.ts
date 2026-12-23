@@ -238,3 +238,58 @@ test('a phone that slept through the confirmation wakes to a confirmed stay', as
   await expect(page.getByText(/still finishing your booking/)).toHaveCount(0)
   await page.context().close()
 })
+
+/**
+ * With guests allowed to book twelve months ahead, which the settings screen
+ * offers, the note under the calendar names the last day they can arrive and
+ * the arrows stop at the month before it. The arrivals in between, and the
+ * stays that end after it, could not be picked at all.
+ */
+test('the calendar reaches the last arrival it says can be booked', async ({ browser, baseURL }) => {
+  const page = await guest(browser, baseURL!)
+  await page.clock.setFixedTime(new Date('2026-12-22T17:00:00Z'))
+
+  const day = 86_400_000
+  await page.route('**/api/calendar?*', (route) => {
+    // One room free every night, up to the end of the longest stay from the
+    // last arrival, as the server answers a picker that names no end.
+    const from = '2026-12-22'
+    const to = '2028-01-22'
+    return route.fulfill({
+      json: {
+        from,
+        to,
+        guests: 2,
+        rooms: [
+          {
+            slug: 'blue-room',
+            spans: [
+              { start: from, minStays: Array((Date.parse(to) - Date.parse(from)) / day).fill(2) },
+            ],
+          },
+        ],
+        maxStayNights: 31,
+        lastArrival: '2027-12-22',
+      },
+    })
+  })
+
+  await page.goto('/search')
+  await page.getByRole('button', { name: /Add your dates/ }).click()
+  await expect(page.getByText(/booked online up to Wed, Dec 22, 2027/)).toBeVisible()
+
+  const arrive = page.locator('[data-date="2027-12-22"]')
+  const next = page.getByRole('button', { name: 'Next month' })
+  for (let i = 0; i < 24 && !(await arrive.isVisible()) && (await next.isEnabled()); i++) await next.click()
+
+  await expect(arrive, 'the last arrival on sale is not on the calendar').toBeVisible()
+  await expect(arrive).toHaveAttribute('aria-disabled', 'false')
+  await arrive.click()
+
+  // A week from then, in whichever month that falls.
+  const leave = page.locator('[data-date="2027-12-29"]')
+  await expect(leave).toHaveAttribute('aria-disabled', 'false')
+  await leave.click()
+  await expect(page.getByRole('button', { name: /Dec 22.*Dec 29/ })).toBeVisible()
+  await page.context().close()
+})

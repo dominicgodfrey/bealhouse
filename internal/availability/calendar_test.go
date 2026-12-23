@@ -10,6 +10,7 @@ import (
 	"bealhouse/internal/civil"
 	db "bealhouse/internal/db/gen"
 	"bealhouse/internal/occupancy"
+	"bealhouse/internal/testdb"
 )
 
 // These tests work in a stretch of calendar no other package writes to, so a
@@ -305,6 +306,35 @@ func TestTheWindowIsClamped(t *testing.T) {
 	cal = spans(t, ctx, q, CalendarRequest{From: day(20), To: day(10), Guests: 1})
 	if cal.To <= cal.From {
 		t.Errorf("window %s to %s is still inverted", cal.From, cal.To)
+	}
+}
+
+// The picker asks for no end, and must be given the end of every stay it can
+// start: a guest arriving on the last day on sale may stay the longest stay.
+// Under a year's worth of settings it is still given the year it browses.
+func TestAnOpenWindowHoldsTheEndOfTheLastStay(t *testing.T) {
+	pool := testdb.Connect(t)
+	testdb.Exclusive(t, pool)
+	tx := testdb.Tx(t, pool)
+	ctx, q := context.Background(), db.New(tx)
+
+	today := civil.Today()
+	for _, months := range []int{1, 6, 10, 11, 12} {
+		if _, err := tx.Exec(ctx, "UPDATE settings SET max_advance_months = $1, max_stay_nights = 31", months); err != nil {
+			t.Fatal(err)
+		}
+		cal := spans(t, ctx, q, CalendarRequest{Guests: 1})
+
+		want := civil.AddDays(LastArrival(today, months), 31)
+		if year := civil.AddMonths(today, DefaultCalendarMonths); want.Before(year) {
+			want = year
+		}
+		if cal.To != want.Format(time.DateOnly) {
+			t.Errorf("booking %d months ahead, the window ends %s, want %s", months, cal.To, want.Format(time.DateOnly))
+		}
+		if last := LastArrival(today, months); !selectable(cal, last, civil.AddDays(last, 31)) {
+			t.Errorf("booking %d months ahead, the longest stay from the last arrival is not in the window", months)
+		}
 	}
 }
 
