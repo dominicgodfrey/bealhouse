@@ -884,12 +884,14 @@ only the last two steps need one.
 - **`GET /api/calendar` is what the date picker greys from**: unbroken runs of
   sellable nights per room, each night carrying its minimum stay. Not free nights —
   with seven rooms their union contains stays no single room covers (decision #14).
+  Asked for no `to`, it runs to the end of the last stay on sale.
 - **Frontend dates are `YYYY-MM-DD` strings, never `Date` objects**, for the same
   reason the server uses `internal/civil`. See `web/src/lib/dates.ts`.
 - **Browser storage goes through `web/src/lib/storage.ts`, never
   `localStorage` or `sessionStorage` directly.** A browser that refuses the site
-  storage throws on any touch of it, a read included, and everything kept there
-  is a convenience. The one unguarded use, in the loader for the pay page's
+  storage throws on any touch of it, a read included. What a booking cannot do
+  without (the pay token, the hold's request id) is kept in memory as well;
+  everything else there is a convenience. The one unguarded use, in the loader for the pay page's
   code, turned an emailed payment link into "This page did not load" for such a
   guest (P6-REST-2; e2e `…in a browser that refuses storage`).
 - The API returns `[]` and never `null` for an empty list. A room with no photos

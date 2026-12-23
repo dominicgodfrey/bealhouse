@@ -3,8 +3,9 @@
  * payment token (payToken.ts), the hold a tab just made (Confirm.tsx), and the
  * one reload after a deploy (main.tsx).
  *
- * Every one of them is a convenience, and every call here gives up quietly
- * rather than throw. A browser refusing the site storage — Chrome told to
+ * What a booking cannot do without is also kept in memory by the file that keeps
+ * it here; the rest is a convenience. So every call gives up quietly rather than
+ * throw. A browser refusing the site storage — Chrome told to
  * block sites from saving data, a locked-down work machine, some private
  * modes — throws the moment a page so much as reads `localStorage`, not only
  * when it writes. The guards used to be written out at each place that used
