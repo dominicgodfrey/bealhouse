@@ -23,6 +23,13 @@ const (
 	// eventsTimeout bounds one reading. The runner does one job at a time, so a
 	// Stripe that accepts the call and says nothing must not hold up the rest.
 	eventsTimeout = 20 * time.Second
+
+	// eventsReported is how often a reading that goes on failing is logged as an
+	// error, which is what reaches Sentry; in between it is a warning. The
+	// reading is every minute, and an API key that may not read events, or one
+	// event that can never be recorded, would otherwise be some 1,500 errors a
+	// day, and use up the allowance every other error needs.
+	eventsReported = time.Hour
 )
 
 // MissedEvents asks Stripe what it has reported and records whatever the
@@ -47,6 +54,10 @@ type MissedEvents struct {
 	// memory, so a restart says it again: the runner is the one that reads, one
 	// job at a time.
 	unknown map[string]bool
+
+	// reported is when a failure was last logged as an error. Not locked: the
+	// jobs these run in front of belong to one runner, which does one at a time.
+	reported time.Time
 }
 
 // NewMissedEvents takes what the router gives the webhook, so that a stay
@@ -71,7 +82,11 @@ func NewMissedEvents(q *db.Queries, beginner payments.Beginner, source gateway.E
 func (m *MissedEvents) Before(job func(context.Context, []byte) error) func(context.Context, []byte) error {
 	return func(ctx context.Context, payload []byte) error {
 		if err := m.CatchUp(ctx); err != nil {
-			slog.Error("could not catch up with Stripe's events", "err", err)
+			level := slog.LevelWarn
+			if time.Since(m.reported) >= eventsReported {
+				level, m.reported = slog.LevelError, time.Now()
+			}
+			slog.Log(ctx, level, "could not catch up with Stripe's events", "err", err)
 		}
 		return job(ctx, payload)
 	}

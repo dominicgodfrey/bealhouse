@@ -99,6 +99,36 @@ func TestAbandonedHoldsAreSweptWhileStripeIsDown(t *testing.T) {
 	}
 }
 
+// A key that may not read events fails every minute for as long as it is there.
+// Somebody has to hear of it, and go on hearing of everything else too.
+func TestStripeRefusingItsEventsIsReportedOnceAnHour(t *testing.T) {
+	c := newChaosRun(t)
+	c.sim.down = true
+	missed := missedEvents(c)
+	job := missed.Before(func(context.Context, []byte) error { return nil })
+
+	logged := captureLog(t)
+	minutes := func(n int) (errors int) {
+		logged.Reset()
+		for range n {
+			if err := job(c.ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if all := strings.Count(logged.String(), "could not catch up"); all != n {
+			t.Errorf("%d of %d failures are in the log", all, n)
+		}
+		return strings.Count(logged.String(), "level=ERROR")
+	}
+	if got := minutes(5); got != 1 {
+		t.Errorf("reported %d times in five minutes, want once", got)
+	}
+	missed.reported = missed.reported.Add(-eventsReported)
+	if got := minutes(5); got != 1 {
+		t.Errorf("reported %d times once an hour had passed, want once more", got)
+	}
+}
+
 // The server charged the balance and died before writing it down, no webhook
 // came, and by the next scan Stripe has forgotten the request's idempotency
 // key. Charging again would take the balance twice.
