@@ -1142,17 +1142,19 @@ Rules that hold whatever gets built on top:
   left to notice it. The job refunds each collected payment against the intent
   that took it, so a deposit-plus-balance stay produces two refunds rather than
   one Stripe would reject.
-- **`QueueRefund` takes an amount, and zero means everything.** Zero is decision
-  #24's penalty-free path, which can work the figure out from the ledger when the
-  job runs and so stays right if another payment landed in between. A guest's own
+- **`QueueRefund` takes an amount and refuses zero; `queueFullRefund` sends back
+  everything.** The second is decision #24's penalty-free path: its job works the
+  figure out from the ledger when it runs and so stays right if another payment
+  landed in between. A guest's own
   cancellation cannot: what the inn keeps depends on which side of T-7 they
   cancelled, so that amount is settled in the transaction that cancelled the stay
   and carried. A partial refund is spread over the intents **in ledger order**,
-  filling each before moving on — reproducibly, because a retry that divided it
+  filling each before moving on. That is worked out once and kept on the job
+  (*Every refund is its own request*, below), because a retry that divided it
   differently would ask Stripe for amounts it had not seen and every one would be
-  a fresh refund. Allocations already in the ledger are matched off one for one,
-  which is the guard that still holds after Stripe's own idempotency keys age out
-  at twenty-four hours.
+  a fresh refund. Parts already in the ledger are not sent again, which is the
+  guard that still holds after Stripe's own idempotency keys age out at
+  twenty-four hours.
 - **A refund that comes back is taken off the money returned.** Stripe can
   accept a refund and fail it days later (a closed card); the money returns to
   the inn's balance, not the guest. `refund.failed` marks that ledger row
@@ -1160,7 +1162,9 @@ Rules that hold whatever gets built on top:
   what the console can refund, and pushes "Refund failed" to the handsets —
   the guest was told it was on its way, so this needs a person. A refund
   Stripe answers as already failed is an error in `gateway.Stripe.Refund`, not
-  a row. The webhook endpoint has to be subscribed to `refund.failed`.
+  a row. The webhook endpoint has to be subscribed to every type in
+  `gateway.EventTypes`; a refund made in Stripe's dashboard arrives the same way
+  and goes on the ledger.
 - **The sweeper leaves mid-payment bookings alone** for
   `settings.payment_grace_minutes`. That protects the booking's bookkeeping only —
   the hold is still reclaimed on its own TTL, so the room always goes back on sale.
@@ -1340,10 +1344,12 @@ there is a person on the other end who is allowed to do things a guest cannot.
 - **A manual booking is `booking.Create` with `Manual` set**, not a second write
   path. Same availability re-check, same pricing, same claim through the
   exclusion constraint — an owner taking a booking by phone must not be able to
-  double-book a room a guest on the website could not. The flag changes exactly
-  three things: confirmed rather than pending, an occupancy row of kind
-  `booking` rather than an expiring `hold`, and `balance_charge_at` left NULL
-  because there is no saved card for a T-7 job to charge.
+  double-book a room a guest on the website could not. The flag changes four
+  things: confirmed rather than pending, an occupancy row of kind
+  `booking` rather than an expiring `hold`, `balance_charge_at` left NULL
+  because there is no saved card for a T-7 job to charge, and the website's
+  limits on dates (minimum and longest stay, how far ahead) replaced by the
+  owner's own, `availability.Request.Owner`.
 - **A manual booking sends the same mail a website booking does.** The
   confirmation and the owner's copy are queued by `payments.QueueConfirmation` —
   the *same* payload builder the payment path uses, not a second construction of
@@ -1406,10 +1412,10 @@ there is a person on the other end who is allowed to do things a guest cannot.
   of `rebuild_rate_calendar`, which now calls it, so there is one copy and not
   two. **If the preview ever commits, an owner asking "what would this do" has
   already done it** — `TestPreviewingASeasonLeavesTheCalendarAlone` guards it.
-- **A manual refund refuses zero.** `payments.QueueRefund` reads zero as "the
-  whole ledger" on purpose (decision #24's penalty-free path), but an owner
-  leaving the amount box empty means *nothing*, and the gap between the two
-  readings is a whole stay's money.
+- **A manual refund refuses zero.** An owner leaving the amount box empty means
+  *nothing*. A `payment.refund` job with no amount on it means the whole ledger
+  (`queueFullRefund`), and the gap between the two readings is a whole stay's
+  money.
 - **A refund does not cancel.** `RecordRefund` writes the ledger row and
   nothing else. The two paths that cancel — `Cancel` and `refundDue` — release
   the room and cancel the booking in their own transaction; the console's
@@ -1497,7 +1503,8 @@ guest two ways: the answer to `POST /api/bookings` carries `payToken` (a day,
 `payTokenAfterHold`; `payments.Open` still refuses anything not payable), which
 the SPA keeps in local storage (`web/src/lib/payToken.ts`) so a return from the
 bank still pays; and the owner's emailed payment link, `Letterhead.PayURL`,
-carries one good until a month after checkout. The console's keyed-in card is
+carries one good for a month after checkout, or after the day it is sent if
+that is later. The console's keyed-in card is
 behind the session and needs none. The one exception is a laptop: the fake
 processor with no secret opens on the code alone.
 
