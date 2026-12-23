@@ -435,15 +435,25 @@ func TestEveryNightTakesItsPriceFromTheRightSeason(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(seed(t), 3))
 
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	var sets [][]season
+	for i, a := range all {
+		for j, b := range all {
+			if deep() || (i*len(all)+j)%19 == 0 {
+				sets = append(sets, []season{a, b})
+			}
+		}
+	}
+	for range pick(40, 20000) {
+		sets = append(sets, []season{all[r.IntN(len(all))], all[r.IntN(len(all))], all[r.IntN(len(all))]})
+	}
+
+	some := func(t *testing.T, ctx context.Context, tx pgx.Tx, sets [][]season) {
 		rooms := allRooms(t, ctx, tx)
+		mustExec(t, ctx, tx, "DELETE FROM rate_calendar")
 		mustExec(t, ctx, tx, "DELETE FROM rate_seasons")
 		mustExec(t, ctx, tx, "DELETE FROM room_occupancy")
 		mustExec(t, ctx, tx, "UPDATE settings SET default_min_stay = 2")
-		tried := 0
-		try := func(seasons []season) {
-			t.Helper()
-			tried++
+		for _, seasons := range sets {
 			sp, err := tx.Begin(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -498,18 +508,14 @@ func TestEveryNightTakesItsPriceFromTheRightSeason(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for i, a := range all {
-			for j, b := range all {
-				if deep() || (i*len(all)+j)%19 == 0 {
-					try([]season{a, b})
-				}
-			}
+	}
+	for part := range slices.Chunk(sets, 400) {
+		atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) { some(t, ctx, tx, part) })
+		if len(sets) > 400 {
+			tidy(t, pool)
 		}
-		for range pick(40, 20000) {
-			try([]season{all[r.IntN(len(all))], all[r.IntN(len(all))], all[r.IntN(len(all))]})
-		}
-		t.Logf("%d nights: %d sets of seasons", nights, tried)
-	})
+	}
+	t.Logf("%d nights: %d sets of seasons", nights, len(sets))
 }
 
 func pricedBy(rooms []room, season int) []int64 {
