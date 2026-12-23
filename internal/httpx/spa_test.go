@@ -76,7 +76,7 @@ func TestAMissingFileIsAPlain404(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/assets/app-0f.js", "/assets/", "/assets/fonts/karla.woff2",
-		"/favicon.ico", "/apple-touch-icon.png", "/rooms/flume.html",
+		"/favicon.ico", "/apple-touch-icon.png", "/rooms/flume.jpg",
 	} {
 		rec := get(t, h, http.MethodGet, path, nil)
 		if rec.Code != http.StatusNotFound {
@@ -90,7 +90,8 @@ func TestAMissingFileIsAPlain404(t *testing.T) {
 
 func TestOnlyAFinalSegmentWithAnExtensionLooksLikeAFile(t *testing.T) {
 	for path, want := range map[string]bool{
-		"favicon.ico": true, "a/b/c.png": true, "wp-login.php": true,
+		"favicon.ico": true, "a/b/c.png": true, "notes.txt": true,
+		"index.php": false, "rooms/flume.HTML": false, "dining.htm": false,
 		"rooms/flume": false, "rooms/": false, "": false, ".well-known/x": false,
 		".env": false, "rooms/flume.": false, "booking/BH-ABCDEF": false,
 	} {

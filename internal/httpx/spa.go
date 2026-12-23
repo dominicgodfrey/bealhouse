@@ -51,8 +51,8 @@ func serveSPA(dist fs.FS, meta *siteMeta) http.HandlerFunc {
 		// that is a stale tab asking for last deploy's chunk, which must fail as
 		// a missing script rather than as HTML the browser refuses to run as a
 		// module. Anywhere else, an address ending in a file name (favicon.ico,
-		// apple-touch-icon.png, an old wp-login.php) is a request for a file,
-		// and no route in the SPA is spelt like one.
+		// apple-touch-icon.png) is a request for a file, and no route in the SPA
+		// is spelt like one.
 		if strings.HasPrefix(path, "assets/") || looksLikeFile(path) {
 			http.NotFound(w, r)
 			return
@@ -174,10 +174,22 @@ func newShell(index []byte) shell {
 // looksLikeFile reports whether the last segment of a path has a file
 // extension. No route in web/src/main.tsx does, and room slugs and booking
 // codes are letters, digits and hyphens.
+//
+// .php, .html and .htm are the names of pages, not of files a page asks for:
+// an address like /rooms.html is one a person typed or a directory printed, and
+// whoever follows it gets the "not found" page, with the rooms and the
+// telephone number on it, rather than a line of plain text.
 func looksLikeFile(path string) bool {
 	last := path[strings.LastIndex(path, "/")+1:]
 	dot := strings.LastIndex(last, ".")
-	return dot > 0 && dot < len(last)-1
+	if dot <= 0 || dot == len(last)-1 {
+		return false
+	}
+	switch strings.ToLower(last[dot:]) {
+	case ".php", ".html", ".htm":
+		return false
+	}
+	return true
 }
 
 // render writes the document for a request, and reports whether the address

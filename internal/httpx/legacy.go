@@ -56,6 +56,10 @@ var legacyRules = []legacyRule{
 	{path: "/terms-and-conditions", to: "/policies"},
 	{path: "/about-us", to: "/about"},
 	{path: "/contact", to: "/about"},
+	// What Cloudflare, in front of the old site, put in place of the email
+	// address on its pages, so a copy of the contact page links here for it.
+	{path: "/cdn-cgi/l/email-protection", to: "/about"},
+	{path: "/index.php", to: "/"},
 
 	// The booking plugin's pages. A booking starts at the search on the front
 	// page now. A past guest following an old cancellation link wants a person,

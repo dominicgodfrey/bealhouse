@@ -210,3 +210,34 @@ func TestLinksInEmailsAlreadySentStillWorkAfterTheMove(t *testing.T) {
 		}
 	}
 }
+
+// Two kinds of old address that name no page of the old site but are written
+// down in places that point at it.
+//
+// Cloudflare stood in front of WordPress and swapped every email address on its
+// pages for a link to /cdn-cgi/l/email-protection, so a copy of the contact page
+// elsewhere has that as the inn's email. And an address ending in .php or .html
+// is one a person typed or a directory printed, not a file this site lost:
+// whoever follows it should meet the "could not find that page" page, with the
+// rooms and the telephone on it, and not three words of plain text.
+func TestAnOldLinkThatNamesNoPageStillShowsAWayOn(t *testing.T) {
+	h := siteHandler(t)
+	ask := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+
+	if rec := ask("/cdn-cgi/l/email-protection"); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/about" {
+		t.Errorf("the hidden email link answers %d to %q, want 301 to /about", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := ask("/index.php"); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/" {
+		t.Errorf("/index.php answers %d to %q, want 301 to /", rec.Code, rec.Header().Get("Location"))
+	}
+	for _, path := range []string{"/rooms.html", "/rooms/flume.html", "/dining.htm", "/menu.php"} {
+		rec := ask(path)
+		if got := rec.Header().Get("Content-Type"); rec.Code != http.StatusNotFound || !strings.HasPrefix(got, "text/html") {
+			t.Errorf("GET %s answers %d with %s, want the page that has a way on, as a 404", path, rec.Code, got)
+		}
+	}
+}
