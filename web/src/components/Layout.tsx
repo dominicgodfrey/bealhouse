@@ -1,8 +1,9 @@
 import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
+import { ApiError } from '../lib/api'
 import { inn, innAddressTown, tabBrand } from '../lib/contact'
-import { inlineLink } from './ui'
+import { buttonPrimary, inlineLink } from './ui'
 
 /**
  * The header's and footer's links, with a tap area taller than their text.
@@ -290,12 +291,38 @@ function linkify(text: string) {
  * replaces the button that was just pressed, and silence there reads as nothing
  * having happened. The server's messages are written as clauses ("no such
  * room"); they are shown as sentences.
+ *
+ * `onAgain` asks for the same thing again, for something that failed to load:
+ * the sentence for a lost connection says to try again, and there has to be
+ * something on the page that does. Shown only where asking again could go
+ * better, so not under "no such room".
  */
-export function ErrorNote({ error }: { error: Error }) {
-  return (
+export function ErrorNote({ error, onAgain }: { error: Error; onAgain?: () => void }) {
+  const note = (
     <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
       {sentence(error.message)}
     </p>
+  )
+  if (!onAgain || !mayPass(error)) return note
+  return (
+    <div className="flex flex-col gap-4">
+      {note}
+      <TryAgain onPress={onAgain} />
+    </div>
+  )
+}
+
+/** Whether a failure may be gone the next time: anything but a refusal of what was asked. */
+function mayPass(error: Error): boolean {
+  if (!(error instanceof ApiError)) return true
+  return error.status === 0 || error.status === 429 || error.status >= 500
+}
+
+export function TryAgain({ onPress }: { onPress: () => void }) {
+  return (
+    <button type="button" onClick={onPress} className={`self-start ${buttonPrimary}`}>
+      Try again
+    </button>
   )
 }
 
@@ -354,17 +381,20 @@ export function settled(...loads: { loading: boolean }[]): boolean {
 export function ErrorPage({
   heading,
   error,
+  onAgain,
   children,
 }: {
   heading: string
   error: Error
+  /** Asks for the page again (ErrorNote). */
+  onAgain?: () => void
   /** The way on: a link back to the booking, or to the front page. */
   children?: ReactNode
 }) {
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
-      <ErrorNote error={error} />
+      <ErrorNote error={error} onAgain={onAgain} />
       <p className="text-sm text-neutral-600">
         If you need a hand, call the inn at{' '}
         <a href={inn.phoneHref} className={`whitespace-nowrap ${inlineLink}`}>

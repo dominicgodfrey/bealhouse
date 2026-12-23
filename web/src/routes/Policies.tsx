@@ -32,17 +32,21 @@ export function Policies() {
   // answers and draws once (A11Y-5): in turn, the intro arrived over a
   // "Loading" line that the rules then replaced at a different height.
   const written = useAsync(
-    () => Promise.all(policySections.map((s) => fetchPageCopy(s.slug).catch(() => null))),
+    () => Promise.all(policySections.map((s) => fetchPageCopy(s.slug))),
     [],
   )
   const ready = settled(copy, terms, written)
+  // All of it or none. A section that could not be fetched is not one the
+  // owner has left unwritten: shown as if it were, a guest read, on the page
+  // they are asked to agree to, terms the inn does not have.
+  const failed = copy.error ?? terms.error ?? written.error
 
   return (
     <Layout title="Policies">
       <div className="flex flex-col gap-10">
         <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">The Beal House policies</h1>
 
-        {ready && copy.data && (
+        {ready && !failed && copy.data && (
           <>
             {/*
               The page editor offers a gallery on every page, so this renders
@@ -67,8 +71,19 @@ export function Policies() {
         )}
 
         {!ready && <Loading what="the booking rules" page />}
-        {ready && terms.error && <ErrorNote error={terms.error} />}
-        {ready && terms.data && <Rules terms={terms.data} written={written.data ?? []} />}
+        {ready && failed && (
+          <ErrorNote
+            error={failed}
+            onAgain={() => {
+              copy.reload()
+              terms.reload()
+              written.reload()
+            }}
+          />
+        )}
+        {ready && !failed && terms.data && written.data && (
+          <Rules terms={terms.data} written={written.data} />
+        )}
       </div>
     </Layout>
   )
@@ -79,7 +94,7 @@ function Rules({
   written,
 }: {
   terms: PolicyTerms
-  written: (Awaited<ReturnType<typeof fetchPageCopy>> | null)[]
+  written: Awaited<ReturnType<typeof fetchPageCopy>>[]
 }) {
   // The forms and the confirm page link to `#privacy`. The browser tries the
   // anchor when the document loads, which is before the sections exist, so the
@@ -95,7 +110,7 @@ function Rules({
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-8">
       {policySections.map((section, i) => {
         const copy = written[i]
-        const own = copy?.written ? copy : null
+        const own = copy.written ? copy : null
         return (
           <Section key={section.slug} id={section.id} title={own?.heading || section.title}>
             {rules(own ? own.body : section.body).map((rule, j) => (

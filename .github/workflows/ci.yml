@@ -128,9 +128,23 @@ jobs:
   # specific signal (a broken exclusion constraint should be reported by the
   # test named after it, not by a browser failing to find a heading), and the
   # test job reports that one at the same time.
+  #
+  # In two halves, each with a database of its own. The rough half is the specs
+  # that spend their time waiting on purpose, or that open every page again at
+  # each size; the other half is everything else, so a new spec file runs
+  # without being named here.
   e2e:
+    name: e2e (${{ matrix.half }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - half: main
+            specs: '^(?!.*/(phones|slow)\.spec)'
+          - half: rough
+            specs: '/(phones|slow)\.spec'
 
     services:
       postgres:
@@ -195,7 +209,7 @@ jobs:
         # calendar — see web/e2e/support/window.ts. The `go run` that the
         # suite starts compiled in the migrate step above, so it starts from a
         # warm cache well inside the suite's three-minute wait for the server.
-        run: cd web && npx playwright test
+        run: cd web && npx playwright test '${{ matrix.specs }}'
 
       - name: Keep what a failure left behind
         # The trace and screenshot of each failed test, which
@@ -204,7 +218,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.half }}
           path: web/test-results/
           retention-days: 7
           if-no-files-found: ignore

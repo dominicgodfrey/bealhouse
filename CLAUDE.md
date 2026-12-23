@@ -367,6 +367,10 @@ INVARIANTS_DEEP=1 go test ./internal/invariants/dates -timeout 6h -v
 cd web && npx playwright test
 ```
 
+CI runs it in two halves, each with a database of its own: `slow.spec.ts` (every
+request gone wrong in turn) and any `phones.spec.ts`, and everything else. A new
+spec file is in the second without being named.
+
 Playwright, over the real binary and the real database. It **repeats nothing the
 Go suite can assert more cheaply** — what it covers is the joins nothing else
 can see: that the five screens of the booking flow actually connect, that the
