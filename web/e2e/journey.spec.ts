@@ -275,3 +275,23 @@ test('an emailed payment link opens the card form in a browser that refuses stor
     await context.close()
   }
 })
+
+/**
+ * "Look at this room", sent with the dates in it and opened after they have
+ * passed. The page was one red line about the dates: no room, and nothing to
+ * press.
+ */
+test('a room link whose dates have passed still shows the room', async ({ page, request }) => {
+  const rooms = (await (await request.get('/api/rooms')).json()) as { slug: string; name: string }[]
+  const over = 'checkin=2025-03-07&checkout=2025-03-09&guests=2'
+
+  await page.goto(`/rooms/${rooms[0].slug}?${over}`)
+  await expect(page.getByRole('heading', { level: 1, name: rooms[0].name })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('Check-in cannot be in the past.')
+  await expect(page.getByRole('link', { name: 'Check dates' })).toBeVisible()
+
+  await page.goto(`/book/${rooms[0].slug}?${over}`)
+  await expect(page.getByRole('alert')).toHaveText('Check-in cannot be in the past.')
+  await page.getByRole('link', { name: 'Check dates' }).click()
+  await expect(page.getByRole('button', { name: 'Search' })).toBeVisible()
+})

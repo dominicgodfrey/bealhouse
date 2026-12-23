@@ -4,12 +4,27 @@ import { ErrorNote, Layout, Loading } from '../components/Layout'
 import { describeBeds } from '../components/RoomCard'
 import { PriceBreakdown } from '../components/PriceBreakdown'
 import { buttonPrimary, quietLink } from '../components/ui'
-import { ApiError, fetchRoom } from '../lib/api'
+import { ApiError, fetchRoom, type RoomDetail, type Stay } from '../lib/api'
 import { formatLong } from '../lib/dates'
 import { parseStay, staySearch } from '../lib/stay'
 import { useAsync } from '../lib/useAsync'
 import { Gallery, fromRoomPhotos } from '../components/Gallery'
 import { NotFoundNote } from './NotFound'
+
+/**
+ * The room for the stay in the address, or on its own when that stay is one the
+ * inn cannot sell to anybody: a link somebody shared, opened after its dates
+ * have passed. The dates are what was refused, and the room is still there to be
+ * looked at. Before, the page was the red refusal and nothing else.
+ */
+async function load(slug: string, stay: Stay | null): Promise<{ room: RoomDetail; refused?: Error }> {
+  try {
+    return { room: await fetchRoom(slug, stay ?? undefined) }
+  } catch (err) {
+    if (!stay || !(err instanceof ApiError) || err.status !== 400) throw err
+    return { room: await fetchRoom(slug), refused: err }
+  }
+}
 
 /**
  * One room, with or without dates.
@@ -23,12 +38,13 @@ export function Room() {
   const [params] = useSearchParams()
   const stay = parseStay(params)
 
-  const room = useAsync(() => fetchRoom(slug, stay ?? undefined), [
+  const answer = useAsync(() => load(slug, stay), [
     slug,
     stay?.checkin,
     stay?.checkout,
     stay?.guests,
   ])
+  const room = { ...answer, data: answer.data?.room }
 
   return (
     <Layout
@@ -127,6 +143,7 @@ export function Room() {
             <aside className="flex flex-col gap-3 self-start rounded-lg border border-sienna-line bg-sienna p-4">
               {!room.data.hasDates && (
                 <>
+                  {answer.data?.refused && <ErrorNote error={answer.data.refused} />}
                   <p className="text-sm text-neutral-600">
                     Choose your dates to see what this room costs.
                   </p>

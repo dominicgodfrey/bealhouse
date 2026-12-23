@@ -34,10 +34,22 @@ export function Confirm() {
 
   return (
     <Layout title="Confirm your stay">
-      {!stay && <p className="text-neutral-600">Those dates are incomplete. Start from the search.</p>}
+      {!stay && (
+        <div className="flex flex-col gap-4">
+          <p className="text-neutral-600">Those dates are incomplete. Start from the search.</p>
+          <CheckDates />
+        </div>
+      )}
       {/* Not while asking again: the form stays, with what the guest typed. */}
       {stay && room.loading && !room.data && <Loading what="your stay" />}
-      {stay && room.error && <ErrorNote error={room.error} onAgain={room.reload} />}
+      {stay && room.error && (
+        <div className="flex flex-col gap-4">
+          <ErrorNote error={room.error} onAgain={room.reload} />
+          {/* A bookmark or a shared link whose dates have passed: asking again
+              gets the same answer, and other dates are the way on. */}
+          {room.error instanceof ApiError && room.error.status === 400 && <CheckDates />}
+        </div>
+      )}
       {stay && room.data && (
         <ConfirmForm
           // A press whose answer was lost may be what holds the room now. The
@@ -50,6 +62,14 @@ export function Confirm() {
         />
       )}
     </Layout>
+  )
+}
+
+function CheckDates() {
+  return (
+    <Link to="/" className={`w-fit ${buttonPrimary}`}>
+      Check dates
+    </Link>
   )
 }
 
