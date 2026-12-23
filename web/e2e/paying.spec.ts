@@ -213,6 +213,38 @@ test('a card form that did not load, and a declined card, still say so', async (
 })
 
 /**
+ * Back from the bank, or from the booking after paying, a browser may bring the
+ * pay page back as it was left instead of loading it: a button saying
+ * "Processing payment…" that could never be pressed again. The browser's own
+ * event is sent here, because the suite's browser keeps no pages.
+ */
+test('the pay page brought back by the Back button can be used again', async ({ browser, baseURL }) => {
+  const page = await payPage(browser, baseURL!)
+  await fakeStripe(page, { form: 'ready', paymentStatus: 'requires_action', leaves: true })
+
+  await page.goto('/bookings/BH-E2EAAA/pay')
+  await page.getByRole('button', { name: 'Pay and confirm' }).click()
+  await expect(page.getByRole('button', { name: 'Processing payment…' })).toBeDisabled()
+
+  const broughtBack = () =>
+    page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    })
+  await broughtBack()
+  await expect(page.getByRole('button', { name: 'Pay and confirm' })).toBeEnabled()
+
+  // And once it has been paid, the booking.
+  await page.unrouteAll()
+  await page.route('**/api/bookings/BH-E2EAAA', (route) => route.fulfill({ json: booking() }))
+  await page.route('**/api/bookings/BH-E2EAAA/payment-intent*', (route) =>
+    route.fulfill({ status: 409, json: { error: 'this booking has already been paid' } }),
+  )
+  await broughtBack()
+  await expect(page.getByText('Your stay is confirmed.')).toBeVisible()
+  await page.context().close()
+})
+
+/**
  * A phone locked on "Payment received" stops asking while it sleeps. On waking,
  * more than the half minute the page waits had gone by, so it gave up without
  * asking again, though the inn had confirmed the stay minutes before.

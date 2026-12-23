@@ -14,6 +14,8 @@ export type StripeAnswers = {
   form: 'ready' | 'loaderror'
   /** What `confirmPayment` resolves to. */
   confirm?: unknown
+  /** The payment sends the browser away, so `confirmPayment` never answers. */
+  leaves?: boolean
   /** Where the payment has got to, for a page that asks. */
   paymentStatus: string
 }
@@ -67,7 +69,9 @@ function script(answers: StripeAnswers): string {
         return group
       },
       createToken: none, createPaymentMethod: none, confirmCardPayment: none,
-      confirmPayment: async () => answers.confirm || { paymentIntent: intent },
+      confirmPayment: () => answers.leaves
+        ? new Promise(() => {})
+        : Promise.resolve(answers.confirm || { paymentIntent: intent }),
       retrievePaymentIntent: async () => ({ paymentIntent: intent }),
       registerAppInfo() {}, _registerWrapper() {},
     }

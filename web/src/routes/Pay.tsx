@@ -42,6 +42,21 @@ export function Pay() {
     [code, token],
   )
 
+  // Paying leaves this page for the bank or the booking, and Back can return it
+  // exactly as it was left: "Processing payment…" on a button that never comes
+  // back, with the hold running, or over a payment that has gone through. So it
+  // is opened again, and the server says whether there is anything to pay.
+  const { reload } = page
+  useEffect(() => {
+    const returned = (event: PageTransitionEvent) => {
+      if (event.persisted) reload()
+    }
+    window.addEventListener('pageshow', returned)
+    return () => window.removeEventListener('pageshow', returned)
+    // Whichever render's `reload` this is, it does the same.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   if (page.loading) return <Layout title="Payment"><Loading what="the payment form" /></Layout>
   // A 409 is a booking that exists and cannot be paid now: already paid,
   // cancelled, or a hold that has run out. It is mostly met by pressing back
