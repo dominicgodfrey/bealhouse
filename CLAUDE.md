@@ -329,6 +329,22 @@ them in parallel against one shared database, so:
   missing. If those tests fail that way and pass in isolation, look for a stray
   `pending` booking before suspecting the code.
 
+### What must always be true of dates and rooms — `internal/invariants/dates`
+
+The rules about nights, prices, who can book what and when money falls due are
+written down there as numbered invariants, and tested against a second, plain
+account of the same rules: every short history of a room, every small calendar,
+every day of five years, and everybody at once. Read the numbered lists at the
+top of each file before changing one of those rules. A failure prints the steps
+that led to it. It makes a database of its own beside the test one, so it needs
+no window and no `testdb.Exclusive`; the clock is set by `testing/synctest`.
+`web/unit/dates_invariants.test.ts` is the website's half.
+
+```bash
+go test ./internal/invariants/dates                    # about ten seconds
+INVARIANTS_DEEP=1 go test ./internal/invariants/dates -timeout 6h -v
+```
+
 ### Money against Stripe — three layers
 
 - **`internal/httpx/stripe_chaos_test.go`**, in the ordinary run. Every money
