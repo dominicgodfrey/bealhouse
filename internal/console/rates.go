@@ -174,6 +174,9 @@ type SaveSeason struct {
 func (o *Ops) PreviewSeason(ctx context.Context, in SaveSeason) (RateChange, error) {
 	var out RateChange
 	err := o.tx(ctx, func(q *db.Queries) error {
+		if err := bringUpToDate(ctx, q); err != nil {
+			return err
+		}
 		from, to, err := applySeason(ctx, q, in)
 		if err != nil {
 			return err
@@ -207,6 +210,9 @@ var errPreviewDone = errors.New("console: preview complete")
 func (o *Ops) SaveSeasonAndRebuild(ctx context.Context, in SaveSeason) (RateChange, error) {
 	var out RateChange
 	err := o.tx(ctx, func(q *db.Queries) error {
+		if err := bringUpToDate(ctx, q); err != nil {
+			return err
+		}
 		from, to, err := applySeason(ctx, q, in)
 		if err != nil {
 			return err
@@ -235,6 +241,9 @@ func (o *Ops) SaveSeasonAndRebuild(ctx context.Context, in SaveSeason) (RateChan
 func (o *Ops) DeleteSeason(ctx context.Context, id int64) (RateChange, error) {
 	var out RateChange
 	err := o.tx(ctx, func(q *db.Queries) error {
+		if err := bringUpToDate(ctx, q); err != nil {
+			return err
+		}
 		n, err := q.DeleteRateSeason(ctx, id)
 		if err != nil {
 			return fmt.Errorf("console: deleting season %d: %w", id, err)
@@ -264,6 +273,21 @@ func (o *Ops) DeleteSeason(ctx context.Context, id int64) (RateChange, error) {
 // no price at all.
 func (o *Ops) Rebuild(ctx context.Context) (int64, error) {
 	return rates.RebuildHorizon(ctx, o.q)
+}
+
+// bringUpToDate rebuilds the calendar from the seasons as they stand, before an
+// edit is applied and measured against it.
+//
+// The calendar ends where the last rebuild left it, up to a month short of the
+// window, so measuring against it as found put every night the monthly job was
+// about to add into the owner's own change: a new price for one week read as
+// that week and two hundred nights "become sellable that were not priced
+// before".
+func bringUpToDate(ctx context.Context, q *db.Queries) error {
+	if _, err := rates.RebuildHorizon(ctx, q); err != nil {
+		return fmt.Errorf("console: rebuilding the calendar before an edit: %w", err)
+	}
+	return nil
 }
 
 // applySeason writes one season inside an open transaction and returns the
@@ -386,12 +410,17 @@ func summarise(ctx context.Context, q *db.Queries, from, to time.Time) (RateChan
 		return RateChange{}, fmt.Errorf("console: summarising rate changes: %w", err)
 	}
 
-	bookings, err := q.CountConfirmedBookingsBetween(ctx, db.CountConfirmedBookingsBetweenParams{
-		FromDate: dateOf(from),
-		ToDate:   dateOf(to),
-	})
-	if err != nil {
-		return RateChange{}, fmt.Errorf("console: counting affected bookings: %w", err)
+	// Between the nights that change, not across the whole calendar. With none
+	// changed there is no range for a stay to fall in.
+	var bookings int64
+	if row.Nights > 0 {
+		bookings, err = q.CountConfirmedBookingsBetween(ctx, db.CountConfirmedBookingsBetweenParams{
+			FromDate: row.FirstNight,
+			ToDate:   row.LastNight,
+		})
+		if err != nil {
+			return RateChange{}, fmt.Errorf("console: counting affected bookings: %w", err)
+		}
 	}
 
 	return RateChange{
