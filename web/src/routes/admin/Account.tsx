@@ -389,7 +389,12 @@ function NotificationsPanel() {
           </p>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={toggle} disabled={working || here.loading}>
+            {/* Turning them on needs the server's key. Pressed before it had
+                arrived, this said the server had none. */}
+            <Button
+              onClick={toggle}
+              disabled={working || here.loading || (!here.data && !settings.data)}
+            >
               {working
                 ? 'Just a moment…'
                 : here.data
