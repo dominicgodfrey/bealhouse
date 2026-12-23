@@ -30,6 +30,7 @@ func TestAnAddressThatCannotReceiveMailIsRefused(t *testing.T) {
 		"Ann <ann@gmail.com>", "ann@@gmail.com", "ann@home@gmail.com",
 		"ann@gmail.com\nBcc: bob@example.com", "ann@192.168.1.1",
 		"", "ann", "@gmail.com", "ann@", "ann@-gmail.com", "ann@gmail.com\u200b", "\u202aann@gmail.com",
+		"ann@gmail.com/", "ann@gmail.com'", "ann@gma!l.com", "ann@gmail.com?", "ann@gmail.com|", "ann@gmail.com”",
 	} {
 		if err := check(address); !errors.Is(err, ErrGuestEmailRequired) {
 			t.Errorf("%q: got %v, want it refused", address, err)
@@ -41,7 +42,7 @@ func TestAnAddressThatCannotReceiveMailIsRefused(t *testing.T) {
 		"o'brien@example.ie", "a/b=c@example.travel", "x@a.b.c.example.museum",
 		"taro.@docomo.ne.jp", "ta..ro@docomo.ne.jp",
 		"ann@xn--mller-kva.de", "ann@müller.de", "jörg@example.de", "用户@例子.中国",
-		"ann@example.xn--fiqs8s",
+		"ann@example.xn--fiqs8s", "ann@post_office.example.com", "ann@paral·lel.cat",
 	} {
 		if err := check(address); err != nil {
 			t.Errorf("%q: refused (%v), and it is a real kind of address", address, err)

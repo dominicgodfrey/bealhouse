@@ -20,7 +20,8 @@ func Reachable(address string) bool {
 	}
 	labels := strings.Split(domain, ".")
 	for _, label := range labels {
-		if label == "" || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+		if label == "" || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") ||
+			strings.ContainsFunc(label, neverInADomain) {
 			return false
 		}
 	}
@@ -36,4 +37,15 @@ func Reachable(address string) bool {
 func neverInAnAddress(r rune) bool {
 	return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) ||
 		strings.ContainsRune(`,;:<>()[]"\`, r)
+}
+
+// neverInADomain is a slip of the finger, or a quotation mark copied with the
+// address. After the "@" there are only letters, digits, hyphens and, rarely,
+// underscores. Other scripts have marks of their own that are allowed there, so
+// of what is not ASCII only curly quotation marks are turned away.
+func neverInADomain(r rune) bool {
+	if r > unicode.MaxASCII {
+		return unicode.In(r, unicode.Pi, unicode.Pf)
+	}
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_'
 }
