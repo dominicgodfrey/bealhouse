@@ -108,6 +108,17 @@ func crowds() []crowd {
 			func(w *world, a *account) []happening {
 				return []happening{refundGoes(w, a.promises[0]), refundGoes(w, a.promises[1])}
 			}},
+		{"two servers send a refund planned over money given back by hand, as that is heard of", 9,
+			then(day, step{verb: "T-7 job", who: -1}, step{verb: "guest cancels"}, step{verb: "given by hand", n: 2},
+				step{verb: "refund job", who: -1}),
+			func(w *world, a *account) []happening {
+				n := len(w.till.events) - 1 // the last thing Stripe said before our own refund
+				for w.till.events[n].Type != evByHand || !w.till.byHand(w.till.events[n]) {
+					n--
+				}
+				p := a.promises[0]
+				return []happening{hearsByHand(w, n, false), hearsByHand(w, n, true), refundIsCut(w, p), refundIsCut(w, p)}
+			}},
 	}
 }
 
@@ -220,6 +231,39 @@ func refundGoes(w *world, p *promise) happening {
 		},
 		means: []func(*books, *account){func(*books, *account) {}},
 	}
+}
+
+// hearsByHand is the inn hearing that money was given back by hand, from the
+// webhook or from Stripe's list.
+func hearsByHand(w *world, n int, fromList bool) happening {
+	e, events := w.till.events[n], listed(slices.Clone(w.till.events))
+	r := *w.till.refund(e.Object)
+	h := happening{
+		name:  "hear of a refund by hand",
+		real:  func(w *world) { w.deliver(e) },
+		means: []func(*books, *account){func(_ *books, a *account) { a.heardByHand(r.ID, r.Cents) }},
+	}
+	if fromList {
+		h.real = func(w *world) {
+			w.must(NewMissedEvents(db.New(store{w}), store{w}, events, worldOwner, nil, "").CatchUp(w.ctx))
+		}
+	}
+	return h
+}
+
+// refundIsCut is refundGoes for a refund Stripe refuses while the money given
+// back by hand has not been heard of. It ends either way: still waiting, or
+// done, and short by that much.
+func refundIsCut(w *world, p *promise) happening {
+	h, job := refundGoes(w, p), p.job
+	h.means = append(h.means, func(_ *books, a *account) {
+		for _, p := range a.promises {
+			if p.job == job && !p.done && a.handed() > 0 {
+				p.done, p.cameTo = true, p.cents-a.handed()
+			}
+		}
+	})
+	return h
 }
 
 // ends is where a booking can have been left, in every order of what happened.

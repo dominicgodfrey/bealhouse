@@ -26,6 +26,7 @@ import (
 	"bealhouse/internal/email"
 	"bealhouse/internal/jobs"
 	"bealhouse/internal/payments"
+	"bealhouse/internal/push"
 )
 
 // world is the real code running against a real Postgres, with the till
@@ -68,6 +69,12 @@ type world struct {
 		name         string
 	}
 	givings int
+
+	// deaf is Stripe's deliveries no longer reaching the inn: all it hears is
+	// what it goes and asks for.
+	deaf bool
+
+	struck bool // what a step meant to go wrong did
 }
 
 // database is a transaction, or the pool.
@@ -157,6 +164,7 @@ func (w *world) fork() *world {
 	out := &world{
 		ctx: w.ctx, db: tx, till: w.till.clone(), books: w.books.clone(),
 		lastJob: w.lastJob, compared: maps.Clone(w.compared), trace: slices.Clone(w.trace), give: w.give, givings: w.givings,
+		deaf: w.deaf,
 	}
 	out.gateway = out.till
 	out.till.powerCut = func() { out.dead = true }
@@ -215,15 +223,9 @@ func (w *world) post(i int) bool {
 	e := w.till.events[i]
 	a := w.books.byCode(e.Code)
 
-	recorded, byHand := true, false
-	if e.Type == evReturned || e.Type == evByHand {
-		byHand = w.till.refund(e.Object).Request == ""
-	}
-	if e.Type == evReturned && !byHand {
-		recorded = w.refundRows(a)[e.Object] != ""
-	}
+	recorded := w.recorded(a, e)
 	code := w.deliver(e)
-	if e.Type == evReturned && !recorded {
+	if e.cameBack() && !w.till.byHand(e) && !recorded {
 		// Reported before the job wrote the refund down. It has to be asked
 		// for again, or nobody ever learns the money came back.
 		if code < 500 {
@@ -237,12 +239,71 @@ func (w *world) post(i int) bool {
 	if e.Took {
 		return true
 	}
-	w.till.events[i].Took = true
+	if !recorded {
+		// Money given back from a payment the inn has not heard of. There is
+		// nothing to put it down against, and Stripe will not say it again.
+		w.till.events[i].Missed = true
+		return true
+	}
+	w.means(i, a)
+	w.recount()
+	return true
+}
 
+// cameBack is an event about a refund that did not reach the guest.
+func (e tillEvent) cameBack() bool { return e.Type == evReturned || e.Type == evUndone }
+
+// byHand is whether an event is about a refund made in Stripe's dashboard.
+func (s *standIn) byHand(e tillEvent) bool {
+	return (e.cameBack() || e.Type == evByHand) && s.refund(e.Object).Request == ""
+}
+
+// recorded is whether the inn has on its books what an event is about, for the
+// events that mean nothing to it until it does.
+func (w *world) recorded(a *account, e tillEvent) bool {
+	switch {
+	case w.till.byHand(e):
+		from := w.till.refund(e.Object).Payment
+		return slices.ContainsFunc(a.taken, func(t taken) bool { return t.payment == from })
+	case e.cameBack():
+		return w.refundRows(a)[e.Object] != ""
+	}
+	return true
+}
+
+// read is the server asking Stripe for everything it has said, which it does
+// every minute. It reports whether any of it was news.
+func (w *world) read() bool {
+	written := map[int]bool{}
+	for i, e := range w.till.events {
+		if !e.Took && e.cameBack() && !w.till.byHand(e) {
+			written[i] = w.recorded(w.books.byCode(e.Code), e)
+		}
+	}
+	if err := NewMissedEvents(db.New(store{w}), store{w}, listed(w.till.events), worldOwner, nil, "").CatchUp(w.ctx); err != nil {
+		w.fail("I9: reading Stripe's list failed: %v", err)
+	}
+	news := false
+	for i, e := range w.till.events {
+		a := w.books.byCode(e.Code)
+		if known, asked := written[i]; e.Took || asked && !known || !asked && !w.recorded(a, e) {
+			continue
+		}
+		news = true
+		w.means(i, a)
+	}
+	w.recount()
+	return news
+}
+
+// means tells the books what one event the inn has just taken means.
+func (w *world) means(i int, a *account) {
+	e := w.till.events[i]
+	w.till.events[i].Took = true
 	switch e.Type {
 	case evPaid:
 		w.books.take(a, e.Object, w.till.payment(e.Object).Cents)
-	case evRefused:
+	case evRefused, evStopped:
 		// A refused T-7 charge. A debit's is heard of here and nowhere else, so
 		// the stay has to be flagged now; a card's is also the answer the job
 		// gets, and either of them may be the one to flag it.
@@ -254,13 +315,11 @@ func (w *world) post(i int) bool {
 		if _, heard := a.byHand[e.Object]; !heard {
 			a.heardByHand(e.Object, w.till.refund(e.Object).Cents)
 		}
-	case evReturned:
-		if byHand {
+	case evReturned, evUndone:
+		if w.till.byHand(e) {
 			a.heardByHand(e.Object, 0)
 		}
-		w.recount()
 	}
-	return true
 }
 
 // flagged is whether the database has a stay down as refused at T-7.
@@ -286,7 +345,7 @@ type step struct {
 func (s step) String() string {
 	out := s.verb
 	switch s.verb {
-	case "event", "event again", "event twin", "refund job", "refund arrives", "refund comes back":
+	case "event", "event again", "event twin", "refund job", "refund arrives", "refund comes back", "refund undone":
 		out += fmt.Sprintf(" #%d", s.n+1)
 	case "T-7 job":
 		out += [...]string{", cards pay", ", cards refuse", ", debits start"}[s.n]
@@ -294,7 +353,7 @@ func (s step) String() string {
 		out = fmt.Sprintf("%d days pass", s.n)
 	case "goodwill":
 		out += " " + string(rune('A'+s.who)) + [...]string{" a cent", " half", " all", " a cent too much"}[s.n]
-	case "goodwill again", "prices change", "everything settles":
+	case "goodwill again", "prices change", "everything settles", "Stripe's list is read", "the webhook goes dead":
 	default:
 		out += " " + string(rune('A'+s.who))
 		if s.n > 0 {
@@ -303,7 +362,9 @@ func (s step) String() string {
 	}
 	if s.bad != noTrouble {
 		out += fmt.Sprintf(" (%s, number %d)", [...]string{"", "request lost", "answer lost", "power cut after the call",
-			"event before the answer", "guest cancels meanwhile", "the other guests cancel meanwhile", "bank refuses meanwhile", "power cut after the commit"}[s.bad], s.at+1)
+			"event before the answer", "guest cancels meanwhile", "the other guests cancel meanwhile", "bank refuses meanwhile",
+			"given back by hand meanwhile", "given back by hand meanwhile, and heard of", "refund by hand undone, then answer lost",
+			"power cut after the commit"}[s.bad], s.at+1)
 	}
 	return out
 }
@@ -321,7 +382,7 @@ func traced(steps []step) string {
 func (w *world) do(s step) bool {
 	w.dead, w.commits, w.diesAt = false, 0, 0
 	w.till.calls, w.till.trouble, w.till.troubleAt = nil, s.bad, s.at
-	w.till.during, w.till.before = nil, nil
+	w.till.during, w.till.before, w.struck = nil, nil, false
 	w.till.powerCut = func() { w.dead = true }
 	if s.bad == diesAfterCommit {
 		w.till.trouble, w.diesAt = noTrouble, s.at+1
@@ -350,6 +411,8 @@ func (w *world) wentWrong(s step) bool {
 		return true
 	case diesAfterCommit:
 		return w.dead
+	case handFirst, handHeard, undoneThenLost:
+		return w.struck
 	}
 	return s.at < len(w.till.calls)
 }
@@ -370,13 +433,21 @@ func (w *world) act(s step) bool {
 	case "pay", "refuse":
 		return w.pay(a, s.n, s.verb == "pay")
 	case "event":
-		if s.n >= len(w.till.events) || w.till.events[s.n].Took {
+		if w.deaf || s.n >= len(w.till.events) || w.till.events[s.n].Took || w.till.events[s.n].Missed {
 			return false
 		}
 		w.post(s.n)
 		return true
+	case "Stripe's list is read":
+		return w.read()
+	case "the webhook goes dead":
+		if w.deaf {
+			return false
+		}
+		w.deaf = true
+		return true
 	case "event again":
-		if s.n >= len(w.till.events) || !w.till.events[s.n].Took {
+		if w.deaf || s.n >= len(w.till.events) || !w.till.events[s.n].Took {
 			return false
 		}
 		w.post(s.n)
@@ -411,8 +482,16 @@ func (w *world) act(s step) bool {
 		return w.giveByHand(a, s.n)
 	case "refund job":
 		return w.refundJob(s.n)
-	case "refund arrives", "refund comes back":
-		return w.bank(s.n, s.verb == "refund arrives")
+	case "refund arrives", "refund comes back", "refund undone":
+		return w.bank(s.n, s.verb)
+	case "form is cancelled in Stripe":
+		return w.stopForm(a, s.n)
+	case "debit is cancelled in Stripe":
+		return w.stopDebit(a)
+	case "dispute":
+		return w.dispute(a, s.n)
+	case "dispute won":
+		return w.disputesWon()
 	case "prices change":
 		w.reprice(int64(s.n))
 		return true
@@ -555,7 +634,7 @@ func (w *world) pay(a *account, n int, goesThrough bool) bool {
 
 // twin is Stripe reporting something it has already reported as a new event.
 func (w *world) twin(n int) bool {
-	if n >= len(w.till.events) || !w.till.events[n].Took {
+	if w.deaf || n >= len(w.till.events) || !w.till.events[n].Took {
 		return false
 	}
 	e := w.till.events[n]
@@ -666,6 +745,57 @@ func (w *world) midCall(fn func()) {
 		w.midway = what
 	}
 	w.till.calls, w.till.trouble, w.till.troubleAt = calls, wrong, at
+}
+
+// stopForm is a payment nobody has made yet cancelled in Stripe's dashboard.
+func (w *world) stopForm(a *account, n int) bool {
+	forms := w.forms(a)
+	if n >= len(forms) {
+		return false
+	}
+	w.till.stop(w.till.payment(forms[n]))
+	return true
+}
+
+func (w *world) stopDebit(a *account) bool {
+	for i := range w.till.payments {
+		if p := &w.till.payments[i]; p.Code == a.code && p.State == "settling" {
+			w.till.stop(p)
+			return true
+		}
+	}
+	return false
+}
+
+// dispute is the guest's bank asking for one of their payments back, which
+// stops every refund of it until the inn has won.
+func (w *world) dispute(a *account, n int) bool {
+	paid := w.paid(a)
+	if n >= len(paid) || slices.ContainsFunc(w.till.payments, func(p tillPayment) bool { return p.Disputed }) {
+		return false
+	}
+	w.till.payment(paid[n]).Disputed = true
+	return true
+}
+
+func (w *world) disputesWon() (any bool) {
+	for i := range w.till.payments {
+		any = any || w.till.payments[i].Disputed
+		w.till.payments[i].Disputed = false
+	}
+	return any
+}
+
+// paid is the payments of one booking that went through, oldest first, whether
+// the inn has heard of them or not.
+func (w *world) paid(a *account) []string {
+	var out []string
+	for _, p := range w.till.payments {
+		if p.Code == a.code && p.State == "paid" {
+			out = append(out, p.ID)
+		}
+	}
+	return out
 }
 
 func (w *world) debit(a *account, clears bool) bool {
@@ -780,17 +910,42 @@ func (w *world) goodwill(who, n int) bool {
 // giveByHand is the inn refunding one of a stay's payments in Stripe's own
 // dashboard: a cent of it, half, or all there is left.
 func (w *world) giveByHand(a *account, n int) bool {
-	if n/3 >= len(a.taken) {
+	paid := w.paid(a)
+	if n/3 >= len(paid) {
 		return false
 	}
-	p := w.till.payment(a.taken[n/3].payment)
+	p := w.till.payment(paid[n/3])
 	left := p.Cents - p.Returned
 	cents := [...]int64{1, left / 2, left}[n%3]
-	if cents <= 0 || left <= 0 {
+	if cents <= 0 || left <= 0 || p.Disputed {
 		return false
 	}
 	w.till.giveByHand(p, cents)
 	return true
+}
+
+// meddle is somebody in Stripe's dashboard while a refund is on its way there:
+// giving the same money back by hand, or thinking better of having done so.
+func (w *world) meddle(c tillCall, bad trouble) {
+	p := w.till.payment(c.From)
+	switch bad {
+	case handFirst, handHeard:
+		if p.Cents <= p.Returned || p.Disputed {
+			return
+		}
+		w.struck = true
+		w.till.giveByHand(p, p.Cents-p.Returned)
+		if bad == handHeard {
+			w.midCall(w.postAll)
+		}
+	case undoneThenLost:
+		for i := range w.till.refunds {
+			if r := &w.till.refunds[i]; r.Payment == c.From && r.Request == "" && r.State == "sent" {
+				w.till.undo(r)
+				w.struck = true
+			}
+		}
+	}
 }
 
 // goodwillAgain is the same press arriving twice, or a second tab still
@@ -850,6 +1005,7 @@ func (w *world) refundJob(n int) bool {
 			}
 		})
 	}
+	w.till.before = w.meddle
 	_, err := w.db.Exec(w.ctx, `UPDATE jobs SET run_at = 'epoch' WHERE id = $1`, p.job)
 	w.must(err)
 
@@ -870,7 +1026,7 @@ func (w *world) refundJob(n int) bool {
 	var left int
 	w.must(w.db.QueryRow(w.ctx, `SELECT count(*) FROM jobs WHERE id = $1`, p.job).Scan(&left))
 	p.done = left == 0
-	w.till.during = nil
+	w.till.during, w.till.before = nil, nil
 	w.recount()
 	return true
 }
@@ -942,14 +1098,19 @@ func (w *world) recount() {
 	}
 }
 
-// bank is the n-th refund on its way reaching the guest, or not.
-func (w *world) bank(n int, arrives bool) bool {
+// bank is what becomes of the n-th refund on its way: it reaches the guest, or
+// comes back from their bank, or somebody at the inn undoes it.
+func (w *world) bank(n int, what string) bool {
 	for i := range w.till.refunds {
 		if w.till.refunds[i].State != "sent" {
 			continue
 		}
 		if n == 0 {
-			w.till.bank(&w.till.refunds[i], arrives)
+			if what == "refund undone" {
+				w.till.undo(&w.till.refunds[i])
+			} else {
+				w.till.bank(&w.till.refunds[i], what == "refund arrives")
+			}
 			return true
 		}
 		n--
@@ -960,16 +1121,29 @@ func (w *world) bank(n int, arrives bool) bool {
 // postAll delivers everything Stripe is waiting to deliver, trying again what
 // was refused, until nothing more is taken.
 func (w *world) postAll() {
+	if w.deaf {
+		w.read()
+		return
+	}
 	for range 4 {
 		waiting := false
 		for i := 0; i < len(w.till.events); i++ {
-			if !w.till.events[i].Took && !w.post(i) {
+			if e := w.till.events[i]; !e.Took && !e.Missed && !w.post(i) {
 				waiting = true
 			}
 		}
 		if !waiting {
-			return
+			break
 		}
+	}
+	w.missed()
+}
+
+// missed is the minute coming round for what Stripe has given up telling the
+// inn, or cannot.
+func (w *world) missed() {
+	if slices.ContainsFunc(w.till.events, func(e tillEvent) bool { return !e.Took && (e.Missed || w.deaf) }) {
+		w.read()
 	}
 }
 
@@ -1000,10 +1174,11 @@ func (w *world) runAll() {
 // one way an idempotency key can lapse with the refund not written down.
 func (w *world) housekeeping() {
 	for i := range w.till.events {
-		if e := w.till.events[i]; !e.Took && e.Age >= 3 {
+		if e := w.till.events[i]; !w.deaf && !e.Took && !e.Missed && e.Age >= 3 {
 			w.post(i)
 		}
 	}
+	w.missed()
 	w.matchJobs()
 	w.runAll()
 	w.till.calls, w.till.trouble = nil, noTrouble
@@ -1224,7 +1399,7 @@ func (w *world) state() string {
 			}
 		}
 	}
-	return w.books.dump() + w.till.dump(names) + line + fmt.Sprintf(" give %d %d %d", w.give.who, w.give.cents, w.give.shown)
+	return w.books.dump() + w.till.dump(names) + line + fmt.Sprintf(" deaf %v", w.deaf) + fmt.Sprintf(" give %d %d %d", w.give.who, w.give.cents, w.give.shown)
 }
 
 // letters is every figure the guest's letters name as going back.
@@ -1254,6 +1429,7 @@ func (w *world) settle() {
 	if w.till.saved == cardSettlesLate {
 		w.till.saved = cardPays
 	}
+	w.disputesWon()
 	for _, a := range w.books.stays {
 		w.debit(a, true)
 	}
@@ -1277,6 +1453,7 @@ func (w *world) settle() {
 	// Everything Stripe ever said, again, newest first and then oldest first,
 	// and every job of the server's own once more.
 	before := w.snapshot()
+	w.read()
 	for i := len(w.till.events) - 1; i >= 0; i-- {
 		w.post(i)
 	}
@@ -1314,6 +1491,7 @@ func (w *world) quiet() {
 // settled is one booking once there is nothing left to happen to it.
 func (w *world) settled(a *account) {
 	var took, live, cameBack int64
+	returned, undone := 0, 0
 	paid := map[string]int64{}
 	offSession := 0
 	for _, p := range w.till.payments {
@@ -1337,6 +1515,10 @@ func (w *world) settled(a *account) {
 		if r.State == "failed" {
 			cameBack += r.Cents
 			back[r.ID+" failed"] = r.Cents
+			returned++
+			if r.Undone {
+				undone++
+			}
 		} else {
 			live += r.Cents
 			back[r.ID+" succeeded"] = r.Cents
@@ -1368,6 +1550,18 @@ func (w *world) settled(a *account) {
 	}
 	for id := range back {
 		w.fail("I8: the processor has %s for %s and the ledger does not", id, a.name)
+	}
+
+	// A refund that came back is money somebody at the inn has to see to, so they
+	// hear of each one, once: on their phones, and by letter unless it was they
+	// who undid it.
+	var pushes, notices int
+	w.must(w.db.QueryRow(w.ctx, `SELECT count(*) FILTER (WHERE kind = $1 AND payload->>'tag' = $3 || '-refund-failed'),
+		count(*) FILTER (WHERE kind = $2 AND payload->>'template' = $4 AND strpos(payload::text, $3) > 0) FROM jobs`,
+		push.JobKind, email.JobKind, a.code, email.OwnerRefundFailed).Scan(&pushes, &notices))
+	if pushes != returned || notices != returned-undone {
+		w.fail("I4: %d refunds of %s came back, %d of them undone by hand, and the inn was told %d times on its phones and %d by letter",
+			returned, a.name, undone, pushes, notices)
 	}
 
 	if live > took {

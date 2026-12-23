@@ -62,7 +62,8 @@ import (
 // What this assumes: the server and Stripe are not both unable to reach each
 // other for more than a day after a power cut in the middle of a refund
 // (housekeeping), and a pay link in a guest's browser is not opened again more
-// than a day after the hold (its token has expired by then).
+// than a day after the hold (its token has expired by then). A dispute is won in
+// the end; a refund of a payment lost to one is refused for ever.
 //
 // Not here: two transactions inside one another's way, which one transaction
 // cannot show, except in TestMoneyInvariantsAtOnce.
@@ -134,6 +135,9 @@ func openings() []opening {
 			steps: then(step{verb: "days pass", n: 1}, step{verb: "T-7 job"})},
 		{name: "cancelled, a refund of two payments queued", arrives: 8, nightly: 10_001, taxRate: 8500, keeps: 3000,
 			steps: then(step{verb: "days pass", n: 1}, step{verb: "T-7 job"}, step{verb: "guest cancels"})},
+		{name: "a refund planned, and then half of it given back by hand", arrives: 8, nightly: 10_001, taxRate: 8500, keeps: 3000,
+			steps: then(step{verb: "days pass", n: 1}, step{verb: "T-7 job"}, step{verb: "guest cancels"},
+				step{verb: "refund job", bad: requestLost}, step{verb: "given by hand", n: 1}, step{verb: "event", n: 2})},
 		{name: "a refund written down, its job cut off", arrives: 9, nightly: 10_001, taxRate: 8500, keeps: 3000,
 			steps: then(step{verb: "goodwill", n: 1}, step{verb: "refund job", bad: diesAfterCommit})},
 		{name: "two balances due today", arrives: 8, nightly: 10_001, taxRate: 8500, keeps: 3000, two: true,
@@ -185,6 +189,7 @@ func (w *world) nextSteps() []step {
 		for n := range w.forms(a) {
 			add("pay", i, n)
 			add("refuse", i, n)
+			add("form is cancelled in Stripe", i, n)
 		}
 		add("hold runs out", i, 0)
 		add("hold runs out mid-payment", i, 0)
@@ -197,13 +202,17 @@ func (w *world) nextSteps() []step {
 				add("goodwill", i, n)
 			}
 		}
-		if w.till.everByHand(a.code) == 0 {
-			for n := range 3 * len(a.taken) {
+		if w.till.timesByHand(a.code) < 2 {
+			for n := range 3 * len(w.paid(a)) {
 				add("given by hand", i, n)
 			}
 		}
+		for n := range w.paid(a) {
+			add("dispute", i, n)
+		}
 		add("debit clears", i, 0)
 		add("debit bounces", i, 0)
+		add("debit is cancelled in Stripe", i, 0)
 		if i > 0 {
 			if a.arrives > 7 {
 				add("days pass", -1, a.arrives-7)
@@ -227,6 +236,10 @@ func (w *world) nextSteps() []step {
 		}
 	}
 
+	add("Stripe's list is read", -1, 0)
+	add("the webhook goes dead", -1, 0)
+	add("dispute won", -1, 0)
+
 	bad := func(verb string, n int, troubles ...trouble) {
 		for _, b := range troubles {
 			for at := range 2 {
@@ -244,12 +257,16 @@ func (w *world) nextSteps() []step {
 	}
 	for n := range w.waiting() {
 		add("refund job", -1, n)
-		bad("refund job", n, requestLost, answerLost, diesAfterCall, bankFirst, diesAfterCommit)
+		bad("refund job", n, requestLost, answerLost, diesAfterCall, bankFirst, handFirst, handHeard, undoneThenLost, diesAfterCommit)
+		for at := 2; at < 5; at++ {
+			out = append(out, step{verb: "refund job", who: -1, n: n, bad: diesAfterCommit, at: at})
+		}
 	}
 	sent := 0
 	for _, r := range w.till.refunds {
 		if r.State == "sent" {
 			add("refund comes back", -1, sent)
+			add("refund undone", -1, sent)
 			sent++
 		}
 	}
@@ -471,7 +488,7 @@ func (w *world) take(s step) (did bool, what string) {
 	}
 	w.till, w.gateway, w.books, w.lastJob = child.till, child.till, child.books, child.lastJob
 	w.compared = child.compared
-	w.trace, w.give, w.givings = child.trace, child.give, child.givings
+	w.trace, w.give, w.givings, w.deaf = child.trace, child.give, child.givings, child.deaf
 	w.till.powerCut = func() { w.dead = true }
 	return true, what
 }
@@ -483,7 +500,9 @@ var weights = map[string]int{
 	"hold runs out": 1, "hold runs out mid-payment": 2, "phone booking": 1, "days pass": 3,
 	"T-7 job": 14, "debit clears": 4, "debit bounces": 4, "refund job": 12, "refund comes back": 3,
 	"guest cancels": 2, "guest looks": 2, "guest presses": 2, "owner cancels": 1,
-	"goodwill": 3, "goodwill again": 1, "given by hand": 2, "prices change": 1,
+	"goodwill": 3, "goodwill again": 1, "given by hand": 3, "prices change": 1,
+	"refund undone": 2, "dispute": 1, "dispute won": 2, "form is cancelled in Stripe": 1, "debit is cancelled in Stripe": 1,
+	"Stripe's list is read": 3, "the webhook goes dead": 1,
 }
 
 // weigh draws what to do, then which of the ways to do it.

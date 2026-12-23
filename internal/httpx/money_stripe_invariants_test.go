@@ -76,6 +76,9 @@ const (
 	cancelFirst             // the guest cancels while the charge is in flight
 	othersCancel            // every other guest does
 	bankFirst               // the refund fails at the bank before the answer is back
+	handFirst               // the same money is given back by hand as the refund goes out
+	handHeard               // and the inn hears of it before the answer
+	undoneThenLost          // what was given back by hand is undone; then as answerLost
 	diesAfterCommit         // written down, and the server dies before going on
 )
 
@@ -87,6 +90,7 @@ type tillPayment struct {
 	Keep           bool // the card is kept for T-7
 	OffSession     bool
 	Returned       int64 // refunded from it and not failed
+	Disputed       bool  // the guest's bank has it, and no refund is possible
 }
 
 type tillRefund struct {
@@ -94,6 +98,7 @@ type tillRefund struct {
 	Request           string // empty for one made by hand in Stripe's dashboard
 	Cents             int64
 	State             string // sent, arrived, failed
+	Undone            bool   // failed because somebody undid it in the dashboard
 }
 
 // tillEvent is one delivery: what it reports, and whether the inn has answered
@@ -103,7 +108,8 @@ type tillEvent struct {
 	Object   string // the payment or refund it is about
 	Code     string
 	Took     bool
-	Age      int // days since it was first sent
+	Missed   bool // answered with a 200 and not written down, so never sent again
+	Age      int  // days since it was first sent
 	body     []byte
 }
 
@@ -115,6 +121,7 @@ type tillAnswer struct {
 // tillCall is one request the inn made, and what it heard back.
 type tillCall struct {
 	What    string // charge, refund
+	From    string // the payment a refund is taken from
 	Code    string
 	ID      string
 	Request string
@@ -191,7 +198,7 @@ func (s *standIn) call(c tillCall, do func() (string, error)) (string, error) {
 		s.during(c)
 	}
 	switch wrong {
-	case answerLost:
+	case answerLost, undoneThenLost:
 		c.Heard, err = errLine, errLine
 	case diesAfterCall:
 		c.Died = true
@@ -238,6 +245,8 @@ const (
 	evPaid     = "payment_intent.succeeded"
 	evRefused  = "payment_intent.payment_failed"
 	evReturned = "refund.failed"
+	evStopped  = "payment_intent.canceled"
+	evUndone   = "refund.updated" // sent for every change, and news only when it says canceled
 	evByHand   = "refund.created" // sent for every refund, and news only for one made by hand
 )
 
@@ -319,6 +328,13 @@ func (s *standIn) ChargeOffSession(_ context.Context, in payments.OffSessionRequ
 	return payments.Intent{ID: id, CustomerID: in.CustomerID, PaymentMethodID: in.PaymentMethodID}, nil
 }
 
+// stop is somebody cancelling a payment in Stripe's dashboard before it is made:
+// a form still open, or a debit still settling.
+func (s *standIn) stop(p *tillPayment) {
+	p.State = "stopped"
+	s.report(evStopped, p)
+}
+
 // settleDebit is the bank answering a debit, days after it was accepted.
 func (s *standIn) settleDebit(p *tillPayment, goesThrough bool) {
 	if goesThrough {
@@ -332,13 +348,16 @@ func (s *standIn) settleDebit(p *tillPayment, goesThrough bool) {
 
 // Refund sends money back, never more than the payment has left.
 func (s *standIn) Refund(_ context.Context, in payments.RefundRequest) (string, error) {
-	c := tillCall{What: "refund", Code: in.BookingCode, Request: in.Request, Cents: in.AmountCents}
+	c := tillCall{What: "refund", From: in.IntentID, Code: in.BookingCode, Request: in.Request, Cents: in.AmountCents}
 	return s.call(c, func() (string, error) {
 		key := fmt.Sprintf("refund:%s:%s:%s:%d", in.BookingCode, in.Request, in.IntentID, in.AmountCents)
 		return s.once(key, fmt.Sprintf("%+v", in), func() (string, error) {
 			p := s.payment(in.IntentID)
 			if p == nil || p.State != "paid" || p.Code != in.BookingCode {
 				return "", fmt.Errorf("till: no payment %s to refund on %s", in.IntentID, in.BookingCode)
+			}
+			if p.Disputed {
+				return "", fmt.Errorf("%w: till: %s is disputed", payments.ErrRefundRefused, p.ID)
 			}
 			if in.AmountCents <= 0 || p.Returned+in.AmountCents > p.Cents {
 				return "", fmt.Errorf("%w: till: refund of %d is more than the %d left on %s",
@@ -374,6 +393,15 @@ func (s *standIn) everByHand(code string) (sum int64) {
 	return sum
 }
 
+func (s *standIn) timesByHand(code string) (n int) {
+	for _, r := range s.refunds {
+		if r.Code == code && r.Request == "" {
+			n++
+		}
+	}
+	return n
+}
+
 // object is a refund as Stripe describes it: with its booking only when the
 // site asked for it.
 func (r tillRefund) object(status string) map[string]any {
@@ -398,6 +426,14 @@ func (s *standIn) bank(r *tillRefund, arrives bool) {
 	s.send(evReturned, r.Code, r.ID, r.object("failed"))
 }
 
+// undo is somebody at the inn cancelling a refund in Stripe's dashboard, this
+// site's or their own, while it is still on its way.
+func (s *standIn) undo(r *tillRefund) {
+	r.State, r.Undone = "failed", true
+	s.payment(r.Payment).Returned -= r.Cents
+	s.send(evUndone, r.Code, r.ID, r.object("canceled"))
+}
+
 // dayPasses lapses the idempotency keys and ages what is undelivered.
 func (s *standIn) dayPasses() {
 	clear(s.answers)
@@ -420,7 +456,7 @@ func (s *standIn) dump(names map[string]string) string {
 		fmt.Fprintf(&b, "%+v\n", r)
 	}
 	for _, e := range s.events {
-		fmt.Fprintf(&b, "%s %s %v %d\n", e.Type, e.Object, e.Took, e.Age)
+		fmt.Fprintf(&b, "%s %s %v %v %d\n", e.Type, e.Object, e.Took, e.Missed, e.Age)
 	}
 	keys := make([]string, 0, len(s.answers))
 	for k, a := range s.answers {
