@@ -289,3 +289,56 @@ test('a message the server accepts is thanked for', async ({ browser, baseURL })
   await db.query("DELETE FROM event_inquiries WHERE email = 'writer@example.test'")
   await db.end()
 })
+
+/**
+ * The bookings list is long after a year or two, and it is never cut off with
+ * nothing said: coming to the bottom of it asks for more, until there is no
+ * more. A page of it that fails to arrive leaves what is there.
+ */
+test('the bookings list goes on to the oldest stay as it is scrolled', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const all = Array.from({ length: 450 }, (_, i) => ({
+    code: `BH-${String(i + 1).padStart(6, '0')}`,
+    status: 'confirmed',
+    checkin: '2026-03-01',
+    checkout: '2026-03-03',
+    nights: 2,
+    guests: 2,
+    rooms: 'Rose Chamber',
+    guestName: `Guest ${i + 1}`,
+    guestEmail: 'guest@example.com',
+    totalCents: 30000,
+    paidCents: 30000,
+    outstandingCents: 0,
+  }))
+  let dropNext = false
+  await page.route(/\/api\/admin\/bookings\?/, async (route) => {
+    if (dropNext) {
+      dropNext = false
+      await route.abort()
+      return
+    }
+    const limit = Number(new URL(route.request().url()).searchParams.get('limit'))
+    await route.fulfill({ json: all.slice(0, limit) })
+  })
+
+  await page.goto('/admin/bookings')
+  await expect(page.getByRole('link', { name: 'Guest 200', exact: true })).toBeAttached()
+  await expect(page.getByRole('link', { name: 'Guest 201', exact: true })).toHaveCount(0)
+
+  // The connection drops on the way: what was there stays, and coming back to
+  // the bottom asks again.
+  dropNext = true
+  await page.getByRole('link', { name: 'Guest 200', exact: true }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Guest 1', exact: true })).toBeAttached()
+  await page.getByRole('link', { name: 'Guest 1', exact: true }).scrollIntoViewIfNeeded()
+  await page.getByRole('link', { name: 'Guest 200', exact: true }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('link', { name: 'Guest 400', exact: true })).toBeAttached()
+
+  await page.getByRole('link', { name: 'Guest 400', exact: true }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('link', { name: 'Guest 450', exact: true })).toBeAttached()
+  await expect(page.getByText('Loading bookings…')).toHaveCount(0)
+
+  await page.context().close()
+})

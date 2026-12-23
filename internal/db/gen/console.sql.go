@@ -1417,8 +1417,12 @@ WHERE ($1::date IS NULL OR b.checkout >  $1::date)
   -- one list while this shows another (P3-OWNER-1).
   AND (NOT $6::boolean
        OR (b.balance_charge_failed_at IS NOT NULL AND b.status = 'confirmed'))
-ORDER BY b.checkin, b.code
-LIMIT $7::int
+ORDER BY
+  b.checkout < $7::date,
+  CASE WHEN b.checkout >= $7::date THEN b.checkin END,
+  b.checkin DESC,
+  b.code
+LIMIT $8::int
 `
 
 type SearchBookingsParams struct {
@@ -1428,6 +1432,7 @@ type SearchBookingsParams struct {
 	RoomID      int64
 	Query       string
 	OnlyFlagged bool
+	FirstDay    pgtype.Date
 	RowLimit    int32
 }
 
@@ -1461,6 +1466,12 @@ type SearchBookingsRow struct {
 // The date filter is an overlap, not a containment: an owner asking about next
 // week means every stay that touches next week, including the one that started
 // the Friday before.
+//
+// What is coming first, by arrival, and then what is over, latest first, so
+// that where the list ends it ends at the oldest stay and never at the next
+// one. Ordered and not filtered: a search for a name, or for a status, still
+// reaches every stay there has been. first_day is the day "coming" is counted
+// from, and somebody leaving on it is still in the house, so they come first.
 func (q *Queries) SearchBookings(ctx context.Context, arg SearchBookingsParams) ([]SearchBookingsRow, error) {
 	rows, err := q.db.Query(ctx, searchBookings,
 		arg.FromDate,
@@ -1469,6 +1480,7 @@ func (q *Queries) SearchBookings(ctx context.Context, arg SearchBookingsParams) 
 		arg.RoomID,
 		arg.Query,
 		arg.OnlyFlagged,
+		arg.FirstDay,
 		arg.RowLimit,
 	)
 	if err != nil {

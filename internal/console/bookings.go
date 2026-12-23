@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -205,10 +206,17 @@ type BookingFilter struct {
 	// the one filter reached for in order to act rather than to look.
 	OnlyFlagged bool
 
+	// Limit is how many to list, defaultBookings when zero. The screen asks for
+	// more as it is scrolled, so there is no ceiling that would leave the oldest
+	// stays out of reach with nothing said.
 	Limit int
 }
 
-// Bookings is the upcoming-reservations screen (an explicit requirement).
+// defaultBookings is how much of the list one request returns unless told.
+const defaultBookings = 200
+
+// Bookings is the upcoming-reservations screen (an explicit requirement): what
+// is still to come by arrival, then what is over, latest first.
 func (o *Ops) Bookings(ctx context.Context, f BookingFilter) ([]Stay, error) {
 	from, err := optionalDay(f.From)
 	if err != nil {
@@ -225,12 +233,17 @@ func (o *Ops) Bookings(ctx context.Context, f BookingFilter) ([]Stay, error) {
 		return nil, badf("%q is not a booking status", f.Status)
 	}
 
-	limit := f.Limit
-	if limit <= 0 || limit > 500 {
-		limit = 200
+	limit := defaultBookings
+	if f.Limit > 0 {
+		limit = min(f.Limit, math.MaxInt32)
+	}
+	firstDay := from
+	if !firstDay.Valid {
+		firstDay = dateOf(civil.Today())
 	}
 
 	rows, err := o.q.SearchBookings(ctx, db.SearchBookingsParams{
+		FirstDay:    firstDay,
 		FromDate:    from,
 		ToDate:      to,
 		Status:      f.Status,

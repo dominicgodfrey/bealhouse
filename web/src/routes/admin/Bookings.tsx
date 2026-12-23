@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { fetchGuests, fetchStays, type GuestCard } from '../../lib/console'
@@ -55,15 +55,26 @@ export function Bookings() {
     setParams(next, { replace: true })
   }
 
+  // How much of the list to ask for, and which list that was. The bottom of it
+  // coming into view asks for more, so a long history is never cut off with
+  // nothing said; a different filter starts again from the first page.
+  const asked = useRef({ list: '', limit: PAGE })
+  const list = JSON.stringify(filter)
+
   const stays = useConsoleAsync(
-    () =>
-      fetchStays({
+    async () => {
+      if (asked.current.list !== list) asked.current = { list, limit: PAGE }
+      const { limit } = asked.current
+      const rows = await fetchStays({
         from: filter.from || undefined,
         to: filter.to || undefined,
         status: filter.status || undefined,
         q: filter.q || undefined,
         flagged: filter.flagged,
-      }),
+        limit,
+      })
+      return { rows, more: rows.length === limit }
+    },
     [filter.from, filter.to, filter.status, filter.q, filter.flagged],
     // The search runs at every keystroke, and the list it is narrowing is the
     // thing to read until the narrower one arrives.
@@ -80,9 +91,18 @@ export function Bookings() {
     { keep: true },
   )
 
+  const rows = stays.data?.rows
+  const cards = rows?.map((stay) => <StayCard key={stay.code} stay={stay} status />)
+
+  function more() {
+    if (!rows) return
+    asked.current = { list, limit: rows.length + PAGE }
+    // The same question asked again for more, so what is on screen stays.
+    stays.reload()
+  }
+
   const searching = filter.q !== ''
-  const nothingAnywhere =
-    searching && stays.data?.length === 0 && guests.data?.length === 0
+  const nothingAnywhere = searching && rows?.length === 0 && guests.data?.length === 0
 
   return (
     <Screen
@@ -118,21 +138,52 @@ export function Bookings() {
       )}
       {guests.error && <ErrorNote error={guests.error} />}
 
-      {stays.loading && !stays.data && <Loading what="bookings" />}
-      {stays.error && <ErrorNote error={stays.error} />}
+      {stays.loading && !rows && <Loading what="bookings" />}
+      {stays.error && !rows && <ErrorNote error={stays.error} />}
 
-      {searching && (stays.data?.length ?? 0) > 0 ? (
-        <Section title="Bookings">
-          {stays.data?.map((stay) => <StayCard key={stay.code} stay={stay} status />)}
-        </Section>
+      {searching && (rows?.length ?? 0) > 0 ? (
+        <Section title="Bookings">{cards}</Section>
       ) : (
-        !searching && stays.data?.map((stay) => <StayCard key={stay.code} stay={stay} status />)
+        !searching && cards
+      )}
+
+      {stays.data?.more && (
+        <WhenSeen key={rows?.length} act={more}>
+          {/* Down here, beside what it stopped, and not above the whole list. */}
+          {stays.error ? <ErrorNote error={stays.error} /> : <Loading what="bookings" />}
+        </WhenSeen>
       )}
 
       {nothingAnywhere && <Empty>Nothing matches that: no bookings and nobody.</Empty>}
-      {!searching && stays.data?.length === 0 && <Empty>No bookings match that.</Empty>}
+      {!searching && rows?.length === 0 && <Empty>No bookings match that.</Empty>}
     </Screen>
   )
+}
+
+/** How many bookings the list asks for at a time. */
+const PAGE = 200
+
+/**
+ * Does something as its place on the page is scrolled near, and again each time
+ * it comes back into view.
+ */
+function WhenSeen({ act, children }: { act: () => void; children: ReactNode }) {
+  const place = useRef<HTMLDivElement>(null)
+  const latest = useRef(act)
+  useEffect(() => {
+    latest.current = act
+  })
+
+  useEffect(() => {
+    const watcher = new IntersectionObserver(
+      (seen) => seen.some((entry) => entry.isIntersecting) && latest.current(),
+      { rootMargin: '800px' },
+    )
+    if (place.current) watcher.observe(place.current)
+    return () => watcher.disconnect()
+  }, [])
+
+  return <div ref={place}>{children}</div>
 }
 
 /**

@@ -66,6 +66,12 @@ ORDER BY b.checkin, coalesce(b.guest_name, g.name)::text, b.id;
 -- The date filter is an overlap, not a containment: an owner asking about next
 -- week means every stay that touches next week, including the one that started
 -- the Friday before.
+--
+-- What is coming first, by arrival, and then what is over, latest first, so
+-- that where the list ends it ends at the oldest stay and never at the next
+-- one. Ordered and not filtered: a search for a name, or for a status, still
+-- reaches every stay there has been. first_day is the day "coming" is counted
+-- from, and somebody leaving on it is still in the house, so they come first.
 -- name: SearchBookings :many
 SELECT
   b.id,
@@ -112,7 +118,11 @@ WHERE (sqlc.narg(from_date)::date IS NULL OR b.checkout >  sqlc.narg(from_date):
   -- one list while this shows another (P3-OWNER-1).
   AND (NOT sqlc.arg(only_flagged)::boolean
        OR (b.balance_charge_failed_at IS NOT NULL AND b.status = 'confirmed'))
-ORDER BY b.checkin, b.code
+ORDER BY
+  b.checkout < sqlc.arg(first_day)::date,
+  CASE WHEN b.checkout >= sqlc.arg(first_day)::date THEN b.checkin END,
+  b.checkin DESC,
+  b.code
 LIMIT sqlc.arg(row_limit)::int;
 
 -- The unmissable count for the console's frame: stays whose balance charge was

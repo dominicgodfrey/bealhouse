@@ -125,6 +125,8 @@ export type BookingFilter = {
   room?: number
   q?: string
   flagged?: boolean
+  /** How many to list. The server lists what is coming first, then what is over. */
+  limit?: number
 }
 
 function query(params: Record<string, string | number | boolean | undefined>): string {
