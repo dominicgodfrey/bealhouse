@@ -141,6 +141,23 @@ func TestFailedPaymentRecordsWhatWasAttempted(t *testing.T) {
 }
 
 // The one thing standing between an anonymous POST and a confirmed booking.
+// A payment stopped at Stripe is news only when it is a balance on its way from
+// a bank. A checkout stopped there was an open form, and is no refused charge.
+func TestAStoppedPaymentMattersOnlyForABalance(t *testing.T) {
+	for kind, want := range map[string]Action{
+		payments.KindBalance: Failed, payments.KindDeposit: Ignored, payments.KindFull: Ignored,
+	} {
+		intent := succeeded("BH-ABC123")
+		intent["amount_received"] = 0
+		intent["metadata"] = map[string]string{metadataBookingCode: "BH-ABC123", metadataKind: kind}
+		body := event("evt_stopped", "payment_intent.canceled", intent)
+		got, err := ParseWebhook(body, sign(t, body, testSecret, time.Now()), testSecret)
+		if err != nil || got.Action != want {
+			t.Errorf("a stopped %s: %q, %v; want %q", kind, got.Action, err, want)
+		}
+	}
+}
+
 func TestUnverifiedDeliveriesAreRefused(t *testing.T) {
 	body := event("evt_1", "payment_intent.succeeded", succeeded("BH-ABC123"))
 	good := sign(t, body, testSecret, time.Now())

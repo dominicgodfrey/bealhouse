@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"bealhouse/internal/booking"
 	"bealhouse/internal/civil"
@@ -97,6 +99,50 @@ func TestAbandonedHoldsAreSweptWhileStripeIsDown(t *testing.T) {
 	if got := c.read(made.Code); got.Occupancy != 0 {
 		t.Errorf("an abandoned hold still has %d nights with Stripe down", got.Occupancy)
 	}
+}
+
+// stripeSays is a Stripe whose list is whatever the test makes of it.
+type stripeSays func(context.Context) ([]gateway.Event, error)
+
+func (f stripeSays) Events(ctx context.Context, _ time.Time) ([]gateway.Event, error) { return f(ctx) }
+
+// One event that cannot be read, however badly, costs itself: the payment
+// behind it is recorded.
+func TestAnEventThatPanicsDoesNotHoldUpTheRest(t *testing.T) {
+	c := newChaosRun(t)
+	made := c.book("rose-chamber", "Ada Lovelace")
+	c.sim.pay(c.open(made.Code).IntentID, "4242")
+	source := stripeSays(func(ctx context.Context) ([]gateway.Event, error) {
+		rest, err := c.sim.Events(ctx, time.Time{})
+		return append([]gateway.Event{{ID: "evt_hollow", Type: "payment_intent.succeeded"}}, rest...), err
+	})
+	err := NewMissedEvents(c.q, c.tx, source, chaosOwner, nil, "").CatchUp(c.ctx)
+	if err == nil || !strings.Contains(err.Error(), "evt_hollow") {
+		t.Errorf("want the broken event reported, got: %v", err)
+	}
+	c.check(made.Code, deposited(made))
+}
+
+// A Stripe that takes the call and never answers holds the sweep up for less
+// than the minute it comes round in.
+func TestAStripeThatNeverAnswersHoldsTheSweepUpForSeconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		silent := stripeSays(func(ctx context.Context) ([]gateway.Event, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		began, swept := time.Now(), false
+		job := NewMissedEvents(nil, nil, silent, "", nil, "").Before(func(ctx context.Context, _ []byte) error {
+			swept = ctx.Err() == nil
+			return nil
+		})
+		if err := job(t.Context(), nil); err != nil || !swept {
+			t.Errorf("the sweep did not run: %v", err)
+		}
+		if took := time.Since(began); took > 30*time.Second {
+			t.Errorf("held up for %s", took)
+		}
+	})
 }
 
 // A key that may not read events fails every minute for as long as it is there.

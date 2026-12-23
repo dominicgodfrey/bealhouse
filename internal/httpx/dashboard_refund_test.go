@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"net/http"
 	"testing"
 
 	"bealhouse/internal/booking"
@@ -118,6 +119,32 @@ func TestARefundMadeInTheStripeDashboardCountsAsReturned(t *testing.T) {
 	}
 	if quote.AlreadyRefundedCents != 5000 {
 		t.Errorf("the quote says %d has gone back already, want 5000", quote.AlreadyRefundedCents)
+	}
+}
+
+// Of a refund made by hand and sent back by the bank, the site may only ever hear
+// the second half. It is written down as come back, and nothing is owed by it.
+func TestADashboardRefundHeardOfOnlyWhenItFails(t *testing.T) {
+	c := newChaosRun(t)
+	made, deposit, _ := paidInFull(c)
+	before, err := payments.Refundable(c.ctx, c.q, made.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.sim.dashboardRefund(deposit.ID, 5000)
+	created := c.sim.take()
+	c.sim.bounce(5000)
+	for _, ev := range c.sim.take() {
+		if code := c.deliver(ev); code != http.StatusOK {
+			t.Errorf("%s was answered %d, which Stripe retries for days", ev.Type, code)
+		}
+	}
+	if got := c.read(made.Code); got.FailedNet != 5000 || got.RefundedNet != 0 {
+		t.Errorf("the ledger has %d back and %d come back, want 0 and 5000", got.RefundedNet, got.FailedNet)
+	}
+	c.deliverAll(created)
+	if after, _ := payments.Refundable(c.ctx, c.q, made.Code); after != before {
+		t.Errorf("the console offers %d, want %d", after, before)
 	}
 }
 
