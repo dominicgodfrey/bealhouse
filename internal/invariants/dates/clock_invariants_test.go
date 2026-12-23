@@ -213,7 +213,8 @@ func runOf(id int64, in, out night) (sum int64) {
 // end of what can be booked: what is due now, and when the rest is.
 func TestWhatIsDueFollowsFromTheArrivalDate(t *testing.T) {
 	pool := ownHouse(t)
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	made, days := 0, 0
+	overTheYears(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx, from, to night) {
 		q := db.New(tx)
 		rooms := allRooms(t, ctx, tx)
 		mustExec(t, ctx, tx, "DELETE FROM room_occupancy")
@@ -221,8 +222,7 @@ func TestWhatIsDueFollowsFromTheArrivalDate(t *testing.T) {
 		const months = 6
 		mustExec(t, ctx, tx, "UPDATE settings SET max_advance_months = $1, tax_rate = 0.085, hold_ttl_minutes = 15", months)
 
-		made, days := 0, 0
-		for today := firstDay; today <= lastDay; today++ {
+		for today := from; today <= to; today++ {
 			if !walked(today) || !deep() && int(today)/2%2 == 0 {
 				continue
 			}
@@ -319,8 +319,8 @@ func TestWhatIsDueFollowsFromTheArrivalDate(t *testing.T) {
 				}
 			}
 		}
-		t.Logf("%d days, %d holds", days, made)
 	})
+	t.Logf("%d days, %d holds", days, made)
 }
 
 // A stay arriving on every day, booked nine days before and its deposit paid,
@@ -332,7 +332,8 @@ func TestCancellingAndTheBalanceTurnOverOnTheStroke(t *testing.T) {
 		arrives night
 		paid    int64
 	}
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	watched, cancelled := 0, 0
+	overTheYears(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx, from, to night) {
 		q := db.New(tx)
 		rooms := allRooms(t, ctx, tx)
 		mustExec(t, ctx, tx, "DELETE FROM jobs")
@@ -342,7 +343,6 @@ func TestCancellingAndTheBalanceTurnOverOnTheStroke(t *testing.T) {
 		mustExec(t, ctx, tx, "UPDATE settings SET refund_processing_rate = 0.03, tax_rate = 0.085")
 
 		var live []booked
-		watched, cancelled := 0, 0
 
 		// watch asks, at this instant, what each stay on the books would get.
 		watch := func(today night) {
@@ -403,7 +403,7 @@ func TestCancellingAndTheBalanceTurnOverOnTheStroke(t *testing.T) {
 			}
 		}
 
-		for today := firstDay; today <= lastDay; today++ {
+		for today := from; today <= to; today++ {
 			if !walked(today) {
 				if len(live) > 0 {
 					live = nil
@@ -442,8 +442,8 @@ func TestCancellingAndTheBalanceTurnOverOnTheStroke(t *testing.T) {
 				live = live[1:]
 			}
 		}
-		t.Logf("%d refund quotes and %d cancellations either side of midnight", watched, cancelled)
 	})
+	t.Logf("%d refund quotes and %d cancellations either side of midnight", watched, cancelled)
 }
 
 // A stay booked for tonight and paid for late, a moment before midnight and as
@@ -451,15 +451,15 @@ func TestCancellingAndTheBalanceTurnOverOnTheStroke(t *testing.T) {
 // and expired.
 func TestALatePaymentIsNeverGivenANightThatIsOver(t *testing.T) {
 	pool := ownHouse(t)
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	tried := 0
+	overTheYears(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx, from, to night) {
 		q := db.New(tx)
 		rooms := allRooms(t, ctx, tx)
 		mustExec(t, ctx, tx, "DELETE FROM jobs")
 		mustExec(t, ctx, tx, "DELETE FROM bookings")
 		mustExec(t, ctx, tx, "DELETE FROM room_occupancy")
 		priceEveryNight(t, ctx, tx, firstDay, lastDay+30, 1)
-		tried := 0
-		for tonight := firstDay; tonight <= lastDay; tonight++ {
+		for tonight := from; tonight <= to; tonight++ {
 			if !walked(tonight) || !deep() && tonight%2 == 0 {
 				continue
 			}
@@ -526,6 +526,6 @@ func TestALatePaymentIsNeverGivenANightThatIsOver(t *testing.T) {
 			}
 			mustExec(t, ctx, tx, "DELETE FROM bookings")
 		}
-		t.Logf("%d late payments either side of midnight", tried)
 	})
+	t.Logf("%d late payments either side of midnight", tried)
 }

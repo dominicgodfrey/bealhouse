@@ -181,6 +181,33 @@ func atTheInn(t *testing.T, pool *pgxpool.Pool, fn func(t *testing.T, ctx contex
 	})
 }
 
+// tidy clears up after transactions that were rolled back. Autovacuum would, and
+// not as fast as the deep runs make the mess.
+func tidy(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), "VACUUM ANALYZE"); err != nil {
+		t.Fatalf("vacuuming: %v", err)
+	}
+}
+
+// overTheYears walks the five years a stretch at a time, each in a world and a
+// transaction of its own, so that Postgres can tidy between them. Stretches
+// overlap by more than the nine days a test may book ahead, so nothing falls
+// between two. Not running deep, it is one stretch, and most days are skipped.
+func overTheYears(t *testing.T, pool *pgxpool.Pool, fn func(t *testing.T, ctx context.Context, tx pgx.Tx, from, to night)) {
+	t.Helper()
+	if !deep() {
+		atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) { fn(t, ctx, tx, firstDay, lastDay) })
+		return
+	}
+	for from := firstDay; from <= lastDay; from += 60 {
+		atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
+			fn(t, ctx, tx, from, min(from+60+10, lastDay))
+		})
+		tidy(t, pool)
+	}
+}
+
 // setClock moves the world's clock forward to an instant.
 func setClock(t *testing.T, to time.Time) {
 	t.Helper()

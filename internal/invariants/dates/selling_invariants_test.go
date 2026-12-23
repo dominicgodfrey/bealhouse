@@ -122,7 +122,8 @@ func TestTheWebsiteCountsDaysAlike(t *testing.T) {
 // stay and refused past it, and priced as exactly its own nights.
 func TestEveryStayIsPricedAsItsOwnNights(t *testing.T) {
 	pool := ownHouse(t)
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	stays, kept := 0, 0
+	overTheYears(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx, from, to night) {
 		q := db.New(tx)
 		rooms := allRooms(t, ctx, tx)
 		mustExec(t, ctx, tx, "DELETE FROM room_occupancy")
@@ -151,8 +152,7 @@ func TestEveryStayIsPricedAsItsOwnNights(t *testing.T) {
 			return len(res.Rooms)
 		}
 
-		stays, kept := 0, 0
-		for in := firstDay; in <= lastDay; in++ {
+		for in := from; in <= to; in++ {
 			if !walked(in) || !deep() && in%4 != 0 {
 				continue
 			}
@@ -213,8 +213,8 @@ func TestEveryStayIsPricedAsItsOwnNights(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		t.Logf("%d stays priced, %d sold and repriced around", stays, kept)
 	})
+	t.Logf("%d stays priced, %d sold and repriced around", stays, kept)
 }
 
 // A night in a small world: what it takes to sell it.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bealhouse/internal/availability"
 	"bealhouse/internal/booking"
@@ -261,6 +262,8 @@ type innWorld struct {
 	visited map[string]bool // closure only
 	steps   int
 	charges int
+	budget  int       // steps left in this transaction
+	later   []journey // and where to go on from in another
 }
 
 func (w *innWorld) night(n int) night { return w.start + night(n) }
@@ -453,7 +456,6 @@ func (w *innWorld) difference(tx pgx.Tx, l ledger) string {
 // clears it away. Everything after that is as strict as ever.
 func (w *innWorld) take(tx pgx.Tx, l ledger, s step) ledger {
 	w.t.Helper()
-	w.steps++
 	w.trail = append(w.trail, s.String())
 	said, made := w.do(tx, l, s)
 	w.trail[len(w.trail)-1] = fmt.Sprintf("%s: %s", s, said)
@@ -645,10 +647,15 @@ func (w *innWorld) onSale(q *db.Queries, l ledger) {
 }
 
 // explore takes every step possible from here, and every one after those, to a
-// depth; or, with visited set, until no state is new.
-func (w *innWorld) explore(tx pgx.Tx, l ledger, depth int) {
+// depth; or, with visited set, until no state is new. Out of budget, it leaves
+// the rest of the way from here for another transaction to walk.
+func (w *innWorld) explore(tx pgx.Tx, l ledger, path []step, depth int) {
 	w.look(tx, l)
 	if depth == 0 {
+		return
+	}
+	if w.budget <= 0 {
+		w.later = append(w.later, journey{slices.Clone(path), depth})
 		return
 	}
 	for _, s := range l.steps(w.nights, w.most, w.today) {
@@ -656,16 +663,52 @@ func (w *innWorld) explore(tx pgx.Tx, l ledger, depth int) {
 		if err != nil {
 			w.fail("a savepoint: %v", err)
 		}
-		next := w.take(sp, l, s)
-		if w.visited == nil {
-			w.explore(sp, next, depth-1)
-		} else if k := next.key(); !w.visited[k] {
+		next, on := w.take(sp, l, s), true
+		w.steps++
+		w.budget--
+		if w.visited != nil {
+			k := next.key()
+			on = !w.visited[k]
 			w.visited[k] = true
-			w.explore(sp, next, depth-1)
+		}
+		if on {
+			w.explore(sp, next, append(path, s), depth-1)
 		}
 		w.trail = w.trail[:len(w.trail)-1]
 		if err := sp.Rollback(w.ctx); err != nil {
 			w.fail("rolling back: %v", err)
+		}
+	}
+}
+
+// journey is a way into the world that has yet to be explored from.
+type journey struct {
+	path  []step
+	depth int
+}
+
+// walk explores a world from its beginning, a fresh transaction for every so
+// many steps: Postgres cannot clear up after the undone ones until the
+// transaction they were in has ended, and slows to a crawl.
+func walk(t *testing.T, pool *pgxpool.Pool, nights, most, depth int, w *innWorld) {
+	t.Helper()
+	w.later = []journey{{nil, depth}}
+	for len(w.later) > 0 {
+		from := w.later[len(w.later)-1]
+		w.later = w.later[:len(w.later)-1]
+		atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
+			setClock(t, someday.at(10))
+			fresh := aWorld(t, ctx, tx, someday+48, nights, most)
+			w.t, w.ctx, w.room, w.start, w.nights, w.most, w.today = t, ctx, fresh.room, fresh.start, nights, most, fresh.today
+			w.trail, w.budget = nil, 4000
+			var l ledger
+			for _, s := range from.path {
+				l = w.take(tx, l, s)
+			}
+			w.explore(tx, l, from.path, from.depth)
+		})
+		if w.steps > 4000 {
+			tidy(t, pool)
 		}
 	}
 }
@@ -696,15 +739,12 @@ func TestEveryShortHistoryOfARoomKeepsItsNightsStraight(t *testing.T) {
 	pool := ownHouse(t)
 	nights := setting(t, "INVARIANTS_NIGHTS", pick(3, 6))
 	longest := setting(t, "INVARIANTS_LENGTH", pick(2, 3))
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
-		setClock(t, someday.at(10))
-		w := aWorld(t, ctx, tx, someday+48, nights, longest)
-		for depth := 1; depth <= longest; depth++ {
-			w.steps = 0
-			w.explore(tx, nil, depth)
-			t.Logf("%d nights, every sequence of %d: %d steps, %d distinct states and sets of free nights", nights, depth, w.steps, len(w.checked))
-		}
-	})
+	w := &innWorld{checked: map[string]bool{}}
+	for depth := 1; depth <= longest; depth++ {
+		w.steps = 0
+		walk(t, pool, nights, longest, depth, w)
+		t.Logf("%d nights, every sequence of %d: %d steps, %d distinct states and sets of free nights", nights, depth, w.steps, len(w.checked))
+	}
 }
 
 // Every state the room can get into with so many stays and blocks in its
@@ -714,13 +754,9 @@ func TestEveryStateARoomCanReachKeepsItsNightsStraight(t *testing.T) {
 	pool := ownHouse(t)
 	nights := setting(t, "INVARIANTS_NIGHTS", pick(2, 3))
 	most := setting(t, "INVARIANTS_STAYS", pick(1, 3))
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
-		setClock(t, someday.at(10))
-		w := aWorld(t, ctx, tx, someday+48, nights, most)
-		w.visited = map[string]bool{ledger(nil).key(): true}
-		w.explore(tx, nil, 1<<30)
-		t.Logf("%d nights, up to %d stays and blocks: %d states, %d steps", nights, most, len(w.visited), w.steps)
-	})
+	w := &innWorld{checked: map[string]bool{}, visited: map[string]bool{ledger(nil).key(): true}}
+	walk(t, pool, nights, most, 1<<30, w)
+	t.Logf("%d nights, up to %d stays and blocks: %d states, %d steps", nights, most, len(w.visited), w.steps)
 }
 
 // Long random histories, with a crowd: more stays and more steps than either
@@ -730,16 +766,12 @@ func TestLongHistoriesOfARoomKeepItsNightsStraight(t *testing.T) {
 	first := seed(t)
 	histories := setting(t, "INVARIANTS_HISTORIES", pick(3, 400))
 	length := pick(40, 150)
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
-		setClock(t, someday.at(10))
-		steps, states := 0, 0
-		for h := range uint64(histories) {
+	steps, states := 0, 0
+	for h := range uint64(histories) {
+		atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
+			setClock(t, someday.at(10))
 			r := rand.New(rand.NewPCG(first+h, 1))
-			sp, err := tx.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			w := aWorld(t, ctx, sp, someday+48, 6, length)
+			w := aWorld(t, ctx, tx, someday+48, 6, length)
 			w.trail = []string{fmt.Sprintf("(seed %d)", first+h)}
 			var l ledger
 			for range length {
@@ -752,16 +784,16 @@ func TestLongHistoriesOfARoomKeepItsNightsStraight(t *testing.T) {
 				} else {
 					s = all[claims+r.IntN(len(all)-claims)]
 				}
-				l = w.take(sp, l, s)
-				w.look(sp, l)
+				l = w.take(tx, l, s)
+				w.look(tx, l)
 			}
-			steps, states = steps+w.steps, states+len(w.checked)
-			if err := sp.Rollback(ctx); err != nil {
-				t.Fatal(err)
-			}
+			steps, states = steps+length, states+len(w.checked)
+		})
+		if h%20 == 19 {
+			tidy(t, pool)
 		}
-		t.Logf("%d histories from seed %d, %d steps, %d states", histories, first, steps, states)
-	})
+	}
+	t.Logf("%d histories from seed %d, %d steps, %d states", histories, first, steps, states)
 }
 
 // The same with the calendar moving: random histories in which the days go by,
@@ -772,22 +804,18 @@ func TestWeeksGoByAndTheRoomStaysStraight(t *testing.T) {
 	pool := ownHouse(t)
 	first := seed(t)
 	histories := setting(t, "INVARIANTS_HISTORIES", pick(2, 400))
-	atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
-		steps := 0
-		for h := range uint64(histories) {
+	steps := 0
+	for h := range uint64(histories) {
+		atTheInn(t, pool, func(t *testing.T, ctx context.Context, tx pgx.Tx) {
 			r := rand.New(rand.NewPCG(first+h, 4))
-			sp, err := tx.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
 			start := someday + 48 + night(37*h)
-			w := aWorld(t, ctx, sp, start, 6, 60)
+			w := aWorld(t, ctx, tx, start, 6, 60)
 			w.trail = []string{fmt.Sprintf("(seed %d, night 0 is %s)", first+h, start)}
 			var l ledger
 			for w.today = -13; w.today <= w.nights; w.today++ {
 				setClock(t, w.night(w.today).at(0).Add(time.Duration(r.IntN(3))*11*time.Hour))
 				w.trail = append(w.trail, fmt.Sprintf("-- %s, night %d", w.night(w.today), w.today))
-				w.look(sp, l)
+				w.look(tx, l)
 				for range r.IntN(5) {
 					all := l.steps(w.nights, w.most, w.today)
 					claims := 3 * w.nights * (w.nights + 1) / 2
@@ -795,21 +823,22 @@ func TestWeeksGoByAndTheRoomStaysStraight(t *testing.T) {
 					if r.IntN(3) == 0 {
 						s = all[r.IntN(claims)]
 					}
-					l = w.take(sp, l, s)
-					w.look(sp, l)
+					l = w.take(tx, l, s)
+					w.look(tx, l)
+					steps++
 				}
 				// The last instant of the day.
 				setClock(t, w.night(w.today+1).at(0).Add(-1))
 				if len(l) > 0 {
 					all := l.steps(w.nights, w.most, w.today)
-					l = w.take(sp, l, all[r.IntN(len(all))])
+					l = w.take(tx, l, all[r.IntN(len(all))])
+					steps++
 				}
 			}
-			steps += w.steps
-			if err := sp.Rollback(ctx); err != nil {
-				t.Fatal(err)
-			}
+		})
+		if h%20 == 19 {
+			tidy(t, pool)
 		}
-		t.Logf("%d histories of three weeks from seed %d, %d steps", histories, first, steps)
-	})
+	}
+	t.Logf("%d histories of three weeks from seed %d, %d steps", histories, first, steps)
 }
