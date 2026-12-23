@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { ApiError } from '../../lib/api'
@@ -286,6 +286,23 @@ export function Field({
       {children}
       {hint && <span className="text-xs text-neutral-500">{hint}</span>}
     </label>
+  )
+}
+
+/**
+ * A form's fields, shut while what is in them is on its way to the inn.
+ *
+ * For a form that closes, or shows something worked out from it, when the
+ * answer comes: a correction typed meanwhile would go with it, or stand under
+ * a figure that was worked out without it. A form that stays open does not need
+ * this, since useSaving notices the edit.
+ */
+export function Fields({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return (
+    // contents, so the fields are still laid out by whatever they are in.
+    <fieldset disabled={busy} className="contents">
+      {children}
+    </fieldset>
   )
 }
 
@@ -618,19 +635,24 @@ export function refused(err: unknown): boolean {
  * Used by every editor here. `save` throws to report a failure, which is what
  * the API client already does, so a screen never has to invent a result type
  * for "it worked".
+ *
+ * An editor calls `clear` at every edit. One made while a save is on its way
+ * was not in what was sent, so that save does not end in "Saved" over it.
  */
 export function useSaving(onSignedOut: () => void) {
   const [working, setWorking] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [saved, setSaved] = useState(false)
+  const edits = useRef(0)
 
   async function run(save: () => Promise<unknown>) {
     setWorking(true)
     setError(null)
     setSaved(false)
+    const sent = edits.current
     try {
       await save()
-      setSaved(true)
+      setSaved(edits.current === sent)
     } catch (err) {
       report(err, onSignedOut, setError)
     } finally {
@@ -638,7 +660,12 @@ export function useSaving(onSignedOut: () => void) {
     }
   }
 
-  return { working, error, saved, run, clear: () => setSaved(false) }
+  function clear() {
+    edits.current += 1
+    setSaved(false)
+  }
+
+  return { working, error, saved, run, clear }
 }
 
 /**

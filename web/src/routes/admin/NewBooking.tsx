@@ -5,7 +5,7 @@ import { createStay, fetchRates, type ManualBooking, type Settlement } from '../
 import { addDays, followCheckin, isValidDate, nights, today } from '../../lib/dates'
 import { ErrorNote } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
-import { Aside, Button, Card, Field, Input, Screen, Select, report } from './ui'
+import { Aside, Button, Card, Field, Fields, Input, Screen, Select, report } from './ui'
 
 /**
  * The console's own bounds on a phone booking, the same numbers as
@@ -131,76 +131,78 @@ export function NewBooking() {
       <Card>
         {rates.error && <ErrorNote error={rates.error} />}
 
-        <Field label="Room">
-          <Select value={form.roomSlug} onChange={(e) => set('roomSlug', e.target.value)}>
-            <option value="">Choose a room…</option>
-            {rates.data?.rooms.map((room) => (
-              <option key={room.slug} value={room.slug}>
-                {room.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <Fields busy={working}>
+          <Field label="Room">
+            <Select value={form.roomSlug} onChange={(e) => set('roomSlug', e.target.value)}>
+              <option value="">Choose a room…</option>
+              {rates.data?.rooms.map((room) => (
+                <option key={room.slug} value={room.slug}>
+                  {room.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Check-in">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Check-in">
+              <Input
+                type="date"
+                min={today()}
+                value={form.checkin}
+                onFocus={() => {
+                  // Only the first: moving between the month and the day inside
+                  // the box can report focus again, with the date half typed.
+                  entered.current ??= { checkin: form.checkin, checkout: form.checkout }
+                }}
+                onBlur={() => {
+                  entered.current = null
+                }}
+                onChange={(e) => setCheckin(e.target.value)}
+              />
+            </Field>
+            <Field label="Check-out" hint="Not a night, the morning they leave.">
+              <Input
+                type="date"
+                min={isValidDate(form.checkin) ? addDays(form.checkin, 1) : undefined}
+                value={form.checkout}
+                onChange={(e) => set('checkout', e.target.value)}
+              />
+            </Field>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Guests">
+              <Input
+                type="number"
+                min={1}
+                max={MAX_GUESTS}
+                value={form.guests || ''}
+                onChange={(e) => set('guests', Number(e.target.value))}
+              />
+            </Field>
+          </div>
+
+          <Field label="Name">
+            <Input value={form.name} onChange={(e) => set('name', e.target.value)} />
+          </Field>
+          {/* Their confirmation goes here as soon as this is booked, with the
+              link to view or cancel it. "If you send one" read as though that
+              were a further step for the owner to take (WALK-6). */}
+          <Field label="Email" hint="Their confirmation goes here straight away, with the link to view or cancel. It is also how they are recognised next time.">
             <Input
-              type="date"
-              min={today()}
-              value={form.checkin}
-              onFocus={() => {
-                // Only the first: moving between the month and the day inside
-                // the box can report focus again, with the date half typed.
-                entered.current ??= { checkin: form.checkin, checkout: form.checkout }
-              }}
-              onBlur={() => {
-                entered.current = null
-              }}
-              onChange={(e) => setCheckin(e.target.value)}
+              type="email"
+              value={form.email}
+              onChange={(e) => set('email', e.target.value)}
             />
           </Field>
-          <Field label="Check-out" hint="Not a night, the morning they leave.">
-            <Input
-              type="date"
-              min={isValidDate(form.checkin) ? addDays(form.checkin, 1) : undefined}
-              value={form.checkout}
-              onChange={(e) => set('checkout', e.target.value)}
-            />
+          {/* The server refuses a booking without one, website or console alike,
+              so the hint is here rather than a surprise at "Book it". */}
+          <Field label="Phone" hint="Required: every booking needs a number the inn can ring.">
+            <Input type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
           </Field>
-        </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Guests">
-            <Input
-              type="number"
-              min={1}
-              max={MAX_GUESTS}
-              value={form.guests || ''}
-              onChange={(e) => set('guests', Number(e.target.value))}
-            />
-          </Field>
-        </div>
-
-        <Field label="Name">
-          <Input value={form.name} onChange={(e) => set('name', e.target.value)} />
-        </Field>
-        {/* Their confirmation goes here as soon as this is booked, with the
-            link to view or cancel it. "If you send one" read as though that
-            were a further step for the owner to take (WALK-6). */}
-        <Field label="Email" hint="Their confirmation goes here straight away, with the link to view or cancel. It is also how they are recognised next time.">
-          <Input
-            type="email"
-            value={form.email}
-            onChange={(e) => set('email', e.target.value)}
-          />
-        </Field>
-        {/* The server refuses a booking without one, website or console alike,
-            so the hint is here rather than a surprise at "Book it". */}
-        <Field label="Phone" hint="Required: every booking needs a number the inn can ring.">
-          <Input type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
-        </Field>
-
-        <Payment chosen={form.payment} onChoose={(payment) => set('payment', payment)} />
+          <Payment chosen={form.payment} onChoose={(payment) => set('payment', payment)} />
+        </Fields>
 
         {/* Beside the button rather than at the top of the card, which on a
             phone is a screen away from where the owner just tapped. */}

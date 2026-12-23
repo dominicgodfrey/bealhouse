@@ -325,3 +325,80 @@ test('the season list is asked for again after a save whose answer was lost', as
   await expect(page.getByText('E2E Season')).toHaveCount(0)
   await page.context().close()
 })
+
+const someNights: RateChange = {
+  nights: 30,
+  rooms: 1,
+  nightsGainingAPrice: 0,
+  nightsLosingTheirPrice: 0,
+  firstNight: '2027-06-01',
+  lastNight: '2027-06-30',
+  confirmedBookings: 0,
+}
+
+/**
+ * The preview is there so that an owner knows what a price will do before it is
+ * on the site, and Save closes the editor. A price changed while either was on
+ * its way stood under the answer for the old one, or went when the editor did,
+ * so the boxes are shut until the answer comes.
+ */
+test('a season cannot be edited while it is on its way', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const preview = held()
+  const save = held()
+  await page.route('**/api/admin/rates', (route) => route.fulfill({ json: rateBoard(20000) }))
+  await page.route('**/api/admin/rates/preview', async (route) => {
+    await preview.released
+    await route.fulfill({ json: someNights })
+  })
+  await page.route('**/api/admin/rates/seasons', async (route) => {
+    await save.released
+    await route.fulfill({ json: someNights })
+  })
+
+  await page.goto('/admin/rates')
+  await page.getByRole('button', { name: 'Edit' }).click()
+  const price = page.getByLabel('Blue Room')
+
+  await page.getByRole('button', { name: 'What would this change?' }).click()
+  await expect(price).toBeDisabled()
+  preview.release()
+  await expect(page.getByText(/30 nights change/)).toBeVisible()
+  await expect(price).toBeEnabled()
+  await price.fill('210')
+  await expect(page.getByText(/30 nights change/)).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Save and put on the site' }).click()
+  await expect(price).toBeDisabled()
+  save.release()
+  await expect(page.getByText(/its prices are on the site/)).toBeVisible()
+  await page.context().close()
+})
+
+/** A form that stays open is not shut, and does not say "Saved" of the edit. */
+test('settings changed while they save are not called saved', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const answer = held()
+  const sent: { maxStayNights: number }[] = []
+  await page.route('**/api/admin/settings', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    sent.push(route.request().postDataJSON())
+    await answer.released
+    await route.fulfill({ status: 204, body: '' })
+  })
+
+  await page.goto('/admin/settings')
+  const save = page.getByRole('button', { name: 'Save settings' })
+  const saved = page.getByText('Saved. The website uses these from now on.')
+  await save.click()
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible()
+  await page.getByLabel('Longest stay').fill('29')
+  answer.release()
+  await expect(save).toBeEnabled()
+  await expect(saved).toHaveCount(0)
+
+  await save.click()
+  await expect(saved).toBeVisible()
+  expect(sent.at(-1)!.maxStayNights).toBe(29)
+  await page.context().close()
+})

@@ -21,6 +21,7 @@ import {
   ConfirmButton,
   Empty,
   Field,
+  Fields,
   Input,
   Money,
   MoneyInput,
@@ -241,62 +242,64 @@ function Editor({
     <Card>
       {error && <ErrorNote error={error} />}
 
-      <Field label="Name" hint="What you call it: Leaf Season, Thanksgiving, Mud Season.">
-        <Input value={draft.name} onChange={(e) => set('name', e.target.value)} />
-      </Field>
+      <Fields busy={working}>
+        <Field label="Name" hint="What you call it: Leaf Season, Thanksgiving, Mud Season.">
+          <Input value={draft.name} onChange={(e) => set('name', e.target.value)} />
+        </Field>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="First night">
-          <Input
-            type="date"
-            value={draft.startsOn}
-            onChange={(e) => set('startsOn', e.target.value)}
-          />
-        </Field>
-        <Field label="Last night" hint="A night somebody sleeps here, not the morning they leave.">
-          <Input type="date" value={draft.endsOn} onChange={(e) => set('endsOn', e.target.value)} />
-        </Field>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field
-          label="Minimum stay"
-          hint={`Leave it empty to use the house default of ${board.defaultMinStay} nights. A season can raise it, not lower it.`}
-        >
-          <Input
-            type="number"
-            min={1}
-            value={draft.minStay ?? ''}
-            onChange={(e) => set('minStay', e.target.value ? Number(e.target.value) : null)}
-            placeholder={String(board.defaultMinStay)}
-            trail="nights"
-          />
-        </Field>
-        <Field label="Priority" hint="Where two seasons cover the same night, the higher number wins.">
-          <Input
-            type="number"
-            value={draft.priority}
-            onChange={(e) => set('priority', Number(e.target.value))}
-          />
-        </Field>
-      </div>
-
-      <Section
-        title="Price per night"
-        note="Leave a room empty and this season does not set its price; another season covering those nights does."
-      >
         <div className="grid gap-3 sm:grid-cols-2">
-          {board.rooms.map((room) => (
-            <Field key={room.id} label={room.name}>
-              <MoneyInput
-                cents={draft.prices[String(room.id)] ?? 0}
-                onCents={(cents) => price(room.id, cents)}
-                placeholder="-"
-              />
-            </Field>
-          ))}
+          <Field label="First night">
+            <Input
+              type="date"
+              value={draft.startsOn}
+              onChange={(e) => set('startsOn', e.target.value)}
+            />
+          </Field>
+          <Field label="Last night" hint="A night somebody sleeps here, not the morning they leave.">
+            <Input type="date" value={draft.endsOn} onChange={(e) => set('endsOn', e.target.value)} />
+          </Field>
         </div>
-      </Section>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Minimum stay"
+            hint={`Leave it empty to use the house default of ${board.defaultMinStay} nights. A season can raise it, not lower it.`}
+          >
+            <Input
+              type="number"
+              min={1}
+              value={draft.minStay ?? ''}
+              onChange={(e) => set('minStay', e.target.value ? Number(e.target.value) : null)}
+              placeholder={String(board.defaultMinStay)}
+              trail="nights"
+            />
+          </Field>
+          <Field label="Priority" hint="Where two seasons cover the same night, the higher number wins.">
+            <Input
+              type="number"
+              value={draft.priority}
+              onChange={(e) => set('priority', Number(e.target.value))}
+            />
+          </Field>
+        </div>
+
+        <Section
+          title="Price per night"
+          note="Leave a room empty and this season does not set its price; another season covering those nights does."
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            {board.rooms.map((room) => (
+              <Field key={room.id} label={room.name}>
+                <MoneyInput
+                  cents={draft.prices[String(room.id)] ?? 0}
+                  onCents={(cents) => price(room.id, cents)}
+                  placeholder="-"
+                />
+              </Field>
+            ))}
+          </div>
+        </Section>
+      </Fields>
 
       {change && <Diff change={change} />}
 
