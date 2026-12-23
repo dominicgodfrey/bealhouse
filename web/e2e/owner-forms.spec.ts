@@ -627,3 +627,49 @@ test('the search asks when the typing stops, not at every letter', async ({ brow
   await expect(box).toHaveValue('Sarah')
   await page.context().close()
 })
+
+/**
+ * A console left on the Today screen overnight. In the morning it said "Today"
+ * over yesterday's arrivals, and the button that would have moved it on was
+ * greyed out because it believed it was there already.
+ */
+test('the Today board is today’s when the owner comes back to it', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const asked: (string | null)[] = []
+  await page.route('**/api/admin/today*', (route) => {
+    const on = new URL(route.request().url()).searchParams.get('on')
+    asked.push(on)
+    return route.fulfill({
+      json: {
+        date: on,
+        arrivals: [],
+        departures: [],
+        inHouse: [],
+        checkinTime: '3:00 PM',
+        checkoutTime: '11:00 AM',
+        flagged: 0,
+        newInquiries: 0,
+      },
+    })
+  })
+
+  // Seven in the evening at the inn.
+  await page.clock.install({ time: new Date('2026-10-05T23:00:00Z') })
+  await page.goto('/admin/today')
+  await expect(page.getByRole('heading', { name: 'Arriving' })).toBeVisible()
+  expect(asked.at(-1)).toBe('2026-10-05')
+
+  // Seven the next morning, and the phone is picked up: what a browser tells a
+  // page it had put aside.
+  await page.clock.fastForward('12:00:00')
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('focus'))
+  })
+
+  await expect.poll(() => asked.at(-1)).toBe('2026-10-06')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
+  await expect(page.getByText(/Oct 6/)).toBeVisible()
+  await page.context().close()
+})

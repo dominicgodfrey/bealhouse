@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { fetchBoard } from '../../lib/console'
@@ -18,8 +18,15 @@ import { Arriving, Button, Empty, Screen, Section, StayCard } from './ui'
  * the inn, which is the only "today" this system recognises.
  */
 export function Today() {
-  const [on, setOn] = useState(today())
+  // The day chosen, or null for whichever day it is. Kept apart from the date,
+  // so that a board left open overnight is the new day's in the morning and one
+  // turned to a particular day stays there.
+  const [chosen, setChosen] = useState<string | null>(null)
+  const on = chosen ?? today()
+  const setOn = (day: string) => setChosen(day === today() ? null : day)
+
   const board = useConsoleAsync(() => fetchBoard(on), [on])
+  useWhenBack(board.reload)
 
   return (
     <Screen
@@ -116,4 +123,26 @@ export function Today() {
       )}
     </Screen>
   )
+}
+
+/**
+ * Runs `reload` when the owner comes back to the screen, which a phone does
+ * without loading the page again, and when the day turns under a screen that
+ * was never left.
+ */
+function useWhenBack(reload: () => void) {
+  const latest = useRef({ reload, drawn: today() })
+  useEffect(() => {
+    latest.current = { reload, drawn: today() }
+  })
+
+  useEffect(() => {
+    const back = () => document.visibilityState === 'visible' && latest.current.reload()
+    const turned = setInterval(() => today() !== latest.current.drawn && back(), 60_000)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      clearInterval(turned)
+      document.removeEventListener('visibilitychange', back)
+    }
+  }, [])
 }
