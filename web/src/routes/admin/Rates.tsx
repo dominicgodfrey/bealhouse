@@ -11,6 +11,7 @@ import {
   type Season,
 } from '../../lib/console'
 import { addMonths, formatDate, formatSpan, today } from '../../lib/dates'
+import { reaches } from '../../lib/seasons'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import {
@@ -59,7 +60,7 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
   // What the last save or delete did. The editor used to close and the list
   // came back looking the same, with nothing to say the new prices had gone
   // on the site (WALK-9).
-  const [done, setDone] = useState<string | null>(null)
+  const [done, setDone] = useState<string | RateChange | null>(null)
 
   function edit(season: Season) {
     setDone(null)
@@ -110,7 +111,12 @@ function Board({ board, onChanged }: { board: RateBoard; onChanged: () => void }
             <RebuildButton onDone={onChanged} />
           </div>
 
-          {done && <Saved>{done}</Saved>}
+          {typeof done === 'string' && <Saved>{done}</Saved>}
+          {done !== null && typeof done !== 'string' && (
+            <div role="status">
+              <Diff change={done} />
+            </div>
+          )}
 
           <Section title="Seasons">
             {board.seasons.length === 0 ? (
@@ -181,8 +187,11 @@ function Editor({
 }: {
   board: RateBoard
   season: Season
-  /** Told, in a sentence for the owner, what was done. */
-  onDone: (what: string) => void
+  /**
+   * Told what was done, in a sentence for the owner; or what the save changed,
+   * when that was no night of the season itself.
+   */
+  onDone: (what: string | RateChange) => void
   onCancel: () => void
 }) {
   const { refresh } = useConsole()
@@ -209,13 +218,13 @@ function Editor({
     setChange(null)
   }
 
-  async function run(action: () => Promise<RateChange>, then?: () => void) {
+  async function run(action: () => Promise<RateChange>, then?: (result: RateChange) => void) {
     setWorking(true)
     setError(null)
     try {
       const result = await action()
       setChange(result)
-      then?.()
+      then?.(result)
     } catch (err) {
       report(err, refresh, setError)
     } finally {
@@ -295,10 +304,12 @@ function Editor({
           onClick={() =>
             run(
               () => saveSeason(draft),
-              () =>
+              (result) =>
                 onDone(
-                  `${draft.name.trim() || 'The season'} is saved and its prices are on the site. ` +
-                    'Stays already booked keep the prices they were booked at.',
+                  reaches(result, draft)
+                    ? `${draft.name.trim() || 'The season'} is saved and its prices are on the site. ` +
+                        'Stays already booked keep the prices they were booked at.'
+                    : result,
                 ),
             )
           }

@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
-import { detail } from './support/answers'
+import type { RateChange } from '../src/lib/console'
+import { detail, rateBoard } from './support/answers'
 import { openConsole } from './support/owner'
 import { fakeStripe } from './support/stripe'
 
@@ -253,5 +254,38 @@ test('a card already charged is not reported as refused', async ({ browser, base
   await expect(page.getByText(/taken on the card and recorded/)).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page).toHaveURL(/\/admin\/bookings\/BH-E2EAAA$/)
+  await page.context().close()
+})
+
+/**
+ * A new season that a higher-priority one covers changes no night's price, and
+ * the server says so. The screen dropped that answer and told the owner "its
+ * prices are on the site" while guests went on paying the other season's.
+ */
+test('a season that changes no night is not said to be on the site', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  await page.route('**/api/admin/rates', (route) => route.fulfill({ json: rateBoard(20000) }))
+  await page.route('**/api/admin/rates/seasons', (route) =>
+    route.fulfill({
+      json: {
+        nights: 0,
+        rooms: 0,
+        nightsGainingAPrice: 0,
+        nightsLosingTheirPrice: 0,
+        confirmedBookings: 0,
+      } satisfies RateChange,
+    }),
+  )
+
+  await page.goto('/admin/rates')
+  await page.getByRole('button', { name: 'New season' }).click()
+  await page.getByLabel('Name').fill('Columbus Day weekend')
+  await page.getByLabel('First night').fill('2027-06-08')
+  await page.getByLabel('Last night').fill('2027-06-10')
+  await page.getByLabel('Blue Room').fill('350')
+  await page.getByRole('button', { name: 'Save and put on the site' }).click()
+
+  await expect(page.getByText(/^Nothing changes\./)).toBeVisible()
+  await expect(page.getByText(/its prices are on the site/)).toHaveCount(0)
   await page.context().close()
 })
