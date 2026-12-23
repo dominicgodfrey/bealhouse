@@ -142,21 +142,24 @@ func (o *Ops) Guest(ctx context.Context, id int64) (GuestFile, error) {
 	}
 
 	for _, s := range stays {
-		out.Bookings = append(out.Bookings, Stay{
-			Code:             s.Code,
-			Status:           s.Status,
-			Checkin:          day(s.Checkin),
-			Checkout:         day(s.Checkout),
-			Nights:           civil.Nights(s.Checkin.Time, s.Checkout.Time),
-			Guests:           int(s.Guests),
-			Rooms:            s.RoomNames,
-			GuestID:          row.ID,
-			GuestName:        row.Name,
-			GuestEmail:       row.Email,
-			TotalCents:       s.TotalCents,
-			PaidCents:        s.AmountPaidCents,
-			OutstandingCents: stay.Owed(s.Status, s.TotalCents, s.AmountPaidCents),
-		})
+		// Under the name it was booked with (decision #31), not the name the
+		// guest row has now, and with the refused card every other list shows.
+		out.Bookings = append(out.Bookings, owed(Stay{
+			Code:            s.Code,
+			Status:          s.Status,
+			Checkin:         day(s.Checkin),
+			Checkout:        day(s.Checkout),
+			Nights:          civil.Nights(s.Checkin.Time, s.Checkout.Time),
+			Guests:          int(s.Guests),
+			Rooms:           s.RoomNames,
+			GuestID:         row.ID,
+			GuestName:       s.GuestName,
+			GuestEmail:      row.Email,
+			TotalCents:      s.TotalCents,
+			PaidCents:       s.AmountPaidCents,
+			BalanceChargeOn: day(s.BalanceChargeAt),
+			ChargeFailed:    instant(s.BalanceChargeFailedAt),
+		}))
 		if s.Status == stay.Confirmed {
 			if !s.Checkout.Time.After(civil.Today()) {
 				out.Guest.Stays++

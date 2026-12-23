@@ -318,12 +318,16 @@ SELECT
   b.guests,
   b.total_cents,
   b.amount_paid_cents,
+  b.balance_charge_at,
+  b.balance_charge_failed_at,
+  coalesce(b.guest_name, g.name)::text AS guest_name,
   coalesce((
     SELECT string_agg(r.name, ', ' ORDER BY r.sort_order)
     FROM booking_rooms br JOIN rooms r ON r.id = br.room_id
     WHERE br.booking_id = b.id
   ), '')::text AS room_names
 FROM bookings b
+JOIN guests g ON g.id = b.guest_id
 WHERE b.guest_id = sqlc.arg(guest_id)
 -- The id breaks ties, newest first: an abandoned checkout made again for the
 -- same dates is two stays arriving on one day (P7-DB-4).

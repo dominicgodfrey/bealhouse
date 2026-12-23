@@ -702,26 +702,33 @@ SELECT
   b.guests,
   b.total_cents,
   b.amount_paid_cents,
+  b.balance_charge_at,
+  b.balance_charge_failed_at,
+  coalesce(b.guest_name, g.name)::text AS guest_name,
   coalesce((
     SELECT string_agg(r.name, ', ' ORDER BY r.sort_order)
     FROM booking_rooms br JOIN rooms r ON r.id = br.room_id
     WHERE br.booking_id = b.id
   ), '')::text AS room_names
 FROM bookings b
+JOIN guests g ON g.id = b.guest_id
 WHERE b.guest_id = $1
 ORDER BY b.checkin DESC, b.id DESC
 `
 
 type ListGuestBookingsRow struct {
-	ID              int64
-	Code            string
-	Status          string
-	Checkin         pgtype.Date
-	Checkout        pgtype.Date
-	Guests          int32
-	TotalCents      int64
-	AmountPaidCents int64
-	RoomNames       string
+	ID                    int64
+	Code                  string
+	Status                string
+	Checkin               pgtype.Date
+	Checkout              pgtype.Date
+	Guests                int32
+	TotalCents            int64
+	AmountPaidCents       int64
+	BalanceChargeAt       pgtype.Date
+	BalanceChargeFailedAt pgtype.Timestamptz
+	GuestName             string
+	RoomNames             string
 }
 
 // The id breaks ties, newest first: an abandoned checkout made again for the
@@ -744,6 +751,9 @@ func (q *Queries) ListGuestBookings(ctx context.Context, guestID int64) ([]ListG
 			&i.Guests,
 			&i.TotalCents,
 			&i.AmountPaidCents,
+			&i.BalanceChargeAt,
+			&i.BalanceChargeFailedAt,
+			&i.GuestName,
 			&i.RoomNames,
 		); err != nil {
 			return nil, err
