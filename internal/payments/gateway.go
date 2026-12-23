@@ -32,7 +32,8 @@ type Gateway interface {
 	ChargeOffSession(ctx context.Context, in OffSessionRequest) (Intent, error)
 
 	// Refund returns money against a payment that already succeeded, and gives
-	// back the processor's id for it.
+	// back the processor's id for it. One the processor would not make comes back
+	// as ErrRefundRefused.
 	Refund(ctx context.Context, in RefundRequest) (string, error)
 }
 
@@ -163,6 +164,11 @@ func IsDeclined(err error) (*Declined, bool) {
 // payment_intent.succeeded webhook records it when it lands, and a failure
 // arrives the same way; until one does, the stay is still owed its balance.
 var ErrProcessing = errors.New("payments: the processor has not finished taking this payment")
+
+// ErrRefundRefused is the processor saying no to a refund, so that no money
+// moved. Any other error from Refund leaves that open: the refund may have been
+// made and the answer lost, and only the same request again can tell.
+var ErrRefundRefused = errors.New("payments: the processor refused the refund")
 
 // ErrGatewayDisabled is what every operation returns when no processor is
 // configured. The endpoints that move money answer 503 on it, which is the

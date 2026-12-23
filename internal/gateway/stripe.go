@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	stripe "github.com/stripe/stripe-go/v86"
 
@@ -244,6 +245,9 @@ func (s *Stripe) Refund(ctx context.Context, in payments.RefundRequest) (string,
 	params.Context = ctx
 
 	refund, err := s.client.V1Refunds.Create(ctx, params)
+	if refusedOutright(err) {
+		return "", fmt.Errorf("gateway: refunding %s: %w: %w", in.BookingCode, payments.ErrRefundRefused, err)
+	}
 	if err != nil {
 		return "", fmt.Errorf("gateway: refunding %s: %w", in.BookingCode, err)
 	}
@@ -257,6 +261,17 @@ func (s *Stripe) Refund(ctx context.Context, in payments.RefundRequest) (string,
 			in.BookingCode, refund.Status, refund.FailureReason)
 	}
 	return refund.ID, nil
+}
+
+// refusedOutright reports that Stripe looked at a request and said no, so that
+// nothing came of it. A 409 is not that, since the same request may still be
+// running, nor is a key reused with other parameters (an idempotency_error),
+// which has an answer already; a 5xx may have been carried out, by Stripe's own
+// account of them.
+func refusedOutright(err error) bool {
+	var se *stripe.Error
+	return errors.As(err, &se) && se.Type == stripe.ErrorTypeInvalidRequest &&
+		(se.HTTPStatusCode == http.StatusBadRequest || se.HTTPStatusCode == http.StatusPaymentRequired)
 }
 
 // declined turns a card error into *payments.Declined and leaves everything

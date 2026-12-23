@@ -341,8 +341,8 @@ func (s *standIn) Refund(_ context.Context, in payments.RefundRequest) (string, 
 				return "", fmt.Errorf("till: no payment %s to refund on %s", in.IntentID, in.BookingCode)
 			}
 			if in.AmountCents <= 0 || p.Returned+in.AmountCents > p.Cents {
-				return "", fmt.Errorf("till: refund of %d is more than the %d left on %s",
-					in.AmountCents, p.Cents-p.Returned, p.ID)
+				return "", fmt.Errorf("%w: till: refund of %d is more than the %d left on %s",
+					payments.ErrRefundRefused, in.AmountCents, p.Cents-p.Returned, p.ID)
 			}
 			p.Returned += in.AmountCents
 			r := tillRefund{

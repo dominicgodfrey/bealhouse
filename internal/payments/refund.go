@@ -246,6 +246,7 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 	}
 
 	var failures []error
+	refused := map[string]bool{}
 	for i, part := range parts {
 		refundID, err := gw.Refund(ctx, RefundRequest{
 			BookingCode: code,
@@ -255,6 +256,7 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 		})
 		if err != nil {
 			failures = append(failures, fmt.Errorf("payments: refunding %s: %w", code, err))
+			refused[part.StripeID] = errors.Is(err, ErrRefundRefused)
 			continue
 		}
 
@@ -277,7 +279,7 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 			"amount_cents", part.AmountCents, "refund", refundID)
 	}
 	if len(failures) > 0 {
-		cut, err := cutRefund(ctx, beginner, code, request, announce)
+		cut, err := cutRefund(ctx, beginner, code, request, refused, announce)
 		if err != nil {
 			return errors.Join(append(failures, err)...)
 		}
@@ -491,8 +493,9 @@ func planRefund(ctx context.Context, beginner Beginner, code, request string, ta
 	return parts, short, nil
 }
 
-// cutRefund makes the slices a request could not send no bigger than what the
-// ledger says their payments have left, and reports whether that changed any.
+// cutRefund makes the slices the processor refused, named by their payments, no
+// bigger than what the ledger says those payments have left, and reports whether
+// that changed any.
 //
 // The plan is made once, but money can be given back by hand in the processor's
 // dashboard, which the site hears of only afterwards. A slice planned over that
@@ -501,10 +504,12 @@ func planRefund(ctx context.Context, beginner Beginner, code, request string, ta
 // is left is sent in its place, and with what went back by hand that is the
 // figure the guest was told.
 //
-// Asked only once the processor has said no: a slice that did go through, lost
-// its answer and came back from the bank since is still answered with its own
-// refund, and written down.
-func cutRefund(ctx context.Context, beginner Beginner, code, request string, announce bool) (cut bool, err error) {
+// Only what was refused, and never what merely got no answer. That slice may have
+// gone through, whatever the ledger says fits: it can be behind the processor
+// both ways, a refund by hand heard of and its undoing not yet. A smaller one in
+// its place would be sent beside it, where the same one again is answered with
+// its own refund, and written down.
+func cutRefund(ctx context.Context, beginner Beginner, code, request string, refused map[string]bool, announce bool) (cut bool, err error) {
 	tx, err := beginner.Begin(ctx)
 	if err != nil {
 		return false, fmt.Errorf("payments: cutting the refund for %s: %w", code, err)
@@ -536,7 +541,10 @@ func cutRefund(ctx context.Context, beginner Beginner, code, request string, ann
 			continue
 		}
 		for _, s := range l.unsent(request, p.slices) {
-			fits := min(s.AmountCents, has[s.StripeID])
+			fits := s.AmountCents
+			if refused[s.StripeID] {
+				fits = min(fits, has[s.StripeID])
+			}
 			cut = cut || fits < s.AmountCents
 			if fits > 0 {
 				parts = append(parts, collected{StripeID: s.StripeID, AmountCents: fits})

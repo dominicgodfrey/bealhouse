@@ -466,11 +466,11 @@ func (p *pocket) Refund(_ context.Context, in payments.RefundRequest) (string, e
 			return "", fmt.Errorf("pocket: invalid_request_error: no succeeded payment %s to refund", in.IntentID)
 		}
 		if pi.Disputed {
-			return "", fmt.Errorf("pocket: invalid_request_error: refund_disputed_payment: %s is disputed", pi.ID)
+			return "", fmt.Errorf("%w: pocket: invalid_request_error: refund_disputed_payment: %s is disputed", payments.ErrRefundRefused, pi.ID)
 		}
 		if in.AmountCents <= 0 || pi.RefundedFromIntent+in.AmountCents > pi.Received {
-			return "", fmt.Errorf("pocket: invalid_request_error: refund of %d is greater than the %d left on %s",
-				in.AmountCents, pi.Received-pi.RefundedFromIntent, pi.ID)
+			return "", fmt.Errorf("%w: pocket: invalid_request_error: refund of %d is greater than the %d left on %s",
+				payments.ErrRefundRefused, in.AmountCents, pi.Received-pi.RefundedFromIntent, pi.ID)
 		}
 		r := &pRefund{
 			ID: p.id("re"), Intent: pi.ID, Charge: pi.Charge, Code: in.BookingCode,

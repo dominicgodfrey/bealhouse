@@ -174,3 +174,39 @@ func TestARefundCutShortIsStillAnnounced(t *testing.T) {
 		t.Errorf("told the guest %d times, want once", got)
 	}
 }
+
+// A refund goes through at Stripe and its answer is lost. The site has heard
+// that some of the same payment was given back by hand, and not yet that it was
+// undone, so by its own ledger the refund could never have fitted. No answer is
+// not a refusal: a smaller refund in its place would be sent beside the first.
+func TestARefundWhoseAnswerWasLostIsNotCutAndSentAgain(t *testing.T) {
+	c := newChaosRun(t)
+	made := payDeposit(c, "4242")
+	deposit := c.sim.succeededIntents(made.Code)[0]
+	if err := payments.QueueManualRefund(c.ctx, c.q, made.Code, 6000, ""); err != nil {
+		t.Fatal(err)
+	}
+	deposit.Disputed = true // so it is planned and not sent
+	_ = c.runRefunds(made.Code, 1)
+	deposit.Disputed = false
+	clear(c.sim.keys)
+
+	c.sim.dashboardRefund(deposit.ID, deposit.Received-4000)
+	c.flush()
+	c.sim.cancelRefunds()
+
+	c.sim.loseAnswers = true
+	_ = c.runRefunds(made.Code, 1)
+	c.sim.loseAnswers = false
+	c.flush()
+
+	if err := retryRefunds(c, made.Code); err != nil {
+		t.Errorf("the refund is stuck: %v", err)
+	}
+	if got, _ := sentBack(c, made.Code); got != 6000 {
+		t.Errorf("Stripe has sent the guest %d, want the 6000 asked for", got)
+	}
+	if got := c.read(made.Code).RefundedNet; got != 6000 {
+		t.Errorf("the ledger says %d went back, want 6000", got)
+	}
+}
