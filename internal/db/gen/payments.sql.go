@@ -413,6 +413,50 @@ func (q *Queries) ListPaymentsForBooking(ctx context.Context, bookingID int64) (
 	return items, nil
 }
 
+const listRefundPlans = `-- name: ListRefundPlans :many
+SELECT coalesce(nullif(j.payload->>'request', ''), $1::text)::text AS request,
+       (j.payload->'slices')::jsonb AS slices
+FROM jobs j
+WHERE j.kind = $2::text
+  AND j.payload->>'code' = $3::text
+  AND j.payload ? 'slices'
+ORDER BY j.id
+`
+
+type ListRefundPlansParams struct {
+	Unnamed string
+	JobKind string
+	Code    string
+}
+
+type ListRefundPlansRow struct {
+	Request string
+	Slices  []byte
+}
+
+// How every refund request started on a booking and not yet finished was divided
+// over its payments (PlanRefund). A job queued by a binary from before requests
+// had names goes by the name given.
+func (q *Queries) ListRefundPlans(ctx context.Context, arg ListRefundPlansParams) ([]ListRefundPlansRow, error) {
+	rows, err := q.db.Query(ctx, listRefundPlans, arg.Unnamed, arg.JobKind, arg.Code)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRefundPlansRow{}
+	for rows.Next() {
+		var i ListRefundPlansRow
+		if err := rows.Scan(&i.Request, &i.Slices); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockBooking = `-- name: LockBooking :one
 SELECT id FROM bookings
 WHERE code = $1
@@ -460,6 +504,36 @@ WHERE code = $1
 // same balance once the first one's idempotency key has lapsed (00033).
 func (q *Queries) MarkBalanceChargeSettling(ctx context.Context, code string) error {
 	_, err := q.db.Exec(ctx, markBalanceChargeSettling, code)
+	return err
+}
+
+const planRefund = `-- name: PlanRefund :exec
+UPDATE jobs
+SET payload = payload || jsonb_build_object('slices', $1::jsonb)
+WHERE kind = $2::text
+  AND payload->>'code' = $3::text
+  AND coalesce(nullif(payload->>'request', ''), $4::text) = $5::text
+`
+
+type PlanRefundParams struct {
+	Slices  []byte
+	JobKind string
+	Code    string
+	Unnamed string
+	Request string
+}
+
+// Keep how a refund request is divided on its own job, before any of it is sent.
+// It lives exactly as long as the request has something left to do, and a binary
+// that does not know the field ignores it.
+func (q *Queries) PlanRefund(ctx context.Context, arg PlanRefundParams) error {
+	_, err := q.db.Exec(ctx, planRefund,
+		arg.Slices,
+		arg.JobKind,
+		arg.Code,
+		arg.Unnamed,
+		arg.Request,
+	)
 	return err
 }
 

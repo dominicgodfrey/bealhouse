@@ -145,6 +145,28 @@ SELECT EXISTS (
     AND NOT j.payload ? 'amountCents'
 )::bool AS queued;
 
+-- How every refund request started on a booking and not yet finished was divided
+-- over its payments (PlanRefund). A job queued by a binary from before requests
+-- had names goes by the name given.
+-- name: ListRefundPlans :many
+SELECT coalesce(nullif(j.payload->>'request', ''), sqlc.arg(unnamed)::text)::text AS request,
+       (j.payload->'slices')::jsonb AS slices
+FROM jobs j
+WHERE j.kind = sqlc.arg(job_kind)::text
+  AND j.payload->>'code' = sqlc.arg(code)::text
+  AND j.payload ? 'slices'
+ORDER BY j.id;
+
+-- Keep how a refund request is divided on its own job, before any of it is sent.
+-- It lives exactly as long as the request has something left to do, and a binary
+-- that does not know the field ignores it.
+-- name: PlanRefund :exec
+UPDATE jobs
+SET payload = payload || jsonb_build_object('slices', sqlc.arg(slices)::jsonb)
+WHERE kind = sqlc.arg(job_kind)::text
+  AND payload->>'code' = sqlc.arg(code)::text
+  AND coalesce(nullif(payload->>'request', ''), sqlc.arg(unnamed)::text) = sqlc.arg(request)::text;
+
 -- Whether one named refund request is already known on a booking: still
 -- queued, or already on the ledger. The owner's manual refund carries a name
 -- the console chose before sending it, so pressing the button again after an

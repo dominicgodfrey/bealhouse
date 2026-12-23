@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,6 +47,9 @@ const RefundJobKind = "payment.refund"
 // console's manual refund and a second payment sent back. A cancellation's
 // refund is named in the cancellation's own letter and leaves it false, as
 // does every job queued before the field existed.
+//
+// The job's row gains one more field, slices, the first time it runs: see
+// planRefund, which writes it and reads it back.
 type refundPayload struct {
 	Code        string `json:"code"`
 	AmountCents int64  `json:"amountCents,omitempty"`
@@ -202,12 +206,12 @@ func RefundJob(beginner Beginner, gw Gateway) func(context.Context, []byte) erro
 // every refund already recorded against it, by this request or any other — in
 // ledger order, filling each before moving on.
 //
-// That division is a function of the ledger, which a retry reads afresh: the
-// slices this request already finished are on it, under its name, and come off
-// what it still has to send. A job that failed after refunding at Stripe but
-// before recording it computes the same slice again, and the gateway keys each
-// call on the booking, the request, the intent and the amount, so it gets the
-// same refund object back instead of sending the money twice.
+// That division is made once, before anything is sent, and kept on the job
+// (planRefund). A retry sends the slices of it that are not on the ledger yet. A
+// job that failed after refunding at Stripe but before recording it asks for the
+// same slice again, and the gateway keys each call on the booking, the request,
+// the intent and the amount, so it gets the same refund object back instead of
+// sending the money twice.
 //
 // It never asks for more than is left. A request bigger than what remains — two
 // refunds queued against the same money before either ran — sends what is left
@@ -222,8 +226,8 @@ func Refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 //
 // The guest's email is queued with the request's last slice, in the
 // transaction that records it, so it says what the whole request sent and
-// goes exactly once: a retry recomputes only the slices not yet recorded, so
-// its last one is still the request's last, and one that finds every slice
+// goes exactly once: a retry sends only the slices not yet recorded, so its
+// last one is still the request's last, and one that finds every slice
 // already recorded queues nothing, because the record that finished it did.
 //
 // One payment the processor will not refund — it is disputed, or given back
@@ -231,12 +235,10 @@ func Refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 // own, and what failed is returned at the end for the runner to try again. The
 // guest is told only once nothing is left unsent.
 func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request string, targetCents int64, from string, announce bool) error {
-	ledger, err := collectedPayments(ctx, beginner, code)
+	parts, short, err := planRefund(ctx, beginner, code, request, targetCents, from)
 	if err != nil {
 		return err
 	}
-
-	parts, short := ledger.allocate(request, targetCents, from)
 	if short > 0 {
 		slog.Warn("a refund asked for more than is left to refund; sending what is left",
 			"booking", code, "request", request, "short_cents", short)
@@ -276,10 +278,11 @@ func refund(ctx context.Context, beginner Beginner, gw Gateway, code, request st
 	return errors.Join(failures...)
 }
 
-// collected is one payment, or one slice of one that has to go back.
+// collected is one payment, or one slice of one that has to go back. The JSON is
+// how a slice is kept on its job.
 type collected struct {
-	StripeID    string
-	AmountCents int64
+	StripeID    string `json:"of"`
+	AmountCents int64  `json:"cents"`
 }
 
 // refunded is one refund already recorded.
@@ -297,6 +300,25 @@ type refunded struct {
 type ledger struct {
 	charges []collected
 	refunds []refunded
+
+	// answered is every slice the processor has given an answer about, sent or
+	// come back since. One that came back is not sent again by its request: the
+	// inn has been told, and it counts as refundable once more.
+	answered map[sliceKey]bool
+}
+
+// sliceKey is one request's slice of one payment. A request never has two.
+type sliceKey struct{ request, of string }
+
+// unsent is what is left of a request's slices.
+func (l ledger) unsent(request string, slices []collected) []collected {
+	var out []collected
+	for _, s := range slices {
+		if !l.answered[sliceKey{request, s.StripeID}] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // left is what each payment still has to give back, in ledger order.
@@ -344,17 +366,14 @@ func (l ledger) left() []collected {
 // Payments are filled in ledger order rather than proportionally: a $600 refund
 // of a $500 deposit and a $700 balance is $500 against the first intent and $100
 // against the second, not $250 and $350. Whole intents refunded whole are easier
-// to reconcile against a statement, and the division has to be reproducible
-// rather than merely fair — a retry that allocated differently would ask Stripe
-// for amounts it had not seen, and every one of them would be a fresh refund.
+// to reconcile against a statement.
 //
 // A target of zero means everything still held, which is decision #24's
 // penalty-free path: whatever the other requests have already sent stays sent,
 // and this one returns the rest.
 //
 // from, when set, is filled first: a payment that arrived twice goes back to
-// the card that paid it. It is in the request's own payload, so a retry
-// divides the money the same way.
+// the card that paid it.
 func (l ledger) allocate(request string, targetCents int64, from string) ([]collected, int64) {
 	left := l.left()
 	for i, c := range left {
@@ -405,32 +424,92 @@ func (l ledger) allocate(request string, targetCents int64, from string) ([]coll
 	return parts, short
 }
 
-// collectedPayments reads the ledger for a booking.
+// planRefund is what one request has still to send, and from which payments. The
+// first time it is asked it decides that, and writes it on the request's own job
+// before anything is sent; after that it only strikes off what has been done.
 //
-// Read from payments rather than from amount_paid_cents, because a refund has to
-// name the payment it reverses. The gross on the booking is a total; the
-// processor needs the individual transactions.
-func collectedPayments(ctx context.Context, beginner Beginner, code string) (ledger, error) {
+// Divided afresh on every try instead, the answer moves when the ledger does. An
+// earlier refund coming back between two tries puts money back on a payment that
+// had none left, and the slice whose answer was lost on the first try is asked
+// for off that payment on the second: to the processor a different refund, so
+// the guest is sent it twice, or a sum the payment cannot cover, refused for
+// ever. For the same reason what other requests have planned and not yet sent
+// counts as gone.
+//
+// Under the booking's row lock, which every decision about its money takes. A
+// request with no job behind it has nowhere to keep the plan and is divided each
+// time it is asked for; nothing in the application makes one.
+func planRefund(ctx context.Context, beginner Beginner, code, request string, targetCents int64, from string) (parts []collected, short int64, err error) {
 	tx, err := beginner.Begin(ctx)
 	if err != nil {
-		return ledger{}, fmt.Errorf("payments: reading the ledger for %s: %w", code, err)
+		return nil, 0, fmt.Errorf("payments: planning the refund for %s: %w", code, err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	q := db.New(tx)
 
-	found, err := bookingForPayment(ctx, q, code)
+	found, err := lockedBooking(ctx, q, code)
 	if err != nil {
-		return ledger{}, err
+		return nil, 0, err
+	}
+	l, err := readLedger(ctx, q, found.ID)
+	if err != nil {
+		return nil, 0, err
 	}
 
-	rows, err := q.ListPaymentsForBooking(ctx, found.ID)
+	plans, err := q.ListRefundPlans(ctx, db.ListRefundPlansParams{
+		JobKind: RefundJobKind, Code: found.Code, Unnamed: legacyRequest,
+	})
 	if err != nil {
-		return ledger{}, fmt.Errorf("payments: listing payments for %s: %w", code, err)
+		return nil, 0, fmt.Errorf("payments: reading the refunds under way for %s: %w", code, err)
+	}
+	for _, p := range plans {
+		var slices []collected
+		if err := json.Unmarshal(p.Slices, &slices); err != nil {
+			return nil, 0, fmt.Errorf("payments: reading how refund %s of %s was divided: %w", p.Request, code, err)
+		}
+		if p.Request == request {
+			return l.unsent(request, slices), 0, nil
+		}
+		for _, s := range l.unsent(p.Request, slices) {
+			l.refunds = append(l.refunds, refunded{AmountCents: s.AmountCents, From: s.StripeID, Request: p.Request})
+		}
 	}
 
-	var out ledger
+	parts, short = l.allocate(request, targetCents, from)
+
+	// An empty list and not null: nothing left to send is a plan too.
+	kept, err := json.Marshal(append([]collected{}, parts...))
+	if err != nil {
+		return nil, 0, fmt.Errorf("payments: planning the refund for %s: %w", code, err)
+	}
+	if err := q.PlanRefund(ctx, db.PlanRefundParams{
+		Slices: kept, JobKind: RefundJobKind, Code: found.Code, Unnamed: legacyRequest, Request: request,
+	}); err != nil {
+		return nil, 0, fmt.Errorf("payments: planning the refund for %s: %w", code, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, 0, fmt.Errorf("payments: planning the refund for %s: %w", code, err)
+	}
+	return parts, short, nil
+}
+
+// readLedger reads the ledger for a booking.
+//
+// Read from payments rather than from amount_paid_cents, because a refund has to
+// name the payment it reverses. The gross on the booking is a total; the
+// processor needs the individual transactions.
+func readLedger(ctx context.Context, q *db.Queries, bookingID int64) (ledger, error) {
+	rows, err := q.ListPaymentsForBooking(ctx, bookingID)
+	if err != nil {
+		return ledger{}, fmt.Errorf("payments: listing payments: %w", err)
+	}
+
+	out := ledger{answered: map[sliceKey]bool{}}
 	for _, r := range rows {
+		if r.Kind == KindRefund {
+			out.answered[sliceKey{r.RefundRequest, r.RefundOf}] = true
+		}
 		if r.Status != statusSucceeded {
 			continue
 		}

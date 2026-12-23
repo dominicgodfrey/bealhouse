@@ -823,8 +823,8 @@ Dependency-ordered, not deadline-driven (single launch).
   name is not ASCII must not find it mangled, which the built-in fonts do silently without a
   cp1252 translation. *(Done.)*
 - **Refunding twice:** the refund job re-run must send the money once. The division of a partial
-  refund over several intents has to be reproducible, or a retry asks Stripe for amounts it has
-  not seen and each is a fresh refund. *(Done.)*
+  refund over several intents is made once and kept on the job, or a retry asks Stripe for amounts it
+  has not seen and each is a fresh refund. *(Done.)*
 
 ### What the concurrency tests actually found
 

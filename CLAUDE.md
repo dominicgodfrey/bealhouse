@@ -308,6 +308,7 @@ them in parallel against one shared database, so:
   | booking | today+200 |
   | payments | today+300 |
   | httpx — webhook and manage tests | today+400 (Stripe chaos suite: +410 to +412) |
+  | httpx — money invariants | today to +30, under `Exclusive`; the ones that commit skip if the room is booked |
   | console | today+500 to +712 |
   | **Playwright** (`web/e2e/`) | today+600, sixty days of it |
 
@@ -345,7 +346,7 @@ go test ./internal/invariants/dates                    # about ten seconds
 INVARIANTS_DEEP=1 go test ./internal/invariants/dates -timeout 6h -v
 ```
 
-### Money against Stripe — three layers
+### Money against Stripe — four layers
 
 - **`internal/httpx/stripe_chaos_test.go`**, in the ordinary run. Every money
   path, against an in-test Stripe account whose events are built from
@@ -362,6 +363,15 @@ INVARIANTS_DEEP=1 go test ./internal/invariants/dates -timeout 6h -v
   the same paths against Stripe's real test mode, run from a laptop with
   `scripts/stripe-test-mode.sh`; deploy/README.md has the steps. Test keys
   only, and a scratch database it builds itself.
+- **The money invariants** (`internal/pricing/pricing_invariants_test.go` and
+  `internal/httpx/money_*invariants_test.go`), in the ordinary run and, with
+  `BEALHOUSE_INVARIANTS=<minutes>`, for as long as you like. The rules are
+  numbered in `money_invariants_test.go`; the real entry points are driven
+  through every short sequence of steps, long random ones, and several at once,
+  against a reference that shares no code with them. A failure prints the
+  shortest sequence that shows it. **A change to a rule about money changes the
+  reference too** (`money_model_invariants_test.go`), written from the rule and
+  not copied from the code. After any change to money, one long run.
 
 ### The browser suite — `web/e2e/`
 
@@ -1413,7 +1423,11 @@ there is a person on the other end who is allowed to do things a guest cannot.
   while the first is still waiting is therefore a second refund rather than a
   silently dropped one, two equal refunds are two refunds, and a retry skips
   only its own finished slices. Allocation fills intents in ledger order from
-  what each has *left*, and a request bigger than what is left sends what is
+  what each has *left*, **once**: `planRefund` writes the division on the
+  request's job (`payload.slices`) before anything is sent, a retry sends what is
+  left of it, and other requests count it as gone. Divided again on a retry, a
+  refund that came back meanwhile would move the answer and the guest would be
+  sent it twice. A request bigger than what is left sends what is
   left and logs, rather than failing at Stripe forever. `Cancel`, `RefundFor`
   and the console's manual refund all cap at `payments.Refundable` — the gross
   less what has gone back or is queued to — so the guest is told the figure

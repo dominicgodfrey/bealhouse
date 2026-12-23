@@ -28,9 +28,9 @@ func paidInFull(c *chaosRun) (made booking.Booking, deposit, balance *pIntent) {
 	return made, deposit, balance
 }
 
-// retryRefunds is the runner trying each queued refund again and again, as it
-// does every hour, and reports what the last attempt said.
-func retryRefunds(c *chaosRun, code string) error {
+// runRefunds is the runner trying each of a booking's queued refunds, so many
+// times over, and reports what the last attempt said.
+func (c *chaosRun) runRefunds(code string, times int) error {
 	c.t.Helper()
 	handler := payments.RefundJob(c.tx, c.sim)
 	rows, err := c.tx.Query(c.ctx, `SELECT payload FROM jobs WHERE kind = $1 AND payload->>'code' = $2 ORDER BY id`,
@@ -48,7 +48,7 @@ func retryRefunds(c *chaosRun, code string) error {
 	}
 	rows.Close()
 	var last error
-	for range 5 {
+	for range times {
 		last = nil
 		for _, p := range payloads {
 			if err := handler(c.ctx, p); err != nil {
@@ -58,6 +58,12 @@ func retryRefunds(c *chaosRun, code string) error {
 		c.flush()
 	}
 	return last
+}
+
+// retryRefunds is the runner trying again and again, as it does every hour.
+func retryRefunds(c *chaosRun, code string) error {
+	c.t.Helper()
+	return c.runRefunds(code, 5)
 }
 
 // sentBack is what Stripe has returned to the guest through this site.

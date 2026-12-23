@@ -55,6 +55,10 @@ type pocket struct {
 	// a saved bank debit: settleDebit is what the bank says days later.
 	offSession string
 
+	// loseAnswers makes every refund go through at Stripe and its answer get
+	// lost on the way back.
+	loseAnswers bool
+
 	// refundsFail makes every refund that settles fail rather than arrive.
 	refundsFail bool
 
@@ -481,6 +485,9 @@ func (p *pocket) Refund(_ context.Context, in payments.RefundRequest) (string, e
 	if p.during != nil {
 		p.during()
 	}
+	if p.loseAnswers && err == nil {
+		return "", errors.New("pocket: the connection dropped before Stripe's answer")
+	}
 	return id, err
 }
 
@@ -510,6 +517,21 @@ func (p *pocket) settle() {
 		p.emit("refund.failed", p.refundObject(r), nil, "")
 		p.emit("charge.refund.updated", p.refundObject(r), map[string]any{"status": "pending"}, "")
 	}
+}
+
+// bounce is the bank sending back one refund of this amount, days after Stripe
+// accepted it.
+func (p *pocket) bounce(amount int64) {
+	for _, r := range p.refunds {
+		if r.Amount == amount && r.Status == "pending" {
+			r.Status = "failed"
+			r.FailureReason = "expired_or_canceled_card"
+			p.intents[r.Intent].RefundedFromIntent -= r.Amount
+			p.emit("refund.failed", p.refundObject(r), nil, "")
+			return
+		}
+	}
+	p.t.Fatalf("pocket: no refund of %d to send back", amount)
 }
 
 // settleDebit is the bank's answer, days later, to every balance debit still
