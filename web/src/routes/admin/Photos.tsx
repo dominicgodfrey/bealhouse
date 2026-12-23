@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { uploadPhoto, type Photo } from '../../lib/console'
 import { useFollowMove } from '../../lib/focus'
@@ -38,6 +38,14 @@ export function Photos({
   const [uploading, setUploading] = useState(0)
   const [error, setError] = useState<Error | null>(null)
 
+  // The list and the way to change it as they are when an upload ends, not when
+  // it began. Pictures off a phone take a while, and whatever was typed on the
+  // screen meanwhile would be put back to how it stood at the start.
+  const now = useRef({ photos, onChange })
+  useEffect(() => {
+    now.current = { photos, onChange }
+  })
+
   async function add(files: FileList | null) {
     if (!files?.length) return
 
@@ -60,7 +68,7 @@ export function Photos({
       setUploading(0)
       // Whatever made it up is kept, so a failure halfway through six does not
       // discard the five that worked.
-      if (added.length) onChange([...photos, ...added])
+      if (added.length) now.current.onChange([...now.current.photos, ...added])
       // Cleared so choosing the same file again still fires a change event.
       if (picker.current) picker.current.value = ''
     }

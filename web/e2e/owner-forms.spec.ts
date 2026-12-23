@@ -402,3 +402,47 @@ test('settings changed while they save are not called saved', async ({ browser, 
   expect(sent.at(-1)!.maxStayNights).toBe(29)
   await page.context().close()
 })
+
+/**
+ * Pictures off a phone take a while to go up, and the words beside them are
+ * what an owner writes meanwhile. The new picture was added to the page as it
+ * stood when the upload began, which put all of that back.
+ */
+test('what is written while a photograph uploads is kept', async ({ browser, baseURL }) => {
+  const page = await consolePage(browser, baseURL!)
+  const upload = held()
+  await page.route('**/api/admin/copy', (route) =>
+    route.fulfill({
+      json: [
+        {
+          slug: 'about',
+          heading: '',
+          body: 'As it was',
+          written: true,
+          photos: [{ path: '/logo.svg', alt: 'As it was' }],
+        },
+      ],
+    }),
+  )
+  await page.route('**/api/admin/photos', async (route) => {
+    await upload.released
+    await route.fulfill({ status: 201, json: { path: '/logo.svg?new' } })
+  })
+
+  await page.goto('/admin/pages')
+  await page.getByRole('button', { name: /^About us/ }).click()
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'porch.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('porch') })
+  await expect(page.getByRole('button', { name: 'Uploading 1…' })).toBeVisible()
+  const words = page.getByLabel('Words')
+  const described = page.getByLabel('Description of the photograph')
+  await words.fill('A new paragraph')
+  await described.fill('The porch in June')
+
+  upload.release()
+  await expect(described).toHaveCount(2)
+  await expect(words).toHaveValue('A new paragraph')
+  await expect(described.first()).toHaveValue('The porch in June')
+  await page.context().close()
+})
