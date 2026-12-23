@@ -113,6 +113,11 @@ type Request struct {
 	// booking should fail loudly rather than charge a surprise.
 	ExpectedTotalCents int64
 
+	// HoldRequest is the page's own random name for this press of "Hold this
+	// room". A repeat of it, for the same room, dates and party, is answered
+	// with the booking the first one made. Empty names nothing.
+	HoldRequest string
+
 	// Manual is the owner writing down a reservation they took on the phone,
 	// from the admin console. It changes these things and nothing else:
 	//
@@ -247,11 +252,28 @@ type Booking struct {
 // The check is not what makes the room ours — a concurrent booker can pass the
 // same check a moment later. The exclusion constraint decides, at the insert,
 // and its loser gets ErrRoomTaken.
+//
+// A press repeated because its answer was lost is answered with the booking the
+// first one made (heldBefore), rather than refused the room by its own hold.
 func Create(ctx context.Context, beginner Beginner, req Request) (Booking, error) {
 	if err := req.validate(); err != nil {
 		return Booking{}, err
 	}
+	if made, ok, err := heldBefore(ctx, beginner, req); ok || err != nil {
+		return made, err
+	}
+	made, err := makeHold(ctx, beginner, req)
+	if err != nil && (IsUnavailable(err) || isSameRequest(err)) {
+		// The first press may have committed since this one looked.
+		if first, ok, lookErr := heldBefore(ctx, beginner, req); ok && lookErr == nil {
+			return first, nil
+		}
+	}
+	return made, err
+}
 
+// makeHold is Create once no earlier press has answered it.
+func makeHold(ctx context.Context, beginner Beginner, req Request) (Booking, error) {
 	tx, err := beginner.Begin(ctx)
 	if err != nil {
 		return Booking{}, fmt.Errorf("booking: beginning transaction: %w", err)
@@ -300,6 +322,11 @@ func Create(ctx context.Context, beginner Beginner, req Request) (Booking, error
 		chargeAt = pgtype.Date{Time: pricing.BalanceChargeDate(req.Checkin), Valid: true}
 	}
 
+	if hash := req.requestHash(); hash != nil {
+		if err := q.ReleaseHoldRequest(ctx, hash); err != nil {
+			return Booking{}, fmt.Errorf("booking: freeing the request's name: %w", err)
+		}
+	}
 	code, bookingID, err := insertBooking(ctx, q, req, room, settings, guestID, chargeAt)
 	if err != nil {
 		return Booking{}, err
@@ -475,6 +502,7 @@ func insertBooking(
 			PoliciesAccepted:  req.AcceptedPolicies,
 			GuestName:         &name,
 			GuestPhone:        &phone,
+			HoldRequest:       req.requestHash(),
 		})
 		if err == nil {
 			return code, id, nil

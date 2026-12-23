@@ -43,6 +43,7 @@ type Booking struct {
 	// The telephone number this booking was made with. NULL on bookings made before 00029, which read guests.phone.
 	GuestPhone              *string
 	BalanceChargeSettlingAt pgtype.Timestamptz
+	HoldRequest             *string
 }
 
 type BookingRoom struct {

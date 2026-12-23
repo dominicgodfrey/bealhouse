@@ -12,6 +12,7 @@ import { ApiError } from '../../lib/api'
 import { formatInstant } from '../../lib/admin'
 import { formatDay, formatStay } from '../../lib/dates'
 import { useConfirmFocus } from '../../lib/focus'
+import { newRequestId } from '../../lib/requestId'
 import { ErrorNote, Loading } from '../../components/Layout'
 import { useConsole, useConsoleAsync } from './Console'
 import type { CardTaken } from './Collect'
@@ -679,16 +680,4 @@ function Refund({
       </Card>
     </Section>
   )
-}
-
-/**
- * A name for one refund, random enough that two can never share one.
- *
- * getRandomValues rather than randomUUID, which a browser offers only on a
- * secure page: the console is served over HTTPS, but a laptop reaching a
- * development server by its address on the network is not.
- */
-function newRequestId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }

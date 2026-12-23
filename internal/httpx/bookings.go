@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -91,6 +92,7 @@ func createBooking(beginner booking.Beginner, links *booking.Links) http.Handler
 			Guest:              body.Guest,
 			ExpectedTotalCents: body.ExpectedTotalCents,
 			AcceptedPolicies:   body.AcceptedPolicies,
+			HoldRequest:        holdRequest(r),
 		})
 		if err != nil {
 			bookingProblem(w, r, err)
@@ -175,4 +177,15 @@ func bookingProblem(w http.ResponseWriter, r *http.Request, err error) {
 		}
 		serverError(w, r, err)
 	}
+}
+
+// holdRequest is the name the page gave this press, or nothing if it is not
+// the 128 random bits the page makes: a short one could be guessed, and what
+// it brings back includes a payment token.
+func holdRequest(r *http.Request) string {
+	name := r.Header.Get("Idempotency-Key")
+	if b, err := hex.DecodeString(name); err != nil || len(b) != 16 {
+		return ""
+	}
+	return name
 }

@@ -154,6 +154,46 @@ test('back from the hold finds the guest\'s own booking, not a room gone', async
   await expect(page).toHaveURL(new RegExp(`/bookings/${code}$`))
 })
 
+/**
+ * The server holds the room and its answer is lost on the way back: a phone that
+ * locked, a train in a tunnel. Pressing again is answered with that hold, whether
+ * or not the page was loaded again in between, and never with "no longer
+ * available" about the guest's own room.
+ */
+for (const [again, offset] of [['straight away', 6], ['after a reload', 7]] as const) {
+  test(`a hold whose answer was lost is found by pressing again ${again}`, async ({ page }) => {
+    const stay = stayFor(offset)
+
+    async function fillAndHold() {
+      await page.getByLabel('Name').fill('E2E Guest')
+      await page.getByLabel('Email').fill('e2e@example.test')
+      await page.getByLabel('Phone').fill('603 555 0100')
+      await page.getByRole('checkbox').check()
+      await page.getByRole('button', { name: 'Hold this room' }).click()
+    }
+
+    await page.goto(`/search?${staySearch(stay)}`)
+    await page.getByRole('link', { name: 'Book this room' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Confirm your stay' })).toBeVisible()
+
+    let lost = ''
+    await page.route('**/api/bookings', async (route) => {
+      const answer = await route.fetch()
+      lost = ((await answer.json()) as { code: string }).code
+      await route.abort()
+    }, { times: 1 })
+    await fillAndHold()
+    await expect(page.getByText('We could not reach the inn just now.')).toBeVisible()
+    expect(lost).toMatch(/^BH-/)
+
+    if (again === 'after a reload') await page.reload()
+    await fillAndHold()
+
+    await expect(page.getByRole('heading', { name: 'Your room is held' })).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`/bookings/${lost}$`))
+  })
+}
+
 test('search with no dates asks for them instead of showing an empty list', async ({ page }) => {
   await page.goto('/search')
 

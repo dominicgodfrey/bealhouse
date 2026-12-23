@@ -12,12 +12,42 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const correctHeldGuest = `-- name: CorrectHeldGuest :execrows
+UPDATE bookings
+SET guest_id = $1, guest_name = $2,
+    guest_phone = $3, updated_at = now()
+WHERE code = $4 AND status = 'pending' AND payment_started_at IS NULL
+`
+
+type CorrectHeldGuestParams struct {
+	GuestID    int64
+	GuestName  *string
+	GuestPhone *string
+	Code       string
+}
+
+// The details typed on the press being answered, which may correct the ones on
+// the press whose answer was lost. Not once a payment has been opened: the
+// processor has the first ones by then.
+func (q *Queries) CorrectHeldGuest(ctx context.Context, arg CorrectHeldGuestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, correctHeldGuest,
+		arg.GuestID,
+		arg.GuestName,
+		arg.GuestPhone,
+		arg.Code,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createBooking = `-- name: CreateBooking :one
 INSERT INTO bookings (
   code, guest_id, status, checkin, checkout, guests,
   room_subtotal_cents, tax_cents, tax_rate_snapshot,
   total_cents, deposit_cents, balance_due_cents, balance_charge_at,
-  policies_accepted_at, guest_name, guest_phone
+  policies_accepted_at, guest_name, guest_phone, hold_request
 )
 VALUES (
   $1,
@@ -40,7 +70,8 @@ VALUES (
   -- The name and number given for this stay, kept on it: the guest's row
   -- takes whatever the next booking under the same address says (ADV-BOOK-3).
   $15,
-  $16
+  $16,
+  $17
 )
 RETURNING id
 `
@@ -62,6 +93,7 @@ type CreateBookingParams struct {
 	PoliciesAccepted  bool
 	GuestName         *string
 	GuestPhone        *string
+	HoldRequest       *string
 }
 
 func (q *Queries) CreateBooking(ctx context.Context, arg CreateBookingParams) (int64, error) {
@@ -82,6 +114,7 @@ func (q *Queries) CreateBooking(ctx context.Context, arg CreateBookingParams) (i
 		arg.PoliciesAccepted,
 		arg.GuestName,
 		arg.GuestPhone,
+		arg.HoldRequest,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -253,6 +286,25 @@ func (q *Queries) GetBookingByCode(ctx context.Context, code string) (GetBooking
 	return i, err
 }
 
+const getHeldBookingByRequest = `-- name: GetHeldBookingByRequest :one
+SELECT b.code FROM bookings b
+WHERE b.hold_request = $1
+  AND b.status = 'pending'
+  AND EXISTS (
+    SELECT 1 FROM room_occupancy o
+    WHERE o.booking_id = b.id AND o.kind = 'hold'
+  )
+`
+
+// The booking a repeated press of "Hold this room" already made, while it still
+// holds the room.
+func (q *Queries) GetHeldBookingByRequest(ctx context.Context, holdRequest *string) (string, error) {
+	row := q.db.QueryRow(ctx, getHeldBookingByRequest, holdRequest)
+	var code string
+	err := row.Scan(&code)
+	return code, err
+}
+
 const listBookingRooms = `-- name: ListBookingRooms :many
 SELECT
   br.room_id,
@@ -396,6 +448,25 @@ WHERE id = $1
 // nor send it every fifteen minutes until midnight.
 func (q *Queries) MarkCheckoutEmailSent(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, markCheckoutEmailSent, id)
+	return err
+}
+
+const releaseHoldRequest = `-- name: ReleaseHoldRequest :exec
+UPDATE bookings b
+SET hold_request = NULL
+WHERE b.hold_request = $1
+  AND b.status = 'pending'
+  AND NOT EXISTS (
+    SELECT 1 FROM room_occupancy o
+    WHERE o.booking_id = b.id AND o.kind = 'hold'
+  )
+`
+
+// Frees the name of a request whose booking is still pending but holds nothing
+// any more: its hold ran out with a payment open, which keeps the booking for
+// the grace period and not the room. The next press then makes a new hold.
+func (q *Queries) ReleaseHoldRequest(ctx context.Context, holdRequest *string) error {
+	_, err := q.db.Exec(ctx, releaseHoldRequest, holdRequest)
 	return err
 }
 

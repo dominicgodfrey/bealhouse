@@ -360,7 +360,13 @@ export function cancelBooking(
   })
 }
 
-export function createBooking(body: {
+/**
+ * Books a room and holds it. `press` names this press of the button: sent again
+ * under the same name, it is answered with the booking it already made
+ * (lib/holdRequest.ts). A header rather than a field, because a server that does
+ * not know it refuses the field and ignores the header.
+ */
+export function createBooking(press: string, body: {
   roomSlug: string
   checkin: string
   checkout: string
@@ -377,6 +383,7 @@ export function createBooking(body: {
 }): Promise<Booking> {
   return request<Booking>('/api/bookings', {
     method: 'POST',
+    headers: { 'Idempotency-Key': press },
     body: JSON.stringify(body),
   })
 }

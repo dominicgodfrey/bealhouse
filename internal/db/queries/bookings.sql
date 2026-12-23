@@ -20,7 +20,7 @@ INSERT INTO bookings (
   code, guest_id, status, checkin, checkout, guests,
   room_subtotal_cents, tax_cents, tax_rate_snapshot,
   total_cents, deposit_cents, balance_due_cents, balance_charge_at,
-  policies_accepted_at, guest_name, guest_phone
+  policies_accepted_at, guest_name, guest_phone, hold_request
 )
 VALUES (
   sqlc.arg(code),
@@ -43,7 +43,8 @@ VALUES (
   -- The name and number given for this stay, kept on it: the guest's row
   -- takes whatever the next booking under the same address says (ADV-BOOK-3).
   sqlc.arg(guest_name),
-  sqlc.arg(guest_phone)
+  sqlc.arg(guest_phone),
+  sqlc.narg(hold_request)
 )
 RETURNING id;
 
@@ -188,3 +189,36 @@ UPDATE bookings
 SET checkout_email_sent_at = now(),
     updated_at             = now()
 WHERE id = sqlc.arg(id);
+
+-- The booking a repeated press of "Hold this room" already made, while it still
+-- holds the room.
+-- name: GetHeldBookingByRequest :one
+SELECT b.code FROM bookings b
+WHERE b.hold_request = sqlc.arg(hold_request)
+  AND b.status = 'pending'
+  AND EXISTS (
+    SELECT 1 FROM room_occupancy o
+    WHERE o.booking_id = b.id AND o.kind = 'hold'
+  );
+
+-- Frees the name of a request whose booking is still pending but holds nothing
+-- any more: its hold ran out with a payment open, which keeps the booking for
+-- the grace period and not the room. The next press then makes a new hold.
+-- name: ReleaseHoldRequest :exec
+UPDATE bookings b
+SET hold_request = NULL
+WHERE b.hold_request = sqlc.arg(hold_request)
+  AND b.status = 'pending'
+  AND NOT EXISTS (
+    SELECT 1 FROM room_occupancy o
+    WHERE o.booking_id = b.id AND o.kind = 'hold'
+  );
+
+-- The details typed on the press being answered, which may correct the ones on
+-- the press whose answer was lost. Not once a payment has been opened: the
+-- processor has the first ones by then.
+-- name: CorrectHeldGuest :execrows
+UPDATE bookings
+SET guest_id = sqlc.arg(guest_id), guest_name = sqlc.arg(guest_name),
+    guest_phone = sqlc.arg(guest_phone), updated_at = now()
+WHERE code = sqlc.arg(code) AND status = 'pending' AND payment_started_at IS NULL;

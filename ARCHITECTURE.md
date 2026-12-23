@@ -337,6 +337,9 @@ and nightly prices *in force when it was made*, so history never shifts under la
 4. **Confirm** — `POST /api/bookings` creates a `pending` booking **and its hold** in one
    transaction, re-validating dates, capacity, min-stay and price server-side. Guest sees room,
    dates, per-night breakdown, tax, deposit due now, and balance due T-7. Countdown shows the hold.
+   The page names each press with 128 random bits (`Idempotency-Key`, stored hashed with the room,
+   dates and party in `bookings.hold_request`), so a press repeated because its answer was lost is
+   answered with the hold it already made, for as long as that hold lasts.
 5. **Pay** — Stripe **Payment Element** on our own branded page. PaymentIntent with
    `setup_future_usage: 'off_session'` so the balance can be charged later. Card data never touches
    our server (PCI SAQ-A).

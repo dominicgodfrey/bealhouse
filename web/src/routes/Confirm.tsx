@@ -6,6 +6,7 @@ import { PriceBreakdown } from '../components/PriceBreakdown'
 import { Field as SharedField } from '../components/Field'
 import { buttonPrimary, fieldInput, inlineLink, reference } from '../components/ui'
 import { ApiError, createBooking, fetchRoom, type RoomDetail } from '../lib/api'
+import { pressAnswered, pressFor, roomPressedFor } from '../lib/holdRequest'
 import { rememberPayToken } from '../lib/payToken'
 import { session } from '../lib/storage'
 import { formatLong } from '../lib/dates'
@@ -39,7 +40,9 @@ export function Confirm() {
       {stay && room.error && <ErrorNote error={room.error} />}
       {stay && room.data && (
         <ConfirmForm
-          room={room.data}
+          // A press whose answer was lost may be what holds the room now. The
+          // form stays, as it was, so that pressing again can find out.
+          room={(!room.data.available && roomPressedFor(room.data.slug, stay)) || room.data}
           stay={stay}
           // Asked again when holding the room was refused because what this
           // page shows has gone out of date.
@@ -141,7 +144,7 @@ function ConfirmForm({
     setSubmitting(true)
 
     try {
-      const booking = await createBooking({
+      const booking = await createBooking(pressFor(room, stay), {
         roomSlug: room.slug,
         checkin: stay.checkin,
         checkout: stay.checkout,
@@ -158,6 +161,7 @@ function ConfirmForm({
       })
       rememberHold(room.slug, stay, booking.code)
       rememberPayToken(booking.code, booking.payToken)
+      pressAnswered(room.slug, stay)
       navigate(`/bookings/${booking.code}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The booking could not be completed.')
@@ -166,7 +170,10 @@ function ConfirmForm({
       // server says so; asking it again puts the new total, or "no longer
       // available", on the page in place of the old one. Before, the old total
       // stayed and every further press was refused the same way (SWEEPWEB-3).
-      if (e instanceof ApiError && e.status === 409) onStale()
+      if (e instanceof ApiError && e.status === 409) {
+        pressAnswered(room.slug, stay)
+        onStale()
+      }
     }
   }
 
