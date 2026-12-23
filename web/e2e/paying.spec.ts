@@ -4,6 +4,7 @@ import { Client } from 'pg'
 
 import { booking } from './support/answers'
 import { databaseURL } from './support/owner'
+import { fakeStripe } from './support/stripe'
 import { stayFor } from './support/window'
 
 /**
@@ -110,4 +111,103 @@ test('a payment made weeks ago is not announced when the balance is refused', as
   await expect(page.getByRole('heading', { name: 'Your booking', level: 1 })).toBeVisible()
   await expect(page.getByText(/Payment received|Your payment went through/)).toHaveCount(0)
   await page.context().close()
+})
+
+/** The pay page for a held room, with Stripe's side of it given by fakeStripe. */
+async function payPage(browser: Browser, baseURL: string): Promise<Page> {
+  const page = await guest(browser, baseURL)
+  await page.route('**/api/bookings/BH-E2EAAA', (route) =>
+    route.fulfill({
+      json: booking({
+        status: 'pending',
+        paidCents: 0,
+        outstandingCents: 43400,
+        holdExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      }),
+    }),
+  )
+  await page.route('**/api/bookings/BH-E2EAAA/payment-intent*', (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        clientSecret: 'pi_e2e_secret_e2e',
+        publishableKey: 'pk_test_e2e',
+        amountCents: 21700,
+        devPayment: false,
+      },
+    }),
+  )
+  return page
+}
+
+/**
+ * A guest who has paid and goes back to the pay page before the inn has heard
+ * is given the same payment, and Stripe's form refuses to start on one that has
+ * already succeeded (docs.stripe.com/changelog/clover/2025-09-30/client-secret-reuse).
+ * The page took that for a form that had not loaded, and told somebody whose
+ * card had just been charged that "nothing has been charged".
+ */
+test('a payment already taken is not described as nothing charged', async ({ browser, baseURL }) => {
+  const page = await payPage(browser, baseURL!)
+  await fakeStripe(page, { form: 'loaderror', paymentStatus: 'succeeded' })
+
+  await page.goto('/bookings/BH-E2EAAA/pay')
+  await expect(page.getByText('Payment received. Confirming your booking…')).toBeVisible()
+  await expect(page.getByText(/nothing has been charged/)).toHaveCount(0)
+  await page.context().close()
+})
+
+/**
+ * The same payment met from the other side: the phone lost Stripe's answer, the
+ * guest pressed Pay again, and Stripe refused the second try because the first
+ * had gone through. Its refusal was shown as the payment having failed.
+ */
+test('a second press on a payment that went through is not shown as a failure', async ({ browser, baseURL }) => {
+  const page = await payPage(browser, baseURL!)
+  await fakeStripe(page, {
+    form: 'ready',
+    paymentStatus: 'succeeded',
+    confirm: {
+      error: {
+        type: 'invalid_request_error',
+        code: 'payment_intent_unexpected_state',
+        message: 'You cannot confirm this PaymentIntent because it has already succeeded.',
+        payment_intent: { id: 'pi_e2e', status: 'succeeded' },
+      },
+    },
+  })
+
+  await page.goto('/bookings/BH-E2EAAA/pay')
+  await page.getByRole('button', { name: 'Pay and confirm' }).click()
+  await expect(page.getByText('Payment received. Confirming your booking…')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.context().close()
+})
+
+/** And the ordinary failures go on being called failures. */
+test('a card form that did not load, and a declined card, still say so', async ({ browser, baseURL }) => {
+  const unloaded = await payPage(browser, baseURL!)
+  await fakeStripe(unloaded, { form: 'loaderror', paymentStatus: 'requires_payment_method' })
+  await unloaded.goto('/bookings/BH-E2EAAA/pay')
+  await expect(unloaded.getByRole('alert')).toContainText('nothing has been charged')
+  await unloaded.context().close()
+
+  const declined = await payPage(browser, baseURL!)
+  await fakeStripe(declined, {
+    form: 'ready',
+    paymentStatus: 'requires_payment_method',
+    confirm: {
+      error: {
+        type: 'card_error',
+        code: 'card_declined',
+        message: 'Your card was declined.',
+        payment_intent: { id: 'pi_e2e', status: 'requires_payment_method' },
+      },
+    },
+  })
+  await declined.goto('/bookings/BH-E2EAAA/pay')
+  await declined.getByRole('button', { name: 'Pay and confirm' }).click()
+  await expect(declined.getByRole('alert')).toContainText('Your card was declined.')
+  await expect(declined).toHaveURL(/\/pay$/)
+  await declined.context().close()
 })

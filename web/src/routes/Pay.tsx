@@ -15,7 +15,7 @@ import {
 } from '../lib/api'
 import { formatInnTime } from '../lib/dates'
 import { recallPayToken, rememberPayToken } from '../lib/payToken'
-import { stripeFor } from '../lib/stripe'
+import { alreadyTaken, stripeFor } from '../lib/stripe'
 import { formatCents } from '../lib/money'
 import { useAsync } from '../lib/useAsync'
 
@@ -182,6 +182,18 @@ function CardElements({ code, payment }: { code: string; payment: PaymentIntent 
   // once and warns if it changes.
   const [stripe] = useState(() => stripeFor(payment.publishableKey))
   const [failed, setFailed] = useState(false)
+  const navigate = useNavigate()
+
+  // The booking's own page, as Stripe's own redirect opens it: it waits for
+  // the webhook and has the words for a payment that has gone through.
+  const paid = () => navigate(`/bookings/${code}?redirect_status=succeeded`, { replace: true })
+
+  // Also what the form does with a payment that is already finished.
+  async function loadError() {
+    const loaded = await stripe
+    if (loaded && (await alreadyTaken(loaded, payment.clientSecret))) paid()
+    else setFailed(true)
+  }
 
   useEffect(() => {
     let live = true
@@ -195,7 +207,12 @@ function CardElements({ code, payment }: { code: string; payment: PaymentIntent 
 
   return (
     <Elements stripe={stripe} options={{ clientSecret: payment.clientSecret }}>
-      <CardForm code={code} onLoadError={() => setFailed(true)} />
+      <CardForm
+        code={code}
+        clientSecret={payment.clientSecret}
+        onLoadError={loadError}
+        onPaid={paid}
+      />
     </Elements>
   )
 }
@@ -223,7 +240,18 @@ function CardFormDidNotLoad() {
   )
 }
 
-function CardForm({ code, onLoadError }: { code: string; onLoadError: () => void }) {
+function CardForm({
+  code,
+  clientSecret,
+  onLoadError,
+  onPaid,
+}: {
+  code: string
+  clientSecret: string
+  onLoadError: () => void
+  /** The card had already been charged for this when the form said otherwise. */
+  onPaid: () => void
+}) {
   const stripe = useStripe()
   const elements = useElements()
   const [error, setError] = useState<string | null>(null)
@@ -246,11 +274,14 @@ function CardForm({ code, onLoadError }: { code: string; onLoadError: () => void
       })
 
       // Only reached when the payment failed before leaving: a declined card, a
-      // form that did not validate. Stripe's own message is the useful one.
+      // form that did not validate. Stripe's own message is the useful one,
+      // unless what it refused was paying twice.
+      if (await alreadyTaken(stripe, clientSecret, result.error)) return onPaid()
       setError(result.error.message ?? 'That payment could not be completed.')
     } catch {
       // Thrown rather than returned when the request to Stripe never got
       // there. Left uncaught, the button stayed on "Working…" for good.
+      if (await alreadyTaken(stripe, clientSecret)) return onPaid()
       setError(
         "We could not reach the card processor. Check your connection and try again; " +
           'if your card was charged, your confirmation email will say so.',
