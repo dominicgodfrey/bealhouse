@@ -199,7 +199,6 @@ func TestARefusalReportedAsTheGuestCancelsFlagsNoCancelledStay(t *testing.T) {
 				StripeID:    "pi_refused_" + code,
 				Kind:        KindBalance,
 				AmountCents: before.BalanceDueCents,
-				OffSession:  true,
 			})
 		}()
 		close(start)

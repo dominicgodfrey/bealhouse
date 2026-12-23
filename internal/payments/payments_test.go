@@ -509,7 +509,6 @@ func TestFailedBalanceChargeFlagsRatherThanCancels(t *testing.T) {
 		StripeID:    "pi_declined",
 		Kind:        KindBalance,
 		AmountCents: made.Quote.BalanceCents,
-		OffSession:  true,
 	}); err != nil {
 		t.Fatalf("recording the decline: %v", err)
 	}

@@ -445,10 +445,10 @@ func TestADeclineOnAPayLinkIsOnlyALedgerRow(t *testing.T) {
 }
 
 // The job and the webhook race to report the same refused intent. When the
-// webhook wins, the job's report finds the ledger row already there — and is
-// still the one that knows this was the T-7 charge, so it must still flag the
-// stay and tell the guest, once.
-func TestARefusalIsFlaggedEvenWhenTheWebhookGotThereFirst(t *testing.T) {
+// webhook wins, the stay is flagged there and then, and the job's own report of
+// the same refusal has nothing left to add: one flag, and one notice to the
+// guest.
+func TestARefusalIsFlaggedOnceWhenTheWebhookGetsThereFirst(t *testing.T) {
 	ctx, q, tx := setup(t)
 	code, balance, _ := dueForCharge(t, ctx, tx)
 
@@ -461,10 +461,16 @@ func TestARefusalIsFlaggedEvenWhenTheWebhookGotThereFirst(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("the webhook's report: %v", err)
 	}
-	if after := state(t, ctx, q, code); after.BalanceChargeFailedAt.Valid {
-		t.Fatal("the webhook alone flagged the stay")
+	if after := state(t, ctx, q, code); !after.BalanceChargeFailedAt.Valid {
+		t.Fatal("the webhook's report of the refusal did not flag the stay")
 	}
 
+	// The job was already at the processor when that landed, and hears the same.
+	if _, err := chargeOne(ctx, tx, &offSession{decline: true, declined: "pi_declined"}, Due{
+		Code: code, AmountCents: balance, CustomerID: "cus", PaymentMethodID: "pm",
+	}, ""); err != nil {
+		t.Fatalf("the job's own report: %v", err)
+	}
 	if _, err := ChargeBalances(ctx, q, tx, &offSession{decline: true, declined: "pi_declined"}, day(0)); err != nil {
 		t.Fatalf("charging: %v", err)
 	}

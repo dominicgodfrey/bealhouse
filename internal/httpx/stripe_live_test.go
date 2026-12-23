@@ -611,8 +611,11 @@ func (h *liveHarness) swapCard(t *testing.T, code, pm string) {
 // chargeDay runs the T-7 job on the current path's charge day.
 func (h *liveHarness) chargeDay(t *testing.T, name string) {
 	t.Helper()
-	_, err := payments.ChargeBalances(h.ctx, h.q, h.pool, h.gw, civil.AddDays(civil.Today(), h.day-7))
-	if err != nil {
+	if _, err := h.pool.Exec(h.ctx, `UPDATE bookings SET balance_charge_at = $1 WHERE balance_charge_at = $2`,
+		civil.AddDays(civil.Today(), -1), civil.AddDays(civil.Today(), h.day-7)); err != nil {
+		t.Fatalf("bringing the charge day forward: %v", err)
+	}
+	if err := payments.ChargeJob(h.q, h.pool, h.gw, liveOwner)(h.ctx, nil); err != nil {
 		h.notes[name] = "T-7 job: " + err.Error()
 	}
 	h.settle(t)
@@ -846,6 +849,7 @@ func livePaths() []livePath {
 			want := deposited(made)
 			want.flagged = true
 			want.mail[mRefused] = 1
+			want.mail[mOwnerRefused] = 1
 			want.push["balance"] = 1
 			return map[string]expect{made.Code: want}
 		}},
@@ -860,6 +864,7 @@ func livePaths() []livePath {
 			want := deposited(made)
 			want.paid = made.Quote.TotalCents
 			want.mail[mRefused] = 1
+			want.mail[mOwnerRefused] = 1
 			want.mail[mReceipt] = 1
 			want.push["balance"] = 1
 			return map[string]expect{made.Code: want}
@@ -888,6 +893,7 @@ func livePaths() []livePath {
 			want.refunded = balance
 			want.refundJobs = 1
 			want.mail[mRefused] = 1
+			want.mail[mOwnerRefused] = 1
 			want.mail[mReceipt] = 1
 			want.mail[mRefundSent] = 1
 			want.push["balance"] = 1
@@ -1024,7 +1030,7 @@ func livePaths() []livePath {
 				paid:       made.Quote.TotalCents,
 				refunded:   cancelled.RefundCents + balance,
 				refundJobs: jobsFor(cancelled.RefundCents) + 1,
-				mail:       map[string]int{mConfirmation: 1, mOwner: 1, mRefused: 1, mCancelled: 2},
+				mail:       map[string]int{mConfirmation: 1, mOwner: 1, mRefused: 1, mOwnerRefused: 1, mCancelled: 2},
 				push:       map[string]int{"new": 1, "balance": 1},
 				card:       true,
 			}}

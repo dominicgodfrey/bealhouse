@@ -133,6 +133,7 @@ func record(ctx context.Context, beginner payments.Beginner, d gateway.Delivery,
 			"booking", result.Code, "outcome", result.Outcome, "event", d.Charge.EventID)
 
 	case gateway.Failed:
+		d.Charge.OwnerEmail = letters.ownerEmail
 		if _, err := payments.RecordFailure(ctx, beginner, d.Charge); err != nil {
 			return unknownBooking(err, d.Charge.BookingCode, d.Charge.StripeID, d.Charge.EventID)
 		}

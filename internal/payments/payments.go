@@ -162,13 +162,6 @@ type Charge struct {
 	CustomerID      string
 	PaymentMethodID string
 
-	// OffSession says this is the T-7 job's own charge, attempted with nobody
-	// at a browser. Only a failure of that charge flags the booking and tells
-	// the guest their balance was refused: the same kind of failure reported by
-	// the webhook for a guest mistyping a card on a pay link, or an owner
-	// mistyping one on the console, is somebody still at the form, retrying.
-	OffSession bool
-
 	// RefundOf and RefundRequest are set on a refund only: the intent it was
 	// taken from and the refund request it belongs to (migration 00028). They
 	// are what lets a second refund see how much each intent has left.
@@ -510,15 +503,18 @@ func overpaid(ctx context.Context, q *db.Queries, b db.GetBookingForPaymentRow, 
 // T-7 balance charge leaves the stay confirmed — the guest is still arriving,
 // there is just money outstanding — with a flag the owner cannot miss.
 //
-// **Only the T-7 job's own failure raises that flag** (Charge.OffSession). The
-// webhook reports every failed attempt, including a guest mistyping a card on
-// a pay link or the owner mistyping one on the console, and each of those has
-// somebody still at the form: they get a ledger row and nothing else, rather
-// than an email saying the balance was refused while they are retrying it.
+// **Only a failure of the T-7 charge raises that flag**, and the booking says
+// which that is: while a stay has a charge scheduled that nobody has refused
+// yet, Outstanding lets no other payment of its balance be opened. A guest
+// mistyping a card on a pay link, or the owner on the console, is paying a stay
+// already flagged or never scheduled, with somebody still at the form: that is
+// a ledger row and nothing else, rather than an email saying the balance was
+// refused while they are retrying it.
 //
-// The flag is raised even when the ledger row was already there. The job and
-// the webhook race to report the same refused intent, and if the webhook wins,
-// the job's report is the only one that knows it came from the T-7 charge.
+// So it does not matter who reports it. A card says no to the job on the spot
+// and to the webhook a moment before or after, and the first one here raises
+// the flag. A bank debit is turned down days later, or stopped at the
+// processor, and then the webhook is the only one there is.
 func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, error) {
 	if err := in.validate(); err != nil {
 		return Result{}, err
@@ -558,7 +554,7 @@ func RecordFailure(ctx context.Context, beginner Beginner, in Charge) (Result, e
 		}
 	}
 
-	if in.Kind == KindBalance && in.OffSession && stillOwed(found) {
+	if in.Kind == KindBalance && found.BalanceChargeAt.Valid && stillOwed(found) {
 		if err := flagRefusedBalance(ctx, q, found, in.OwnerEmail); err != nil {
 			return Result{}, err
 		}

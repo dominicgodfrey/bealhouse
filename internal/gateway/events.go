@@ -18,6 +18,7 @@ import (
 const (
 	eventPaymentSucceeded = "payment_intent.succeeded"
 	eventPaymentFailed    = "payment_intent.payment_failed"
+	eventPaymentCanceled  = "payment_intent.canceled"
 	eventRefundCreated    = "refund.created"
 	eventRefundUpdated    = "refund.updated"
 	eventRefundFailed     = "refund.failed"
@@ -29,6 +30,7 @@ const (
 var EventTypes = []string{
 	eventPaymentSucceeded,
 	eventPaymentFailed,
+	eventPaymentCanceled,
 	eventRefundCreated,
 	eventRefundUpdated,
 	eventRefundFailed,
@@ -124,7 +126,7 @@ func (e Event) Delivery() (Delivery, error) {
 	}
 
 	switch e.Type {
-	case eventPaymentSucceeded, eventPaymentFailed:
+	case eventPaymentSucceeded, eventPaymentFailed, eventPaymentCanceled:
 		return paymentReport(e.raw)
 	case eventRefundCreated, eventRefundUpdated, eventRefundFailed:
 		return refundReport(e.raw)

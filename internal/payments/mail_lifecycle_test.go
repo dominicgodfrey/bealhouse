@@ -192,7 +192,6 @@ func TestMessagesThatAssumeTheStayIsOnNameIt(t *testing.T) {
 		StripeID:    "pi_refused_" + code,
 		Kind:        KindBalance,
 		AmountCents: balance,
-		OffSession:  true,
 		OwnerEmail:  "owner@example.test",
 	}); err != nil {
 		t.Fatalf("refusing the balance: %v", err)

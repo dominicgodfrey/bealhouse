@@ -36,7 +36,7 @@ const (
 	// out what it means for the room.
 	Charged Action = "charged"
 
-	// Failed is a card that said no.
+	// Failed is a card that said no, or a debit that will not arrive.
 	Failed Action = "failed"
 
 	// RefundMade is money given back from the processor's own dashboard: write
@@ -101,7 +101,8 @@ func ParseWebhook(payload []byte, signature, secret string) (Delivery, error) {
 	return event.Delivery()
 }
 
-// paymentReport translates a payment that arrived, or a card that said no.
+// paymentReport translates a payment that arrived, a card that said no, or a
+// payment stopped at Stripe before it was taken.
 func paymentReport(event stripe.Event) (Delivery, error) {
 	var intent stripe.PaymentIntent
 	if err := json.Unmarshal(event.Data.Raw, &intent); err != nil {
@@ -128,7 +129,14 @@ func paymentReport(event stripe.Event) (Delivery, error) {
 		return Delivery{}, fmt.Errorf("%w: event %s does not say which part of the money it is", ErrNotOurs, event.ID)
 	}
 
-	if string(event.Type) == eventPaymentFailed {
+	// Stopped matters for a balance alone: a bank debit cancelled on its way is
+	// money that is not coming, and nobody else will say so. A guest's own
+	// checkout payment stopped there was only ever an open form.
+	if string(event.Type) == eventPaymentCanceled && charge.Kind != payments.KindBalance {
+		return Delivery{Action: Ignored}, nil
+	}
+
+	if string(event.Type) != eventPaymentSucceeded {
 		// What was attempted, since nothing was received. The row exists so a
 		// disputed charge can be argued from the whole history (decision #28).
 		charge.AmountCents = intent.Amount

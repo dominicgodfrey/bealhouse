@@ -1083,11 +1083,13 @@ other error is returned so the runner retries, because the money may have moved
 and this server does not know. Getting these the wrong way round either mails a
 guest hourly or tells them their card failed after it was charged.
 
-**Only the T-7 job's own refusal flags the stay** (`Charge.OffSession`). The
-webhook reports every failed attempt, including a guest mistyping a card on a pay
-link, and those get a ledger row and nothing else. The job flags even when the
-webhook's row got there first, since it is the only report that knows which
-charge it was. **A refused balance is collectable**: `payments.Outstanding`
+**Only a refusal of the T-7 charge flags the stay**, and the booking says which
+that is: `Outstanding` opens no other balance payment on a stay whose scheduled
+charge nobody has refused, so a balance that fails there is that charge, whoever
+reports it. The job and the webhook race over a refused card and the first one
+flags; a bank debit is refused days later (`payment_intent.payment_failed`, or
+`.canceled`), and only the webhook will say so. A guest mistyping a card on a pay
+link gets a ledger row and nothing else. **A refused balance is collectable**: `payments.Outstanding`
 treats a confirmed stay with `balance_charge_failed_at` set as payable for what
 is left, so the console's "Take a card now" and "Email them a link" both work
 (the link is also the only way a guest whose bank wants 3-D Secure can pay), and

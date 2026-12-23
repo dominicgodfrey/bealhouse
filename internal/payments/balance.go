@@ -158,7 +158,6 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due, ownerE
 			StripeID:    id,
 			Kind:        KindBalance,
 			AmountCents: d.AmountCents,
-			OffSession:  true,
 			OwnerEmail:  ownerEmail,
 		}); err != nil {
 			return false, err
@@ -167,8 +166,9 @@ func chargeOne(ctx context.Context, beginner Beginner, gw Gateway, d Due, ownerE
 	}
 	if errors.Is(err, ErrProcessing) {
 		// Accepted and not yet taken. No money is recorded either way: the
-		// webhook reports it when it settles, or the failure when it does not,
-		// and the stay stays owed its balance until then. The stay is marked
+		// webhook reports it when it settles, or the failure when it does not
+		// (RecordFailure flags the stay then, whether or not it got there before
+		// the mark below), and the balance is owed until then. The stay is marked
 		// as settling so the scan leaves it alone meanwhile: a bank debit takes
 		// days, the processor honours this charge's idempotency key for about
 		// one, and the next scan after that would start a second debit (BD-1).

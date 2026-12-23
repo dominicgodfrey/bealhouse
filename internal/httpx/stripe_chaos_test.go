@@ -325,11 +325,18 @@ func (c *chaosRun) open(code string) payments.Opened {
 	return opened
 }
 
-// chargeDay runs the T-7 job on the day this run's stays are due.
+// chargeDay runs the T-7 job as the server does, the day after this run's
+// stays fell due: the day is brought to the stays, so the job's own noon rule
+// finds them whatever time the suite runs.
 func (c *chaosRun) chargeDay() {
 	c.t.Helper()
-	_, err := payments.ChargeBalances(c.ctx, c.q, c.tx, c.sim, civil.AddDays(civil.Today(), chaosIn-7))
-	if err != nil {
+	if _, err := c.tx.Exec(c.ctx, `
+		UPDATE bookings SET balance_charge_at = $2
+		WHERE code = ANY($1) AND balance_charge_at IS NOT NULL`,
+		c.codes(), civil.AddDays(civil.Today(), -1)); err != nil {
+		c.t.Fatalf("bringing the charge day forward: %v", err)
+	}
+	if err := payments.ChargeJob(c.q, c.tx, c.sim, chaosOwner)(c.ctx, nil); err != nil {
 		// Other packages' committed stays can be due on the same day. They are
 		// not this run's, and the pocket refuses to charge them; anything that
 		// names one of this run's bookings is real.

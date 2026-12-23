@@ -18,6 +18,7 @@ const (
 	mOwner        = email.OwnerNotification
 	mReceipt      = email.BalanceReceipt
 	mRefused      = email.BalanceFailed
+	mOwnerRefused = email.OwnerBalanceFailed
 	mCancelled    = email.CancellationRefund
 	mRefundSent   = email.RefundSent
 	mRefundFailed = email.OwnerRefundFailed
@@ -121,6 +122,44 @@ func chaosPaths() []path {
 			want := deposited(made)
 			want.flagged = true
 			want.mail[mRefused] = 1
+			want.mail[mOwnerRefused] = 1
+			want.push["balance"] = 1
+			return map[string]expect{made.Code: want}
+		}},
+
+		// A saved bank debit: accepted at T-7, answered by the bank days later.
+		{"balance by bank debit, which settles", func(c *chaosRun) map[string]expect {
+			made := payDeposit(c, "4242")
+			c.sim.offSession = "processing"
+			raceTheCaller(c)
+			c.chargeDay()
+			c.flush()
+			c.sim.settleDebit("succeeded")
+
+			want := deposited(made)
+			want.paid = made.Quote.TotalCents
+			want.mail[mReceipt] = 1
+			return map[string]expect{made.Code: want}
+		}},
+
+		{"balance by bank debit, which bounces, then paid by link", func(c *chaosRun) map[string]expect {
+			made := payDeposit(c, "4242")
+			c.sim.offSession = "processing"
+			raceTheCaller(c)
+			c.chargeDay()
+			c.flush()
+			c.sim.settleDebit("failed")
+			c.flush()
+
+			link := c.open(made.Code)
+			c.flush()
+			c.sim.pay(link.IntentID, "4242")
+
+			want := deposited(made)
+			want.paid = made.Quote.TotalCents
+			want.mail[mRefused] = 1
+			want.mail[mOwnerRefused] = 1
+			want.mail[mReceipt] = 1
 			want.push["balance"] = 1
 			return map[string]expect{made.Code: want}
 		}},
@@ -139,6 +178,7 @@ func chaosPaths() []path {
 			want := deposited(made)
 			want.paid = made.Quote.TotalCents
 			want.mail[mRefused] = 1
+			want.mail[mOwnerRefused] = 1
 			want.mail[mReceipt] = 1
 			want.push["balance"] = 1
 			return map[string]expect{made.Code: want}
@@ -171,6 +211,7 @@ func chaosPaths() []path {
 			want.refunded = balance
 			want.refundJobs = 1
 			want.mail[mRefused] = 1
+			want.mail[mOwnerRefused] = 1
 			want.mail[mReceipt] = 1
 			want.mail[mRefundSent] = 1
 			want.push["balance"] = 1
@@ -402,7 +443,7 @@ func chaosPaths() []path {
 				paid:       made.Quote.TotalCents,
 				refunded:   cancelled.RefundCents + balance,
 				refundJobs: 2,
-				mail:       map[string]int{mConfirmation: 1, mOwner: 1, mRefused: 1, mCancelled: 2},
+				mail:       map[string]int{mConfirmation: 1, mOwner: 1, mRefused: 1, mOwnerRefused: 1, mCancelled: 2},
 				push:       map[string]int{"new": 1, "balance": 1},
 				card:       true,
 			}}
