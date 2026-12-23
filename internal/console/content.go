@@ -15,6 +15,7 @@ import (
 	"bealhouse/internal/email"
 	"bealhouse/internal/media"
 	"bealhouse/internal/push"
+	"bealhouse/internal/rates"
 )
 
 // ---------------------------------------------------------------------------
@@ -367,22 +368,30 @@ func (o *Ops) SaveSettings(ctx context.Context, in Settings) error {
 		return badf("the processing retention has to be between 0 and 100 percent")
 	}
 
-	err = o.q.UpdateSettings(ctx, db.UpdateSettingsParams{
-		DefaultMinStay:             int32(in.DefaultMinStay),
-		MaxStayNights:              int32(in.MaxStayNights),
-		MaxAdvanceMonths:           int32(in.MaxAdvanceMonths),
-		TaxRateScaled:              in.TaxRateScaled,
-		RefundProcessingRateScaled: in.RefundProcessingRateScaled,
-		HoldTtlMinutes:             int32(in.HoldTTLMinutes),
-		PaymentGraceMinutes:        int32(in.PaymentGraceMinutes),
-		CheckinTime:                checkin,
-		CheckoutTime:               checkout,
-		AccessibilityNotice:        in.AccessibilityNotice,
+	return o.tx(ctx, func(q *db.Queries) error {
+		if err := q.UpdateSettings(ctx, db.UpdateSettingsParams{
+			DefaultMinStay:             int32(in.DefaultMinStay),
+			MaxStayNights:              int32(in.MaxStayNights),
+			MaxAdvanceMonths:           int32(in.MaxAdvanceMonths),
+			TaxRateScaled:              in.TaxRateScaled,
+			RefundProcessingRateScaled: in.RefundProcessingRateScaled,
+			HoldTtlMinutes:             int32(in.HoldTTLMinutes),
+			PaymentGraceMinutes:        int32(in.PaymentGraceMinutes),
+			CheckinTime:                checkin,
+			CheckoutTime:               checkout,
+			AccessibilityNotice:        in.AccessibilityNotice,
+		}); err != nil {
+			return fmt.Errorf("console: saving settings: %w", err)
+		}
+		// Every night of the calendar carries a copy of the shortest stay, and
+		// that copy is what the search sells by. After the update, or the
+		// rebuild copies the old number; on every save and not only when the
+		// number moved, so a save also heals a calendar already left behind.
+		if _, err := rates.RebuildHorizon(ctx, q); err != nil {
+			return fmt.Errorf("console: rebuilding the calendar behind the settings: %w", err)
+		}
+		return nil
 	})
-	if err != nil {
-		return fmt.Errorf("console: saving settings: %w", err)
-	}
-	return nil
 }
 
 // HHMM renders a time-of-day column as "15:00", the shape a form field and

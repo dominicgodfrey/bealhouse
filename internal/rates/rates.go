@@ -36,7 +36,7 @@ func Rebuild(ctx context.Context, q *db.Queries, from, to time.Time) (int64, err
 }
 
 // RebuildHorizon regenerates from today at the inn out to the horizon. This is
-// what the monthly job and the admin's "save season" both call.
+// what the monthly job and the console's season and settings saves call.
 func RebuildHorizon(ctx context.Context, q *db.Queries) (int64, error) {
 	today := civil.Today()
 	return Rebuild(ctx, q, today, civil.AddMonths(today, HorizonMonths))
