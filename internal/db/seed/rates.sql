@@ -20,7 +20,7 @@
 -- 31st. If they later want a real winter price, it is a third row laid over
 -- Standard, not a re-plan.
 --
--- Seeded through 2030. rates.rebuild generates the calendar 24 months forward,
+-- Seeded through 2030. rates.rebuild generates the calendar 36 months forward,
 -- so this needs extending (from /admin/rates, one Fall row a year) before the
 -- autumn of 2029, or the horizon creeps in with no error anywhere.
 --
@@ -62,12 +62,12 @@ SELECT fall.id, r.id,
   END
 FROM fall CROSS JOIN rooms r;
 
--- Generate two years forward from today at the inn. Postgres' current_date
+-- Generate three years forward from today at the inn. Postgres' current_date
 -- follows the session timezone, which is UTC in the container, so the inn's
 -- date is computed explicitly rather than assumed.
 SELECT rebuild_rate_calendar(
   (now() AT TIME ZONE 'America/New_York')::date,
-  ((now() AT TIME ZONE 'America/New_York')::date + INTERVAL '24 months')::date
+  ((now() AT TIME ZONE 'America/New_York')::date + INTERVAL '36 months')::date
 ) AS nights_generated;
 
 COMMIT;

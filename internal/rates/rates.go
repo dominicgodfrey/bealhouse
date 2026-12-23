@@ -19,8 +19,10 @@ import (
 
 // HorizonMonths is how far ahead the calendar is generated. Long enough that a
 // guest can book next season, short enough that the table stays small: seven
-// rooms over two years is about five thousand rows.
-const HorizonMonths = 24
+// rooms over three years is under eight thousand rows. Further than the website
+// sells, because the owner takes bookings by phone with no limit on how far
+// ahead, and a night past the horizon has no price to take one at.
+const HorizonMonths = 36
 
 // Rebuild regenerates the calendar for [from, to], leaving earlier nights
 // untouched.

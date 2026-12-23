@@ -8,7 +8,7 @@ import (
 )
 
 // The preview says "7 nights change, Aug 1 to Aug 7. N confirmed stays fall in
-// this range", and N was every confirmed stay in the two years the calendar
+// this range", and N was every confirmed stay in all the calendar
 // covers (DATES-6, CWEB-10).
 func TestThePreviewCountsOnlyTheStaysInTheNightsItChanges(t *testing.T) {
 	o, tx := ops(t)

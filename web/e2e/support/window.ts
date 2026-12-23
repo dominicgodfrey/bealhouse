@@ -10,7 +10,7 @@
  * through the booking flow by hand lands a hold around today+30 — which is
  * already the availability tests' window and already the documented soft spot.
  * Six hundred days is past everything the Go suite uses and still inside the
- * two years of nightly rates the calendar is generated for, which is what
+ * three years of nightly rates the calendar is generated for, which is what
  * `rebuild_rate_calendar` writes and what a stay needs to be priceable at all.
  */
 const WINDOW_START_DAYS = 600

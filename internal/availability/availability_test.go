@@ -311,7 +311,7 @@ func TestDatesBeyondTheRateHorizonReturnNothing(t *testing.T) {
 	ctx, q := setup(t)
 
 	// As the owner, since a guest is refused this far ahead before the rates are consulted.
-	res := search(t, ctx, q, Request{Checkin: day(365 * 3), Checkout: day(365*3 + 2), Guests: 1, Owner: true})
+	res := search(t, ctx, q, Request{Checkin: day(365 * 4), Checkout: day(365*4 + 2), Guests: 1, Owner: true})
 	if len(res.Rooms) != 0 {
 		t.Errorf("got %v for unpriced dates, want nothing", slugs(res))
 	}
