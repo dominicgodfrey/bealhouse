@@ -112,11 +112,13 @@ func limiterKey(addr string) string {
 //
 // The Vite build emits one external module script and one stylesheet with no
 // inline script, so 'self' is enough without any unsafe-inline escape hatch for
-// scripts. The Stripe entries are here ahead of the Payment Element rather than
-// after it: js.stripe.com serves the script, and the card fields and any 3-D
-// Secure challenge are iframes from js.stripe.com and hooks.stripe.com. Stripe
-// declines to work at all without those three, and finding that out while
-// debugging a failed payment is a bad afternoon.
+// scripts. The Stripe entries are the ones its security guide lists for Stripe.js
+// and for Link (docs.stripe.com/security/guide): js.stripe.com serves the script,
+// and the card fields and any 3-D Secure challenge are iframes from there and
+// from hooks.stripe.com. *.js.stripe.com is where Stripe.js starts some of those
+// frames when it may. link.com is Link's sign-in, inside the card form of anybody
+// who has an account with it. What the browser refuses here says so in the
+// guest's own console and nowhere else.
 //
 // style-src keeps 'unsafe-inline' because React writes style attributes, which
 // this directive governs; script-src deliberately does not.
@@ -132,9 +134,10 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"img-src 'self' data: https:; " +
 	"font-src 'self' data:; " +
 	"style-src 'self' 'unsafe-inline'; " +
-	"script-src 'self' https://js.stripe.com; " +
-	"frame-src https://js.stripe.com https://hooks.stripe.com https://www.openstreetmap.org; " +
-	"connect-src 'self' https://api.stripe.com"
+	"script-src 'self' https://js.stripe.com https://*.js.stripe.com; " +
+	"frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com " +
+	"https://link.com https://*.link.com https://www.openstreetmap.org; " +
+	"connect-src 'self' https://api.stripe.com https://link.com https://*.link.com"
 
 // permissionsPolicy switches off the browser features nothing here uses.
 //
@@ -142,14 +145,15 @@ const contentSecurityPolicy = "default-src 'self'; " +
 // saying so means a script that somehow ran here could not either. Payment is
 // left to this origin and Stripe's: the Payment Element's wallet buttons —
 // Apple Pay, Google Pay — use the Payment Request API from inside the Stripe
-// iframe, and a policy that denied it would fail those silently.
+// iframe, and a policy that denied it would fail those silently. Every origin
+// the policy above lets Stripe's frames come from is therefore named here too.
 //
 // Cross-Origin-Resource-Policy is deliberately not set. Its only useful value
 // here would be same-origin, and the letterhead in every email is an <img>
 // pointing at this origin from whatever client renders the message — which is
 // exactly the cross-origin no-cors load that header refuses.
 const permissionsPolicy = "camera=(), microphone=(), geolocation=(), " +
-	`payment=(self "https://js.stripe.com")`
+	`payment=(self "https://js.stripe.com" "https://*.js.stripe.com")`
 
 // secureHeaders sets the headers that cost nothing and prevent whole classes of
 // problem.

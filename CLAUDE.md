@@ -942,8 +942,9 @@ only the last two steps need one.
 - **The SPA fallback answers GET and HEAD only.** A POST to an unrouted path is
   somebody expecting an endpoint, and answering it with index.html and a 200 is
   worse than answering nothing — see the webhook note below.
-- **The CSP already allows Stripe** (`js.stripe.com`, `hooks.stripe.com`,
-  `api.stripe.com`) because the Payment Element will not load otherwise, and
+- **The CSP already allows Stripe**: every source its security guide lists for
+  Stripe.js and for Link (`TestThePolicyAllowsWhatTheCardFormAndThePagesLoad`),
+  because the Payment Element will not load otherwise, and
   `www.openstreetmap.org` in `frame-src` for the About page's map. It has no
   `unsafe-inline` for scripts and the Vite build needs none; keep it that way.
   HSTS is asserted only on a request that actually arrived over TLS.
