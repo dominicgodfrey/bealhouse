@@ -101,7 +101,12 @@ func crowds() []crowd {
 		{"a refund goes out as the guest cancels and another is asked for", 9,
 			then(day, step{verb: "T-7 job", who: -1}, step{verb: "goodwill", n: 1}),
 			func(w *world, a *account) []happening {
-				return []happening{refundGoes(a.promises[0].job), cancels(w, a), sendsBack(w, a, a.held())}
+				return []happening{refundGoes(w, a.promises[0]), cancels(w, a), sendsBack(w, a, a.held())}
+			}},
+		{"two refunds of the same stay go out from two servers", 9,
+			then(day, step{verb: "T-7 job", who: -1}, step{verb: "goodwill", n: 1}, step{verb: "goodwill", n: 1}),
+			func(w *world, a *account) []happening {
+				return []happening{refundGoes(w, a.promises[0]), refundGoes(w, a.promises[1])}
 			}},
 	}
 }
@@ -202,7 +207,9 @@ func takesTheRoom(_ *world, a *account) happening {
 
 // refundGoes is the runner taking one refund from the queue. It moves money
 // the books have already promised, so it means nothing new to them.
-func refundGoes(job int64) happening {
+func refundGoes(w *world, p *promise) happening {
+	job := p.job
+	w.must(w.db.QueryRow(w.ctx, `SELECT payload->>'request' FROM jobs WHERE id = $1`, job).Scan(&p.request))
 	return happening{
 		name: "refund job",
 		real: func(w *world) {
@@ -392,11 +399,6 @@ func (w *world) adopt(code string) {
 		for _, p := range a.promises {
 			if p.job == 0 {
 				continue
-			}
-			for _, c := range w.till.calls {
-				if c.What == "refund" {
-					p.request = c.Request
-				}
 			}
 			var left int
 			w.must(w.db.QueryRow(w.ctx, `SELECT count(*) FROM jobs WHERE id = $1`, p.job).Scan(&left))

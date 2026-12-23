@@ -65,6 +65,31 @@ func TestARetriedRefundIsTheSameRefundWhateverCameBackMeanwhile(t *testing.T) {
 	}
 }
 
+// A refund over two payments is half sent, and that half comes back from the bank
+// while the other is still held up. The inn has been told to pay it back some
+// other way, so the retries for the other half must not send it again, even once
+// Stripe no longer knows the first request.
+func TestARefundsReturnedHalfIsNotSentAgainWithTheOther(t *testing.T) {
+	c := newChaosRun(t)
+	made, deposit, balance := paidInFull(c)
+	if err := payments.QueueManualRefund(c.ctx, c.q, made.Code, deposit.Received+5000, ""); err != nil {
+		t.Fatal(err)
+	}
+	balance.Disputed = true
+	_ = c.runRefunds(made.Code, 1)
+	c.sim.bounce(deposit.Received)
+	c.flush()
+
+	clear(c.sim.keys)
+	balance.Disputed = false
+	if err := retryRefunds(c, made.Code); err != nil {
+		t.Errorf("the rest could not be sent: %v", err)
+	}
+	if _, from := sentBack(c, made.Code); from[deposit.ID] != 0 || from[balance.ID] != 5000 {
+		t.Errorf("sent %d of the deposit and %d of the balance, want 0 and 5000", from[deposit.ID], from[balance.ID])
+	}
+}
+
 // Two refunds under way at once share out the money between them: what the
 // first has planned and not managed to send is not there for the second.
 func TestARefundHeldUpKeepsItsShare(t *testing.T) {
@@ -100,14 +125,17 @@ func TestARefundPlannedBeforeADashboardRefundWasHeardOfSendsWhatIsLeft(t *testin
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			run := newChaosRun(t)
-			made, deposit, _ := paidInFull(run)
-			byHand := c.by(deposit.Received)
-			run.sim.dashboardRefund(deposit.ID, byHand)
+			made, deposit, balance := paidInFull(run)
+			run.sim.dashboardRefund(deposit.ID, c.by(deposit.Received))
 			unheard := run.sim.take()
 
 			cancelled := cancelNow(run, made.Code)
+			balance.Disputed = true // so that part is held up too, for its own reason
 			_ = run.runRefunds(made.Code, 1)
 			run.deliverAll(unheard)
+			_ = run.runRefunds(made.Code, 1)
+			balance.Disputed = false
+			clear(run.sim.keys)
 
 			if err := retryRefunds(run, made.Code); err != nil {
 				t.Errorf("the refund is stuck: %v", err)
