@@ -166,8 +166,9 @@ func TestEventsThatAreNotOursDoNotHoldUpTheRest(t *testing.T) {
 	}
 
 	logged := captureLog(t)
+	missed := missedEvents(c)
 	for range 3 {
-		err := missedEvents(c).CatchUp(c.ctx)
+		err := missed.CatchUp(c.ctx)
 		// The unreadable one is reported every time, and it alone.
 		if err == nil || strings.Count(err.Error(), "evt_") != 1 {
 			t.Errorf("want the one broken event reported, got: %v", err)
@@ -176,6 +177,42 @@ func TestEventsThatAreNotOursDoNotHoldUpTheRest(t *testing.T) {
 	c.check(made.Code, deposited(made))
 	if n := strings.Count(logged.String(), "BH-NOSUCH"); n != 1 {
 		t.Errorf("the missing booking was logged %d times, want once:\n%s", n, logged)
+	}
+}
+
+// After the database is put back from last night's backup, Stripe reports a
+// payment for a booking made since, which is not there. Somebody types the
+// stay in again and gives it its old code, and the payment has to find it,
+// whether the site reads it again or "Resend" is pressed in the dashboard.
+func TestAPaymentFindsABookingThatIsPutBackLater(t *testing.T) {
+	for name, resent := range map[string]bool{"at the next reading": false, "when it is resent": true} {
+		t.Run(name, func(t *testing.T) {
+			c := newChaosRun(t)
+			made := c.book("rose-chamber", "Ada Lovelace")
+			c.sim.pay(c.open(made.Code).IntentID, "4242")
+			paid := c.sim.take()
+			rename := func(from, to string) {
+				if _, err := c.tx.Exec(c.ctx, `UPDATE bookings SET code = $2 WHERE code = $1`, from, to); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			rename(made.Code, "BH-ELSEWHERE")
+			missed := missedEvents(c)
+			for range 2 {
+				if err := missed.CatchUp(c.ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rename("BH-ELSEWHERE", made.Code)
+
+			if resent {
+				c.deliverAll(paid)
+			} else if err := missed.CatchUp(c.ctx); err != nil {
+				t.Fatal(err)
+			}
+			c.check(made.Code, deposited(made))
+		})
 	}
 }
 

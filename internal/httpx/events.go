@@ -42,6 +42,11 @@ type MissedEvents struct {
 	beginner payments.Beginner
 	source   gateway.EventSource
 	letters  letterhead
+
+	// unknown is the events that name no booking here and have been logged. In
+	// memory, so a restart says it again: the runner is the one that reads, one
+	// job at a time.
+	unknown map[string]bool
 }
 
 // NewMissedEvents takes what the router gives the webhook, so that a stay
@@ -51,6 +56,7 @@ func NewMissedEvents(q *db.Queries, beginner payments.Beginner, source gateway.E
 	return &MissedEvents{
 		q: q, beginner: beginner, source: source,
 		letters: letterhead{ownerEmail: ownerEmail, links: links, siteURL: siteURL},
+		unknown: make(map[string]bool),
 	}
 }
 
@@ -131,8 +137,18 @@ func (m *MissedEvents) take(ctx context.Context, ev gateway.Event) (err error) {
 		// before this one may have failed. The next reading looks again.
 		return nil
 
-	case delivery.Action == gateway.Ignored,
-		errors.Is(err, gateway.ErrNotOurs), errors.Is(err, payments.ErrBookingNotFound):
+	case errors.Is(err, payments.ErrBookingNotFound):
+		// Said once and looked for again, and never noted as handled: after a
+		// restore the booking may be one made since the backup and about to be
+		// typed in again, and its payment has to find it, at the next reading or
+		// by a Resend in Stripe's dashboard.
+		if !m.unknown[ev.ID] {
+			m.unknown[ev.ID] = true
+			logUnknownBooking(err)
+		}
+		return nil
+
+	case delivery.Action == gateway.Ignored, errors.Is(err, gateway.ErrNotOurs):
 		// Nothing here will ever have to act on it, and it stays in the window
 		// for days. Noted as handled, so it is looked at and logged once.
 		if _, err := payments.Seen(ctx, m.q, ev.ID, ev.Type); err != nil {

@@ -635,8 +635,11 @@ forgot, and Stripe treats that as a new charge once a day has passed. Payments
 of the last three days come back by themselves within a minute of starting: the
 site reads them from Stripe. An older one comes back by pressing Resend on its
 `payment_intent.succeeded` event in the Stripe dashboard (up to 15 days after
-it happened), which is safe to repeat. A refund does not come back either way
-and has to be written in by hand.
+it happened), which is safe to repeat. Either way the booking has to be there:
+one made since the set is named in the log ("names a booking that does not
+exist"), and its payment arrives once it is typed in again and given its old
+code. A refund or a cancellation does not come back and has to be written in by
+hand.
 
 ```sql
 UPDATE jobs SET run_at = now() + interval '7 days' WHERE kind = 'balance.charge';

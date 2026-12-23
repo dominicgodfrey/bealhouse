@@ -3,6 +3,7 @@ package httpx
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -84,6 +85,9 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 		}
 
 		err = record(r.Context(), beginner, delivery, letters)
+		if errors.Is(err, payments.ErrBookingNotFound) {
+			logUnknownBooking(err)
+		}
 		if errors.Is(err, payments.ErrBookingNotFound) || errors.Is(err, payments.ErrPaymentNotOurs) {
 			// 200: a redelivery would only find the same nothing.
 			writeJSON(w, http.StatusOK, map[string]string{"status": string(gateway.Ignored)})
@@ -112,10 +116,8 @@ func stripeWebhook(beginner payments.Beginner, secret string, letters letterhead
 // event is acted on, whether the webhook brought it or MissedEvents went and
 // asked for it.
 //
-// An event naming a booking this database does not have is logged here as an
-// error and returned as ErrBookingNotFound. Money taken against a booking that
-// is not here needs a person; a sandbox booking's payment arriving after the
-// switch to live keys is the likely case.
+// An event naming a booking this database does not have comes back as
+// ErrBookingNotFound, for the caller to log (logUnknownBooking).
 func record(ctx context.Context, beginner payments.Beginner, d gateway.Delivery, letters letterhead) error {
 	switch d.Action {
 	case gateway.Charged:
@@ -156,14 +158,20 @@ func record(ctx context.Context, beginner payments.Beginner, d gateway.Delivery,
 	return nil
 }
 
-// unknownBooking says so in the log when an event could not be recorded for
-// want of its booking, and passes the error on.
+// unknownBooking adds which booking and which event to an ErrBookingNotFound,
+// and passes any other error on.
 func unknownBooking(err error, code, object, event string) error {
 	if errors.Is(err, payments.ErrBookingNotFound) {
-		slog.Error("a Stripe event names a booking that does not exist",
-			"booking", code, "object", object, "event", event)
+		return fmt.Errorf("%w: %s (%s, %s)", err, code, object, event)
 	}
 	return err
+}
+
+// logUnknownBooking tells a person: money taken against a booking that is not
+// here needs one. A sandbox booking's payment arriving after the switch to live
+// keys is one way to get here, a booking lost to a restored backup another.
+func logUnknownBooking(err error) {
+	slog.Error("a Stripe event names a booking that does not exist", "err", err)
 }
 
 // letterhead is what this layer contributes to the messages payments queues:
